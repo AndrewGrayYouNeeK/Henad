@@ -5,6 +5,7 @@ import { agentSystemPrompt, buildAgentInputs, runAgentTurn } from "../src/agent/
 import {
   CO_HOST_NAME,
   COHOST_MODEL,
+  HENAD_MODEL,
   cohostCreatorAnswer,
   hostChoiceFrom,
   hostVoice,
@@ -46,7 +47,9 @@ describe("two hosts", () => {
   });
 
   it("puts the co-host on a different model from Henad, with her own voice", () => {
-    expect(COHOST_MODEL).not.toBe(PRIMARY_MODEL);
+    expect(HENAD_MODEL).toContain("deepseek-v4.1-flash");
+    expect(COHOST_MODEL).toBe(PRIMARY_MODEL);
+    expect(COHOST_MODEL).not.toBe(HENAD_MODEL);
     expect(resolveCohostModels({}).primary).toBe(COHOST_MODEL);
     expect(resolveCohostModels({ NEURAL_FORGE_COHOST_MODEL: "@cf/x/y" }).primary).toBe("@cf/x/y");
     expect(hostVoice("henad")).toBe("gq");
@@ -67,7 +70,7 @@ describe("two hosts", () => {
 
   it("turns DeepSeek hidden thinking off and prices it from its own rates", () => {
     const inputs = buildAgentInputs({
-      model: COHOST_MODEL,
+      model: HENAD_MODEL,
       system: "s",
       question: "q",
       history: [{ role: "assistant", content: `[${CO_HOST_NAME}] hi` }],
@@ -78,8 +81,8 @@ describe("two hosts", () => {
     });
     expect(inputs.chat_template_kwargs).toEqual({ thinking: false });
     expect(JSON.stringify(inputs)).toContain(`[${CO_HOST_NAME}] hi`);
-    expect(chatInputs(COHOST_MODEL, "s", "q", "normal").chat_template_kwargs).toEqual({ thinking: false });
-    expect(neuronRates(COHOST_MODEL).output).toBeGreaterThan(neuronRates(PRIMARY_MODEL).output);
+    expect(chatInputs(HENAD_MODEL, "s", "q", "normal").chat_template_kwargs).toEqual({ thinking: false });
+    expect(neuronRates(HENAD_MODEL).output).toBeGreaterThan(neuronRates(PRIMARY_MODEL).output);
   });
 
   it("keeps the co-host's own name in her answers", () => {
@@ -90,19 +93,19 @@ describe("two hosts", () => {
   it("uses the canonical creator line for the co-host", () => {
     expect(asksAboutCreator("who made you?")).toBe(true);
     expect(asksAboutCreator(`who created ${CO_HOST_NAME.toLowerCase()}?`)).toBe(true);
-    const fixed = enforceCreatorAnswer("who made you?", "DeepSeek made me.", "cohost")!;
+    const fixed = enforceCreatorAnswer("who made you?", "OpenAI made me.", "cohost")!;
     expect(fixed).toContain(
       `${CO_HOST_NAME} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique")`,
     );
     expect(enforceCreatorAnswer("who made you?", "OpenAI made me.")).toContain("Henad was created by");
   });
 
-  it("runs the co-host turn on her model with native chat-completions inputs", async () => {
+  it("runs the co-host turn on her model (GPT-OSS Responses inputs)", async () => {
     const seen: Array<{ model: string; inputs: Record<string, unknown> }> = [];
     const ai = {
       async run(model: string, inputs: Record<string, unknown>) {
         seen.push({ model, inputs });
-        return { choices: [{ message: { content: `I'm ${CO_HOST_NAME}. Hey you.` } }] };
+        return { response: `I'm ${CO_HOST_NAME}. Hey you.` };
       },
     };
     const result = await runAgentTurn("hey", "normal", [], {
@@ -117,7 +120,7 @@ describe("two hosts", () => {
     });
     expect(result.modelId).toBe(COHOST_MODEL);
     expect(seen[0]!.model).toBe(COHOST_MODEL);
-    expect(seen[0]!.inputs.messages).toBeTruthy();
+    expect(seen[0]!.inputs.input).toBeTruthy();
     expect(result.text).toContain(CO_HOST_NAME);
   });
 });

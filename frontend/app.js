@@ -9,7 +9,7 @@ const CO_HOST_NAME = "Nous";
 const HOST_PICK_KEY = "henadHostPick";
 const HOST_CHOICES = [
   { key: "both", label: "Both" },
-  { key: "henad", label: "Henad" },
+  { key: "henad", label: "Henad™" },
   { key: "cohost", label: CO_HOST_NAME },
 ];
 const DEFAULT_VOICES = [
@@ -1423,7 +1423,7 @@ function renderHostPicker() {
     button.textContent = choice.label;
     button.title =
       choice.key === "both"
-        ? `Henad and ${CO_HOST_NAME} both answer`
+        ? `Henad™ and ${CO_HOST_NAME} both answer`
         : `Only ${choice.label} answers`;
     button.addEventListener("click", (event) => {
       event.preventDefault();
@@ -1447,8 +1447,9 @@ function applyCohostName() {
   if (label) label.textContent = `Ask Henad and ${CO_HOST_NAME}`;
 }
 
+// Henad's name shows as a trademark in labels; the co-host's does not.
 function hostLabel(hostId) {
-  return hostId === "cohost" ? CO_HOST_NAME : "Henad";
+  return hostId === "cohost" ? CO_HOST_NAME : "Henad™";
 }
 
 function hostVoiceKey(hostId) {

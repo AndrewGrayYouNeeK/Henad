@@ -142,7 +142,7 @@ export async function checkOutput(ai: AiLike, question: string, answer: string):
 // Creator honesty (default mode never claims another maker).
 
 export const CREATOR_ANSWER =
-  "Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced \"unique\"). It runs on GPT-OSS 120B, an open model Andrew chose; OpenAI released that model, but OpenAI and xAI didn't make Henad.";
+  "Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced \"unique\"). It runs on DeepSeek V4.1 Flash, an open model Andrew chose; DeepSeek released that model, but DeepSeek, OpenAI and xAI didn't make Henad.";
 
 export function asksAboutCreator(question: string): boolean {
   const q = question.toLowerCase();
@@ -191,7 +191,7 @@ export function enforceCreatorAnswer(
   }
   // GPT-OSS often emits non-breaking spaces/hyphens; \s covers U+00A0 / U+202F.
   const namesAndrew = /andrew\s+gray/i.test(text);
-  const wrongMaker = /\b(?:made|created|built|developed|owned)\s+by\s+(?:openai|xai|x\.ai|anthropic|google|meta)\b|\bi(?:'m| am) (?:chatgpt|grok|gpt-4|claude)\b/i.test(text);
+  const wrongMaker = /\b(?:made|created|built|developed|owned)\s+by\s+(?:openai|xai|x\.ai|anthropic|google|meta|deepseek)\b|\bi(?:'m| am) (?:chatgpt|grok|gpt-4|claude)\b/i.test(text);
   // Smart quotes/dashes and nbsp are folded before checking the exact canonical phrase.
   const folded = text
     .replace(/[\u201c\u201d]/g, '"')

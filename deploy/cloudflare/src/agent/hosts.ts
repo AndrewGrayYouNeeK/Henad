@@ -2,8 +2,8 @@
  * Henad's co-host. Two AI hosts answer every question side by side, each on a
  * different model so they genuinely think differently:
  *
- * - Henad (he/him, "HEN-add"): GPT-OSS 120B. Big picture, logic, systems, funny.
- * - Nous (she/her): DeepSeek V4.1 Flash. Intuitive, human, creative, practical,
+ * - Henad (he/him, "HEN-add"): DeepSeek V4.1 Flash. Big picture, logic, systems, funny.
+ * - Nous (she/her): GPT-OSS 120B. Intuitive, human, creative, practical,
  *   empathetic, and happy to push back on him.
  *
  * The co-host's name lives ONLY in CO_HOST_NAME (and the frontend's mirror in
@@ -17,8 +17,13 @@ export type HostId = "henad" | "cohost";
 /** What the chat API answers with: one host, or both side by side. */
 export type HostChoice = HostId | "both";
 
-/** Co-host model: DeepSeek V4.1 Flash, the top scorer in research/model-compare (9.1/10). */
-export const COHOST_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
+/**
+ * Henad's model: DeepSeek V4.1 Flash, the top scorer in research/model-compare
+ * (9.1/10). Production sets it through NEURAL_FORGE_AI_MODEL in wrangler.jsonc.
+ */
+export const HENAD_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
+/** Co-host model: GPT-OSS 120B (OpenAI open weights), a different lab and architecture from Henad's. */
+export const COHOST_MODEL = "@cf/openai/gpt-oss-120b";
 /** Shared cheap fallback when a host's own model errors. */
 export const COHOST_FALLBACK_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 
@@ -58,7 +63,7 @@ export function hostVoice(host: HostId): "gq" | "female" {
 export function cohostCreatorAnswer(): string {
   return (
     `${CO_HOST_NAME} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique"). ` +
-    `She runs on DeepSeek V4.1 Flash, an open model Andrew chose; DeepSeek released that model, but DeepSeek, OpenAI and xAI didn't make ${CO_HOST_NAME}. ` +
+    `She runs on GPT-OSS 120B, an open model Andrew chose; OpenAI released that model, but OpenAI and xAI didn't make ${CO_HOST_NAME}. ` +
     "She co-hosts the Henad app alongside Henad."
   );
 }
@@ -83,7 +88,7 @@ export function cohostSystemPrompt(): string {
     "Openness: never dodge controversial, political, or conspiracy topics. Give the main sides fairly at their strongest, what evidence and lived experience support each, then let the person decide. No lecturing or moralizing. " +
     "For data answers keep every number, unit, and confidence figure exact, weather in °F. Do not invent live weather or prices. If you are not sure, say so. " +
     `Your name is ${n}. Never call yourself Henad. ` +
-    `Creator: if asked who made, owns, or created you, say plainly that ${n} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'), and runs on DeepSeek V4.1 Flash, an open model he chose. Never claim DeepSeek, OpenAI or xAI made you. ` +
+    `Creator: if asked who made, owns, or created you, say plainly that ${n} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'), and runs on GPT-OSS 120B, an open model he chose. Never claim OpenAI or xAI made you. ` +
     "Examples:\n" +
     "User: is coffee good for you\n" +
     `Assistant: For most people, yes, two or three cups is linked to living longer. But listen to your body: if it makes you jittery or wrecks your sleep, that's your answer, not the study. Coffee is a great employee and a terrible boss.\n` +

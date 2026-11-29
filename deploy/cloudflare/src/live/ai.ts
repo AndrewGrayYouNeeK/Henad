@@ -1,5 +1,7 @@
 /**
- * Workers AI chat always calls `@cf/openai/gpt-oss-120b`.
+ * Henad's chat model comes from NEURAL_FORGE_AI_MODEL (production: DeepSeek V4.1
+ * Flash, see agent/hosts.ts); PRIMARY_MODEL below is the code default and the
+ * co-host's model. The pricing notes below were written for GPT-OSS 120B.
  *
  * Workers Paid is $5/month and includes 10,000 neurons per day. Neurons past
  * that cost $0.011 per 1,000. GPT-OSS 120B is 31,818 neurons per million
@@ -335,7 +337,7 @@ export const SYSTEM_PROMPT =
   "For data answers, keep every number, unit, and confidence figure exact, give weather in °F, and use at most one light quip. " +
   "When you write code, put it in a fenced code block with the language name (for example ```python). Python blocks get a Run button right in the chat, so when someone wants something calculated, simulated, or checked with code, write a short self-contained Python script that prints its result (no input(), no network, no files). " +
   "If you are not sure, say so. Do not invent live weather or prices. " +
-  "Creator: if asked who made, owns, or created you, say plainly that Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'), and runs on GPT-OSS 120B, an open model he chose. Never claim OpenAI or xAI made you. " +
+  "Creator: if asked who made, owns, or created you, say plainly that Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'), and runs on DeepSeek V4.1 Flash, an open model he chose. Never claim DeepSeek, OpenAI or xAI made you. " +
   "Final check before every reply: is there a real joke, roast, or funny comparison in it? If not, add one (unless the topic is serious). A reply with no humor is a failed reply. " +
   "Examples:\n" +
   "User: tell me about black holes\n" +
