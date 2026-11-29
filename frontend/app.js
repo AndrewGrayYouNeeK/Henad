@@ -4,6 +4,14 @@ const MODE_KEY = "neuralForgeChatMode";
 const TALK_PREF_KEY = "neuralForgeTalkPref";
 const MAX_VOICE_CHARS = 2000;
 const VOICE_PICK_KEY = "henadVoicePick";
+// Henad's co-host. Rename her here and in deploy/cloudflare/src/agent/hosts.ts.
+const CO_HOST_NAME = "Nous";
+const HOST_PICK_KEY = "henadHostPick";
+const HOST_CHOICES = [
+  { key: "both", label: "Both" },
+  { key: "henad", label: "Henad" },
+  { key: "cohost", label: CO_HOST_NAME },
+];
 const DEFAULT_VOICES = [
   { key: "gq", name: "GQ" },
   { key: "female", name: "Ivy" },
@@ -1203,6 +1211,15 @@ function chatHistoryPayload() {
   const messages = [...log.querySelectorAll(".message")].slice(-8);
   const history = [];
   for (const message of messages) {
+    if (message.classList.contains("duo")) {
+      for (const card of message.querySelectorAll(".host-card")) {
+        const said = String(card.dataset.speech || "").trim();
+        if (!said) continue;
+        const tag = card.dataset.host === "cohost" ? `[${CO_HOST_NAME}] ` : "";
+        history.push({ role: "assistant", content: `${tag}${said}`.slice(0, 500) });
+      }
+      continue;
+    }
     const role = message.classList.contains("user")
       ? "user"
       : message.classList.contains("assistant")
@@ -1241,6 +1258,8 @@ async function askLive(question, options) {
   const facts = options && typeof options.facts === "string" ? options.facts : "";
   const payload = { question, mode: chatMode() };
   if (facts) payload.facts = facts;
+  // Rewrites of a local factual reply (Unhinged) stay with Henad alone.
+  if (!facts) payload.host = selectedHost();
   if (window.henadAbilities) Object.assign(payload, window.henadAbilities.takeChatExtras());
   const history = chatHistoryPayload();
   if (history.length) payload.history = history;
@@ -1255,8 +1274,21 @@ async function askLive(question, options) {
       currentThreadId = agentResult.thread_id.trim();
       void refreshRemoteChatHistory();
     }
+    if (agentResult && Array.isArray(agentResult.hosts) && agentResult.hosts.length > 1) {
+      const duo = agentResult.hosts
+        .map((entry) => {
+          const one = normalizeAskResult(entry, "");
+          if (!one) return null;
+          return { ...one, hostId: entry.host_id === "cohost" ? "cohost" : "henad", modelId: String(entry.model_id || "") };
+        })
+        .filter(Boolean);
+      if (duo.length > 1) return { ...duo[0], duo };
+    }
     const normalized = normalizeAskResult(agentResult, facts);
-    if (normalized) return normalized;
+    if (normalized) {
+      if (agentResult && agentResult.host_id === "cohost") normalized.hostId = "cohost";
+      return normalized;
+    }
   } catch {
     // Fall back to the unchanged /live/ask path when the agent route fails.
   }
@@ -1365,6 +1397,248 @@ function showToolsUsed(message, toolsUsed) {
   }
 }
 
+/* ------------------------------------------------ two hosts (Henad + co-host) */
+
+function selectedHost() {
+  try {
+    const raw = localStorage.getItem(HOST_PICK_KEY);
+    if (raw && HOST_CHOICES.some((choice) => choice.key === raw)) return raw;
+  } catch {
+    // Storage can be blocked; both hosts stay the default.
+  }
+  return "both";
+}
+
+function renderHostPicker() {
+  const box = document.getElementById("host-picker");
+  if (!box) return;
+  const current = selectedHost();
+  box.replaceChildren();
+  for (const choice of HOST_CHOICES) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `host-pick host-pick-${choice.key}`;
+    button.setAttribute("role", "radio");
+    button.setAttribute("aria-checked", choice.key === current ? "true" : "false");
+    button.textContent = choice.label;
+    button.title =
+      choice.key === "both"
+        ? `Henad and ${CO_HOST_NAME} both answer`
+        : `Only ${choice.label} answers`;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      try {
+        localStorage.setItem(HOST_PICK_KEY, choice.key);
+      } catch {
+        // The pick still applies until the page reloads.
+      }
+      renderHostPicker();
+    });
+    box.append(button);
+  }
+}
+
+/** Fill every spot that shows the co-host's name from CO_HOST_NAME. */
+function applyCohostName() {
+  document.querySelectorAll("[data-cohost-name]").forEach((node) => {
+    node.textContent = CO_HOST_NAME;
+  });
+  const label = document.querySelector('label[for="chat-input"]');
+  if (label) label.textContent = `Ask Henad and ${CO_HOST_NAME}`;
+}
+
+function hostLabel(hostId) {
+  return hostId === "cohost" ? CO_HOST_NAME : "Henad";
+}
+
+function hostVoiceKey(hostId) {
+  return hostId === "cohost" ? "female" : "gq";
+}
+
+function modelLabel(modelId) {
+  const id = String(modelId || "");
+  if (id.includes("gpt-oss-120b")) return "GPT-OSS 120B";
+  if (id.includes("deepseek-v4.1-flash")) return "DeepSeek V4.1 Flash";
+  if (id.includes("llama-3.1-8b")) return "Llama 3.1 8B (backup)";
+  const tail = id.split("/").pop();
+  return tail || "";
+}
+
+function hostAvatar(hostId) {
+  const avatar = document.createElement("span");
+  avatar.className = `host-avatar host-avatar-${hostId}`;
+  avatar.setAttribute("aria-hidden", "true");
+  if (hostId === "henad") {
+    const img = document.createElement("img");
+    img.src = "/assets/brand/henad-o.webp";
+    img.alt = "";
+    avatar.append(img);
+  } else {
+    const core = document.createElement("span");
+    core.className = "nebula-core";
+    avatar.append(core);
+  }
+  return avatar;
+}
+
+function buildHostCard(hostId, modelId) {
+  const card = document.createElement("article");
+  card.className = `host-card host-${hostId}`;
+  card.dataset.host = hostId;
+  const head = document.createElement("header");
+  head.className = "host-card-head";
+  const name = document.createElement("span");
+  name.className = "host-name";
+  name.textContent = hostLabel(hostId);
+  head.append(hostAvatar(hostId), name);
+  const model = modelLabel(modelId);
+  if (model) {
+    const tag = document.createElement("span");
+    tag.className = "host-model";
+    tag.textContent = model;
+    head.append(tag);
+  }
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  const actions = document.createElement("div");
+  actions.className = "message-actions";
+  card.append(head, bubble, actions);
+  return card;
+}
+
+function sleepMs(ms) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+/** Type a host's answer in, then swap in the linked text. Reduce Motion: instant. */
+async function revealCardText(card, text) {
+  const bubble = card.querySelector(".bubble");
+  const value = String(text || "");
+  card.classList.add("is-speaking");
+  if (!prefersReducedMotion() && value.length) {
+    const steps = Math.min(36, Math.max(6, Math.ceil(value.length / 18)));
+    const chunk = Math.ceil(value.length / steps);
+    for (let at = chunk; at < value.length; at += chunk) {
+      bubble.textContent = value.slice(0, at);
+      scrollToBottom();
+      await sleepMs(22);
+    }
+  }
+  bubble.replaceChildren();
+  appendLinkedText(bubble, value);
+  card.classList.remove("is-speaking");
+  scrollToBottom();
+}
+
+function finishHostCard(card, reply) {
+  const text = String(reply.text || "");
+  card.dataset.speech = text.replace(MARKDOWN_LINK, "$1");
+  card.dataset.replyText = text;
+  if (reply.chart) {
+    const host = document.createElement("div");
+    host.className = "chart-host";
+    card.querySelector(".bubble").append(host);
+    charts.renderLineChart(host, reply.chart);
+  }
+  showToolsUsed(card, reply.toolsUsed);
+  showSources(card, reply.sources);
+  if (reply.actions) {
+    const actions = card.querySelector(".message-actions");
+    for (const [label, action] of reply.actions) actions.append(makeButton(label, action));
+  }
+  if (window.henadAbilities) window.henadAbilities.decorateReply(card, text);
+  // Owner training buttons only collect Henad's answers.
+  if (card.dataset.host === "henad" && window.henadTraining) window.henadTraining.decorateReply(card, text);
+}
+
+function duoRow() {
+  const message = document.createElement("div");
+  message.className = "message assistant duo";
+  const row = document.createElement("div");
+  row.className = "duo-row";
+  message.append(row);
+  chatLog().append(message);
+  return { message, row };
+}
+
+/**
+ * Show the hosts' answers as two cards side by side (stacked on a phone).
+ * Text arrives in turn, Henad first, then the co-host. Returns the Talk
+ * segments so the voices also go one at a time.
+ */
+async function showDuoReply(replies) {
+  const ordered = [...replies].sort((a, b) => (a.hostId === "cohost" ? 1 : 0) - (b.hostId === "cohost" ? 1 : 0));
+  const { message, row } = duoRow();
+  if (ordered.length === 1) message.classList.add("solo");
+  const cards = ordered.map((reply) => {
+    const hostId = reply.hostId === "cohost" ? "cohost" : "henad";
+    const card = buildHostCard(hostId, reply.modelId);
+    card.querySelector(".bubble").textContent = "…";
+    row.append(card);
+    return card;
+  });
+  scrollToBottom();
+  for (let index = 0; index < ordered.length; index += 1) {
+    await revealCardText(cards[index], ordered[index].text);
+    finishHostCard(cards[index], ordered[index]);
+  }
+  clearNotice();
+  const segments = ordered.map((reply) => ({
+    text: typeof reply.text === "string" ? reply.text : "",
+    voice: hostVoiceKey(reply.hostId === "cohost" ? "cohost" : "henad"),
+  }));
+  if (talk.active && talk.state === "listening" && segments.some((seg) => seg.text)) {
+    const mine = talk.turn;
+    setTalkState("thinking");
+    speakTalkTurn(segments).catch(() => {
+      if (talk.active && mine === talk.turn) startListening();
+    });
+  }
+  return segments;
+}
+
+/** Reopened chat: put a saved co-host reply next to the Henad reply before it. */
+function attachSavedCohostReply(text) {
+  const log = chatLog();
+  const last = log && log.lastElementChild;
+  let row = null;
+  if (last && last.classList.contains("duo") && !last.querySelector(".host-cohost")) {
+    row = last.querySelector(".duo-row");
+  } else if (last && last.classList.contains("assistant") && !last.classList.contains("duo")) {
+    const henadText = last.dataset.replyText || last.dataset.speech || "";
+    last.remove();
+    const made = duoRow();
+    row = made.row;
+    const henadCard = buildHostCard("henad", "");
+    appendLinkedText(henadCard.querySelector(".bubble"), henadText);
+    row.append(henadCard);
+    finishHostCard(henadCard, { text: henadText });
+  } else {
+    const made = duoRow();
+    made.message.classList.add("solo");
+    row = made.row;
+  }
+  const card = buildHostCard("cohost", "");
+  appendLinkedText(card.querySelector(".bubble"), text);
+  row.append(card);
+  finishHostCard(card, { text });
+  scrollToBottom();
+}
+
+/** Light up whichever host is talking in Talk mode. */
+function markSpeakingHost(voice) {
+  document.body.classList.toggle("talk-henad", voice === "gq");
+  document.body.classList.toggle("talk-cohost", voice === "female");
+  const log = chatLog();
+  if (!log) return;
+  log.querySelectorAll(".host-card.is-talking").forEach((card) => card.classList.remove("is-talking"));
+  if (!voice) return;
+  const duos = log.querySelectorAll(".message.duo");
+  const latest = duos[duos.length - 1];
+  const card = latest && latest.querySelector(voice === "female" ? ".host-cohost" : ".host-henad");
+  if (card) card.classList.add("is-talking");
+}
+
 let henadQuestionBusy = false;
 
 async function handleQuestion(question) {
@@ -1375,6 +1649,12 @@ async function handleQuestion(question) {
   try {
     const reply = await answer(question);
     pending.remove();
+    if (Array.isArray(reply.duo) && reply.duo.length > 1) {
+      return await showDuoReply(reply.duo);
+    }
+    if (reply.hostId === "cohost") {
+      return await showDuoReply([reply]);
+    }
     const replyMessage = addReply(reply.text, reply.chart);
     showToolsUsed(replyMessage, reply.toolsUsed);
     showSources(replyMessage, reply.sources);
@@ -1690,6 +1970,8 @@ const TALK_PLAYBACK_BLOCKED =
 const TALK_VOICE_FAILED =
   "GQ voice could not play that reply, so Talk mode will keep answering in text. Reading stays free.";
 const TALK_AFTER_SPEECH_MS = 550;
+/** Beat between Henad finishing and the co-host starting in Talk mode. */
+const TALK_HANDOFF_MS = 350;
 const TALK_RESTART_MS = 300;
 const TALK_PLAYBACK_PAD_MS = 2500;
 const TALK_PLAYBACK_MAX_MS = 120000;
@@ -2473,14 +2755,39 @@ function waitForTalkPlayback(audio) {
   });
 }
 
-async function speakTalkTurn(text) {
-  const mine = talk.turn;
-  const spoken = speechPlainText(text).slice(0, MAX_VOICE_CHARS);
-  if (!talk.active || mine !== talk.turn) return;
-  if (!spoken || talk.voiceOff) {
-    startListening();
+/**
+ * Speak one answer, or the two hosts' answers strictly one after another
+ * (Henad in GQ, then the co-host in Ivy). Each clip finishes before the next
+ * one is even requested, so the voices never overlap. Listening resumes once
+ * the last one ends.
+ */
+async function speakTalkTurn(textOrSegments) {
+  const segments = Array.isArray(textOrSegments)
+    ? textOrSegments.filter((seg) => seg && typeof seg.text === "string" && seg.text.trim())
+    : [{ text: String(textOrSegments || ""), voice: selectedVoice() }];
+  if (!segments.length) {
+    if (talk.active) startListening();
     return;
   }
+  const mine = talk.turn;
+  for (let index = 0; index < segments.length; index += 1) {
+    const last = index === segments.length - 1;
+    const outcome = await speakTalkSegment(segments[index].text, segments[index].voice || selectedVoice(), last);
+    if (!talk.active || mine !== talk.turn) return;
+    if (outcome !== "ended" && outcome !== "skipped") break;
+  }
+  if (talk.active && mine === talk.turn && talk.state !== "listening") startListening();
+}
+
+async function speakTalkSegment(text, voice, last) {
+  const mine = talk.turn;
+  const spoken = speechPlainText(text).slice(0, MAX_VOICE_CHARS);
+  if (!talk.active || mine !== talk.turn) return "stale";
+  if (!spoken || talk.voiceOff) {
+    if (last) startListening();
+    return "skipped";
+  }
+  markSpeakingHost(voice);
   // GQ voice is limited by its own balance and daily budget (answered below with
   // 402 / 429). The Workers AI "rest" line never mutes it.
   setTalkState("speaking");
@@ -2490,15 +2797,15 @@ async function speakTalkTurn(text) {
       method: "POST",
       credentials: "same-origin",
       headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ text: spoken, voice: selectedVoice() }),
+      body: JSON.stringify({ text: spoken, voice }),
     });
   } catch {
-    if (!talk.active || mine !== talk.turn) return;
+    if (!talk.active || mine !== talk.turn) return "stale";
     tellTalkVoiceIssue(TALK_VOICE_FAILED);
     startListening();
-    return;
+    return "error";
   }
-  if (!talk.active || mine !== talk.turn) return;
+  if (!talk.active || mine !== talk.turn) return "stale";
   if (response.status === 401 || response.status === 402 || response.status === 429) {
     // Out of voice: keep the conversation going in text with one short note.
     talk.voiceOff = true;
@@ -2517,15 +2824,15 @@ async function speakTalkTurn(text) {
       }
     }
     startListening();
-    return;
+    return "no-voice";
   }
   if (!response.ok) {
     tellTalkVoiceIssue(TALK_VOICE_FAILED);
     startListening();
-    return;
+    return "error";
   }
   const blob = await response.blob();
-  if (!talk.active || mine !== talk.turn) return;
+  if (!talk.active || mine !== talk.turn) return "stale";
   const objectUrl = URL.createObjectURL(blob);
   const audio = ensureTalkPlayer();
   clearTalkObjectUrl();
@@ -2544,16 +2851,20 @@ async function speakTalkTurn(text) {
   } catch {
     // Keep the unlocked element for the next turn.
   }
-  if (!(talk.active && talk.state === "speaking" && mine === talk.turn)) return;
+  markSpeakingHost(null);
+  if (!(talk.active && talk.state === "speaking" && mine === talk.turn)) return "stale";
   if (played === "blocked") {
     tellTalkVoiceIssue(TALK_PLAYBACK_BLOCKED);
   } else if (played === "error" || played === "timeout") {
     tellTalkVoiceIssue(TALK_VOICE_FAILED);
   }
   if (played === "ended") {
-    await new Promise((resolve) => window.setTimeout(resolve, TALK_AFTER_SPEECH_MS));
+    // A short beat between hosts, and the usual pause before listening.
+    await new Promise((resolve) => window.setTimeout(resolve, last ? TALK_AFTER_SPEECH_MS : TALK_HANDOFF_MS));
+    if (!last) return "ended";
   }
   if (talk.active && mine === talk.turn) startListening();
+  return played === "ended" ? "ended" : "error";
 }
 
 async function onTalkUtterance(transcript) {
@@ -4676,6 +4987,7 @@ async function openSavedChat(entry) {
       const text = String(message.content || "").trim();
       if (!text) continue;
       if (message.role === "user") addMessage("user", text);
+      else if (text.startsWith(`[${CO_HOST_NAME}] `)) attachSavedCohostReply(text.slice(CO_HOST_NAME.length + 3));
       else addReply(text);
     }
     syncHasChatClass();
@@ -4758,6 +5070,8 @@ try {
   // Storage blocked: nothing saved to clear.
 }
 setChatMode("normal");
+renderHostPicker();
+applyCohostName();
 renderToolNav();
 renderToolsMenu();
 renderRoadmap();

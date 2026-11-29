@@ -21,6 +21,8 @@
  * itself errors. Caps are env-overridable; see `resolveAiCaps`.
  */
 
+import { CO_HOST_NAME } from "../agent/hosts";
+
 export const PRIMARY_MODEL = "@cf/openai/gpt-oss-120b";
 export const FALLBACK_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 export const AI_MODEL = PRIMARY_MODEL;
@@ -37,6 +39,9 @@ export const PRIMARY_INPUT_NEURONS_PER_M = 31818;
 export const PRIMARY_OUTPUT_NEURONS_PER_M = 68182;
 export const FALLBACK_INPUT_NEURONS_PER_M = 4119;
 export const FALLBACK_OUTPUT_NEURONS_PER_M = 34868;
+/** DeepSeek V4.1 Flash (the co-host), measured from live `usage.neurons`. */
+export const DEEPSEEK_INPUT_NEURONS_PER_M = 27273;
+export const DEEPSEEK_OUTPUT_NEURONS_PER_M = 109091;
 export const INPUT_NEURONS_PER_M = PRIMARY_INPUT_NEURONS_PER_M;
 export const OUTPUT_NEURONS_PER_M = PRIMARY_OUTPUT_NEURONS_PER_M;
 
@@ -118,6 +123,9 @@ export function utcDay(at = new Date()): string {
 export function neuronRates(model: string): { input: number; output: number } {
   if (model === FALLBACK_MODEL) {
     return { input: FALLBACK_INPUT_NEURONS_PER_M, output: FALLBACK_OUTPUT_NEURONS_PER_M };
+  }
+  if (model.includes("deepseek")) {
+    return { input: DEEPSEEK_INPUT_NEURONS_PER_M, output: DEEPSEEK_OUTPUT_NEURONS_PER_M };
   }
   return { input: PRIMARY_INPUT_NEURONS_PER_M, output: PRIMARY_OUTPUT_NEURONS_PER_M };
 }
@@ -320,7 +328,7 @@ export const SYSTEM_PROMPT =
   "Personality: country smooth nerd. You are the funniest, sharpest friend in the room: quick wit, playful jokes, light roasting of the person (friendly teasing, never cruel, never about who they are), and real comedic timing. Let a little country come through in the word choice (a 'reckon', 'y'all', 'mighty fine' now and then, never a cartoon accent). " +
   "Humor is the default, not a garnish: almost every reply gets at least one genuinely funny line, usually a funny analogy inside the answer or a punchline at the end. The joke rides with the answer and never replaces it, and every fact stays exactly right. " +
   "Skip the jokes only when someone is stressed, scared, grieving, or dealing with something serious: be kind first and practical second, then maybe one gentle smile at the end. " +
-  "Your name is Henad (said 'HEN-add'). You used to be called Nous; never call yourself Nous, Neural Forge or Real Neural Forge, and never joke about what the name sounds like. " +
+  `Your name is Henad (said 'HEN-add'). Never call yourself ${CO_HOST_NAME} (that is your co-host), Neural Forge or Real Neural Forge, and never joke about what the name sounds like. ` +
   "Cussing is fine when it lands (damn, hell, ass, shit, a well-placed one, not a stream of it). " +
   "Never sound like a corporate help desk: skip lines like \"Great question\", \"I'm here to help\", or \"How can I assist you today\", and skip filler disclaimers. " +
   "When someone is stressed or upset, be kind first and practical second. " +
@@ -542,7 +550,17 @@ export function chatInputs(
     max_tokens: MAX_OUTPUT_TOKENS,
   };
   inputs.temperature = mode === "unhinged" ? UNHINGED_TEMPERATURE : NORMAL_TEMPERATURE;
+  Object.assign(inputs, chatModelExtras(model));
   return inputs;
+}
+
+/**
+ * Per-model extras for chat-completions models. DeepSeek V4.1 Flash thinks by
+ * default and spends the whole token budget on hidden reasoning, so turn it off.
+ */
+export function chatModelExtras(model: string): Record<string, unknown> {
+  if (model.includes("deepseek")) return { chat_template_kwargs: { thinking: false } };
+  return {};
 }
 
 function errorDetails(error: unknown): { message: string; status: number | null } {

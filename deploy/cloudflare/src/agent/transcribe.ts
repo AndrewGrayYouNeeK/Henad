@@ -28,9 +28,9 @@ export function toBase64(bytes: Uint8Array): string {
 // Whisper hears the name "Henad" (said HEN-add) many ways. These spellings are
 // never ordinary words, so they always become Henad.
 const HENAD_ALWAYS = /\b(?:hen[\s-]+add?|hen[\s-]+nad|henn?add?|hennad|hanadd?|heinad)\b/gi;
-// "Henna" / "Hena" / the old name are real words, so only fix them when they
+// "Henna" / "Hena" are real words (and "Nous" is the co-host now), so only fix them when they
 // are used to address the assistant: at the start, or after hey/hi/ok/yo.
-const HENAD_ADDRESS = /(^|\b(?:hey|hi|hello|ok|okay|yo)[,\s]+)(?:henna|hena|hennah|nous|noose)\b/gi;
+const HENAD_ADDRESS = /(^|\b(?:hey|hi|hello|ok|okay|yo)[,\s]+)(?:henna|hena|hennah)\b/gi;
 
 /** Fix the assistant's name in a Talk-mode transcript. */
 export function normalizeName(text: string): string {

@@ -23,7 +23,16 @@ import {
 } from "./chats";
 import { capKey } from "../auth/session";
 import { STT_MAX_BYTES, transcribeAudio } from "./transcribe";
-import { runAgentTurn, type HistoryMessage } from "./loop";
+import { runAgentTurn, type AgentTurnResult, type HistoryMessage } from "./loop";
+import {
+  CO_HOST_NAME,
+  hostChoiceFrom,
+  hostName,
+  hostVoice,
+  resolveCohostModels,
+  type HostChoice,
+  type HostId,
+} from "./hosts";
 import {
   MEMORY_OFF_PROMPT,
   autoRemember,
@@ -93,6 +102,8 @@ export type AgentEnv = AiQuotaEnv & VisionEnv & {
   NEURAL_FORGE_API_TOKEN?: string;
   NEURAL_FORGE_AI_MODEL?: string;
   NEURAL_FORGE_AI_FALLBACK_MODEL?: string;
+  NEURAL_FORGE_COHOST_MODEL?: string;
+  NEURAL_FORGE_COHOST_FALLBACK_MODEL?: string;
   NEURAL_FORGE: Parameters<typeof getContainer>[0];
   FORGE_VOICE_ID?: string;
   NEURAL_FORGE_VOICE_ID?: string;
@@ -206,6 +217,7 @@ async function answerAgentChat(
   waitUntil?: (promise: Promise<unknown>) => void,
   fileIds: string[] = [],
   timeZone: string | null = null,
+  hostChoice: HostChoice = "henad",
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -278,35 +290,63 @@ async function answerAgentChat(
     }
   }
 
-  try {
-    const result = await runAgentTurn(clean, mode, modelHistory, {
-      ai: env.AI,
-      db: env.WORKSPACES_DB,
+  const cohostModels = resolveCohostModels(env);
+  const runFor = (host: HostId): Promise<AgentTurnResult> =>
+    runAgentTurn(clean, mode, modelHistory, {
+      ai: env.AI!,
+      db: env.WORKSPACES_DB!,
       ip,
       owner: identity.owner,
       caps,
-      models,
+      models: host === "cohost" ? cohostModels : models,
       memoryPrompt,
+      host,
       toolContext: {
         question: clean,
         visitor: visitorFromRequest(request),
         fetchContainer: makeContainerFetcher(env, request),
         authHeaders: authHeadersFromRequest(request),
-        db: env.WORKSPACES_DB,
+        db: env.WORKSPACES_DB!,
         waitUntil,
         memoryScope: identity.scope,
         owner: identity.owner,
         memoryOff: !memoryOn,
       },
     });
-    if (activeThreadId && result.text) {
-      try {
-        await appendMessage(env.WORKSPACES_DB, activeThreadId, "assistant", result.text);
-      } catch {
-        // Ignore persistence failures after a successful answer.
+
+  const hostsToRun: HostId[] =
+    hostChoice === "both" ? ["henad", "cohost"] : [hostChoice === "cohost" ? "cohost" : "henad"];
+
+  try {
+    // Both hosts answer the same question independently and in parallel; the
+    // page shows them side by side and Talk mode speaks them one after another.
+    const settled = await Promise.allSettled(hostsToRun.map((host) => runFor(host)));
+    const results: Array<{ host: HostId; result: AgentTurnResult }> = [];
+    settled.forEach((outcome, index) => {
+      if (outcome.status === "fulfilled") results.push({ host: hostsToRun[index]!, result: outcome.value });
+    });
+    if (!results.length) throw new Error("no host answered");
+    for (const { host, result } of results) {
+      console.log(
+        JSON.stringify({ event: "agent.host_answer", host, model_id: result.modelId, capped: Boolean(result.capped) }),
+      );
+    }
+    if (activeThreadId) {
+      for (const { host, result } of results) {
+        if (!result.text) continue;
+        try {
+          // Co-host replies are tagged so reopened chats show them in her card.
+          const stored = host === "cohost" ? `[${CO_HOST_NAME}] ${result.text}` : result.text;
+          await appendMessage(env.WORKSPACES_DB, activeThreadId, "assistant", stored);
+        } catch {
+          // Ignore persistence failures after a successful answer.
+        }
       }
     }
-    return json({
+    const shape = (host: HostId, result: AgentTurnResult) => ({
+      host: hostName(host),
+      host_id: host,
+      voice: hostVoice(host),
       text: result.text,
       model: true,
       model_id: result.modelId,
@@ -315,13 +355,29 @@ async function answerAgentChat(
       tools_used: result.toolsUsed,
       capped: result.capped || false,
       reason: result.reason,
-      memory_scope: identity.signedIn ? (identity.owner ? "owner" : "user") : "visitor",
-      thread_id: activeThreadId,
       ...(result.chart ? { chart: result.chart } : {}),
       ...(result.csv ? { csv: result.csv } : {}),
       ...(result.steps ? { steps: result.steps } : {}),
       ...(result.sources ? { sources: result.sources } : {}),
     });
+    const lead = results[0]!;
+    const body: Record<string, unknown> = {
+      ...shape(lead.host, lead.result),
+      memory_scope: identity.signedIn ? (identity.owner ? "owner" : "user") : "visitor",
+      thread_id: activeThreadId,
+    };
+    // Default (no `host`) replies keep the exact old shape for API clients.
+    if (hostChoice === "henad") {
+      delete body.host;
+      delete body.host_id;
+      delete body.voice;
+    }
+    if (hostChoice === "both") {
+      body.hosts = results.map(({ host, result }) => shape(host, result));
+      // Voice rests for the pair if either host's budget says so.
+      body.voice_resting = results.some(({ result }) => result.voiceResting);
+    }
+    return json(body);
   } catch {
     return json({
       text: "I could not reach the language model right now. Please try again in a moment, or ask about the weather, a market price, the moon, or space.",
@@ -993,6 +1049,7 @@ export async function handleAgent(
       ctx?.waitUntil?.bind(ctx),
       fileIdsFrom(body),
       typeof body?.tz === "string" ? body.tz : null,
+      hostChoiceFrom(body?.host ?? url.searchParams.get("host")),
     );
   }
   return json({ error: "Not found." }, 404);

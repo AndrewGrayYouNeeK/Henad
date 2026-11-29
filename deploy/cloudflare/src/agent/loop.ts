@@ -11,8 +11,8 @@
 
 import {
   NORMAL_TEMPERATURE,
-  PRIMARY_MODEL,
   addExtraNeurons,
+  chatModelExtras,
   chatMode,
   extractModelText,
   ipScope,
@@ -31,6 +31,14 @@ import {
   type D1Like,
 } from "../live/ai";
 import { routeClearIntent } from "./intent";
+import {
+  COHOST_TOOL_VOICE,
+  cohostCreatorAnswer,
+  cohostSystemPrompt,
+  cohostUnhingedPrompt,
+  henadCohostNote,
+  type HostId,
+} from "./hosts";
 import { KNOWLEDGE_NOTE, collectSources, isKnowledgeTool, needsFactLookup, wantsRecent } from "./knowledge";
 import { checkInput, checkOutput, enforceCreatorAnswer } from "./safety";
 import {
@@ -109,6 +117,8 @@ export type AgentLoopDeps = {
   turnNeuronBudget?: number;
   /** Set false to skip the Llama Guard safety filter (tests). */
   safety?: boolean;
+  /** Which host answers: Henad (default) or the co-host (see hosts.ts). */
+  host?: HostId;
 };
 
 const JSON_PROTOCOL =
@@ -158,12 +168,31 @@ export const UNDERSTANDING_STYLE =
   "Let the evidence do the work: do not dismiss a claim with labels like 'debunked', 'baseless', or 'misinformation' in place of explaining the evidence. No lecturing, moralizing, or safety disclaimers. " +
   "Creator: if asked who made, owns, or created you, say plainly that Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'), and that it runs on GPT-OSS 120B, an open model he chose. Never claim OpenAI or xAI made you.";
 
+const HENAD_CREATOR_STYLE = UNDERSTANDING_STYLE.slice(UNDERSTANDING_STYLE.indexOf("Creator: "));
+
+/** The answer style for a host: the co-host gets her own creator line. */
+export function understandingStyleFor(host: HostId = "henad"): string {
+  if (host !== "cohost") return UNDERSTANDING_STYLE;
+  return UNDERSTANDING_STYLE.replace(
+    HENAD_CREATOR_STYLE,
+    `Creator: if asked who made, owns, or created you, say exactly: ${cohostCreatorAnswer()}`,
+  );
+}
+
+function hostBasePrompt(mode: ChatMode, host: HostId): string {
+  if (host === "cohost") return mode === "unhinged" ? cohostUnhingedPrompt() : cohostSystemPrompt();
+  const base = systemPromptFor(mode);
+  return mode === "unhinged" ? base : `${base}\n\n${henadCohostNote()}`;
+}
+
 export function agentSystemPrompt(
   mode: ChatMode,
   allowTools: boolean,
   memoryPrompt?: string,
+  host: HostId = "henad",
 ): string {
-  const base = systemPromptFor(mode);
+  const base = hostBasePrompt(mode, host);
+  const style = understandingStyleFor(host);
   const memory =
     typeof memoryPrompt === "string" && memoryPrompt.trim()
       ? `\n\n${memoryPrompt.trim()}`
@@ -175,7 +204,7 @@ export function agentSystemPrompt(
       "Directness: answer exactly what was asked. Lead with the answer. Keep it short. " +
       "No rambling, tangents, or unasked extras, but keep the funny: land at least one real joke, playful roast, or funny analogy unless the topic is serious. " +
       "Do not call tools and do not emit tool JSON. " +
-      UNDERSTANDING_STYLE +
+      style +
       memory
     );
   }
@@ -186,7 +215,7 @@ export function agentSystemPrompt(
     `${base}\n\n` +
     "Directness: answer exactly what was asked. Lead with the answer. Keep it short. " +
     "No rambling, tangents, or unasked extras, but keep the funny: land at least one real joke, playful roast, or funny analogy unless the topic is serious.\n\n" +
-    UNDERSTANDING_STYLE +
+    style +
     "\n\n" +
     JSON_PROTOCOL +
     memory
@@ -219,14 +248,14 @@ function usesResponsesApi(model: string): boolean {
   return model.includes("gpt-oss");
 }
 
-function historyForModel(history: HistoryMessage[]): HistoryMessage[] {
+function historyForModel(history: HistoryMessage[], host: HostId = "henad"): HistoryMessage[] {
   return history
     .filter((item) => item.content.trim())
     .slice(-8)
     .map((item) => ({
       role: item.role,
       // Old replies saved under the old name must not teach the model to use it.
-      content: sayHenad(item.content.trim().slice(0, 500)),
+      content: host === "cohost" ? item.content.trim().slice(0, 500) : sayHenad(item.content.trim().slice(0, 500)),
     }));
 }
 
@@ -245,9 +274,10 @@ export function buildAgentInputs(options: {
   allowTools: boolean;
   /** Multi-step plan: give tool-picking steps room for the plan + longer JSON. */
   multiStep?: boolean;
+  host?: HostId;
 }): Record<string, unknown> {
   const { model, system, question, history, toolNotes, mode, allowTools } = options;
-  const prior = historyForModel(history);
+  const prior = historyForModel(history, options.host);
   const maxTokens = options.multiStep
     ? Math.max(AGENT_PLAN_STEP_MAX_TOKENS, toolNotes.length ? AGENT_ANSWER_MAX_TOKENS : 0)
     : toolNotes.length
@@ -284,6 +314,7 @@ export function buildAgentInputs(options: {
   };
   if (allowTools) inputs.tools = toolsForChatCompletions();
   inputs.temperature = mode === "unhinged" ? 0.9 : NORMAL_TEMPERATURE;
+  Object.assign(inputs, chatModelExtras(model));
   return inputs;
 }
 
@@ -296,6 +327,7 @@ function toolNote(
   result: ToolResult,
   mode: ChatMode = "normal",
   multiStep = false,
+  host: HostId = "henad",
 ): string {
   // Never forward internal exception strings to the model — it echoes them.
   // `_full` / `_…` keys hold chart and CSV data the model never needs.
@@ -311,7 +343,7 @@ function toolNote(
   const payload = result.ok
     ? { tool: call.name, ok: true, result: safeData }
     : { tool: call.name, ok: false, error: friendlyToolFailure(call.name) };
-  const voice = mode === "unhinged" ? "" : NORMAL_TOOL_VOICE;
+  const voice = mode === "unhinged" ? "" : host === "cohost" ? COHOST_TOOL_VOICE : NORMAL_TOOL_VOICE;
   if (isKnowledgeTool(call.name)) {
     return `Tool result for ${call.name}:\n${JSON.stringify(payload).slice(0, 4800)}\n${KNOWLEDGE_NOTE} Never mention tool names or raw errors.${voice}`;
   }
@@ -395,6 +427,7 @@ async function runModelStep(
     mode,
     allowTools,
     multiStep,
+    host: deps.host,
   });
   const raw = await deps.ai.run(model, inputs);
   const text = extractModelText(raw);
@@ -875,7 +908,10 @@ export async function runAgentTurn(
   const allowTools = !isSmallTalk(clean);
   const plan = allowTools ? planRequest(clean) : { steps: [clean], deliverables: [], multiStep: false };
   const multiStep = allowTools && plan.multiStep;
-  const system = agentSystemPrompt(mode, allowTools, deps.memoryPrompt);
+  const host: HostId = deps.host ?? "henad";
+  const sanitize = (text: string) => sanitizeAgentAnswer(text, host);
+  const finalText = (raw: unknown) => finalAnswerText(raw, host);
+  const system = agentSystemPrompt(mode, allowTools, deps.memoryPrompt, host);
   const toolNotes: string[] = [];
   const toolLog: Array<Record<string, unknown>> = [];
   const toolsUsed: string[] = [];
@@ -883,7 +919,7 @@ export async function runAgentTurn(
   const doneCalls = new Set<string>();
   const executedKeys = new Set<string>();
   let totalNeurons = 0;
-  let modelId = PRIMARY_MODEL;
+  let modelId = models.primary;
   let voiceResting = false;
   let strictRetryUsed = false;
   let longAnswerUsed = false;
@@ -1001,7 +1037,7 @@ export async function runAgentTurn(
     toolsUsed.push(call.name);
     const result = await dispatchTool(call.name, call.args, deps.toolContext, toolTimeout);
     toolResults.push(result);
-    toolNotes.push(toolNote(call, result, mode, multiStep));
+    toolNotes.push(toolNote(call, result, mode, multiStep, host));
     toolLog.push({
       tool: call.name,
       args: summarizeArgs(publicArgs(call.args)),
@@ -1068,8 +1104,8 @@ export async function runAgentTurn(
 
   const proseFrom = (step: { raw: unknown; text: string | null }): string | null => {
     const text =
-      finalAnswerText(step.raw) ||
-      (step.text && !collectToolCalls(null, step.text).length ? sanitizeAgentAnswer(step.text) : null);
+      finalText(step.raw) ||
+      (step.text && !collectToolCalls(null, step.text).length ? sanitize(step.text) : null);
     return text && !isDegenerateAnswer(text) ? text : null;
   };
 
@@ -1096,7 +1132,7 @@ export async function runAgentTurn(
     const step = await modelStep(extra);
 
     if (!allowTools) {
-      answer = finalAnswerText(step.raw) || (step.text ? sanitizeAgentAnswer(step.text) : null);
+      answer = finalText(step.raw) || (step.text ? sanitize(step.text) : null);
       if (!answer || isDegenerateAnswer(answer) || collectToolCalls(null, answer).length) {
         answer =
           mode === "unhinged"
@@ -1139,8 +1175,8 @@ export async function runAgentTurn(
           calls = retryStep.calls;
         } else {
           const retryAnswer =
-            finalAnswerText(retryStep.raw) ||
-            (retryStep.text ? sanitizeAgentAnswer(retryStep.text) : null);
+            finalText(retryStep.raw) ||
+            (retryStep.text ? sanitize(retryStep.text) : null);
           if (retryAnswer && !isDegenerateAnswer(retryAnswer) && !collectToolCalls(null, retryAnswer).length) {
             answer = retryAnswer;
           }
@@ -1302,14 +1338,14 @@ export async function runAgentTurn(
   }
 
   answer = guardExplainAnswer(answer, toolResults);
-  answer = answer ? sanitizeAgentAnswer(answer) : answer;
+  answer = answer ? sanitize(answer) : answer;
   if (answer) answer = trimDanglingFragment(answer, lastStepTruncated);
   if (isDegenerateAnswer(answer)) {
     const fromTools = factualFallback(toolResults);
     answer = fromTools || "I could not produce an answer right now.";
   }
 
-  answer = enforceCreatorAnswer(clean, answer);
+  answer = enforceCreatorAnswer(clean, answer, host);
   let safetyCategory: string | undefined;
   if (deps.safety !== false && answer && allowTools) {
     const verdict = await checkOutput(deps.ai, clean, answer);

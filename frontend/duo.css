@@ -1,0 +1,210 @@
+/* Two hosts: Henad (black hole, amber) and his co-host (nebula, rose/teal).
+   One shared question box; every answer shows both hosts as cards side by
+   side on wide screens and stacked on a phone. */
+
+:root {
+  --henad-accent: #ffb054;
+  --henad-soft: rgba(255, 176, 84, 0.08);
+  --henad-line: rgba(255, 176, 84, 0.32);
+  --cohost-accent: #ff7ac0;
+  --cohost-accent-2: #6fe3d6;
+  --cohost-soft: rgba(255, 122, 192, 0.08);
+  --cohost-line: rgba(255, 122, 192, 0.32);
+}
+
+/* ---------------------------------------------------------------- avatars */
+.host-avatar {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+}
+.host-avatar-henad {
+  background: radial-gradient(circle, rgba(255, 150, 40, 0.35), rgba(0, 0, 0, 0) 70%);
+}
+.host-avatar-henad img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The co-host's mark: a small glowing nebula with a bright star core. */
+.host-avatar-cohost {
+  background:
+    radial-gradient(circle at 50% 50%, #fff 0 9%, rgba(255, 255, 255, 0) 22%),
+    radial-gradient(circle at 35% 38%, rgba(255, 122, 192, 0.95), rgba(255, 122, 192, 0) 55%),
+    radial-gradient(circle at 66% 64%, rgba(111, 227, 214, 0.9), rgba(111, 227, 214, 0) 55%),
+    radial-gradient(circle, #2a1240 0%, #0b0716 75%);
+  box-shadow: 0 0 10px rgba(255, 122, 192, 0.35);
+}
+.host-avatar-cohost .nebula-core {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(255, 122, 192, 0) 0deg,
+    rgba(255, 122, 192, 0.45) 70deg,
+    rgba(111, 227, 214, 0) 140deg,
+    rgba(111, 227, 214, 0.4) 230deg,
+    rgba(255, 122, 192, 0) 320deg
+  );
+  mix-blend-mode: screen;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .host-avatar-cohost .nebula-core {
+    animation: nebula-turn 22s linear infinite;
+  }
+  body.henad-thinking .host-avatar-cohost .nebula-core,
+  .host-card.is-talking .host-avatar-cohost .nebula-core {
+    animation-duration: 7s;
+  }
+}
+@keyframes nebula-turn {
+  to { transform: rotate(-360deg); }
+}
+
+/* ------------------------------------------------------------ greeting */
+.duo-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  margin: 2px 0 0;
+  color: var(--muted, #9aa0a6);
+  font-size: 14px;
+}
+.duo-intro-host {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.duo-intro-henad { color: var(--henad-accent); }
+.duo-intro-cohost { color: var(--cohost-accent); }
+.duo-intro-amp { opacity: 0.6; }
+.duo-intro-line {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------- host picker */
+.host-picker {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  margin: 0 0 6px 2px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  border-radius: 999px;
+}
+.host-pick {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted, #9aa0a6);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.host-pick[aria-checked="true"] {
+  color: #0b0b0f;
+  font-weight: 600;
+}
+.host-pick-both[aria-checked="true"] {
+  background: linear-gradient(90deg, var(--henad-accent), var(--cohost-accent));
+}
+.host-pick-henad[aria-checked="true"] { background: var(--henad-accent); }
+.host-pick-cohost[aria-checked="true"] { background: var(--cohost-accent); }
+.host-pick:focus-visible {
+  outline: 2px solid var(--accent, #e8eaed);
+  outline-offset: 1px;
+}
+
+/* --------------------------------------------------------- answer cards */
+.message.duo {
+  align-items: stretch;
+}
+.duo-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+.message.duo.solo .duo-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+.host-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px 8px;
+  border-radius: 18px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.host-card.host-henad {
+  background: linear-gradient(180deg, var(--henad-soft), rgba(0, 0, 0, 0) 70%);
+  border-color: var(--henad-line);
+}
+.host-card.host-cohost {
+  background: linear-gradient(180deg, var(--cohost-soft), rgba(0, 0, 0, 0) 70%);
+  border-color: var(--cohost-line);
+}
+.host-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.host-name {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.host-henad .host-name { color: var(--henad-accent); }
+.host-cohost .host-name { color: var(--cohost-accent); }
+.host-model {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted, #9aa0a6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.host-card .bubble {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.host-card .message-actions:empty {
+  display: none;
+}
+.host-card.is-speaking .bubble::after {
+  content: "▍";
+  margin-left: 1px;
+  opacity: 0.7;
+}
+.host-henad.is-talking {
+  box-shadow: 0 0 0 1px var(--henad-accent), 0 0 18px rgba(255, 176, 84, 0.25);
+}
+.host-cohost.is-talking {
+  box-shadow: 0 0 0 1px var(--cohost-accent), 0 0 18px rgba(255, 122, 192, 0.25);
+}
+
+/* iPhone and narrow windows: the two answers stack, Henad on top. */
+@media (max-width: 720px) {
+  .duo-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}

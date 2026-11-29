@@ -35,11 +35,11 @@ _UNIT = re.compile(
 )
 # "Henad" is said "HEN-add". Spelled plainly, ElevenLabs says "heh-NUT", so the
 # spoken text spells it "Hen-add" for every voice (GQ and Ivy); Whisper hears
-# that back as "Henad". The old names (Nous, Real Neural Forge) are spoken as
-# Henad too. "Nous Research" (another company) keeps its name. The words on
+# that back as "Henad". The old name Real Neural Forge is spoken as Henad too.
+# "Nous" is Henad's co-host now, so her name is spoken as written. The words on
 # screen are never touched.
 _HENAD = re.compile(
-    r"\b(?:(?:real\s+)?neural\s+forge|henad|nous(?!\s+research))\b",
+    r"\b(?:(?:real\s+)?neural\s+forge|henad)\b",
     flags=re.IGNORECASE,
 )
 HENAD_SPOKEN = "Hen-add"

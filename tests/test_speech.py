@@ -175,6 +175,7 @@ def test_old_names_are_spoken_as_henad() -> None:
     assert speech_text("I'm Neural Forge, aka Real Neural Forge.") == (
         "I'm Hen-add, aka Hen-add."
     )
-    assert speech_text("I used to be Nous.") == "I used to be Hen-add."
+    # Nous is Henad's co-host now: her name is spoken as written.
+    assert speech_text("Nous thinks Henad is wrong.") == "Nous thinks Hen-add is wrong."
     assert speech_text("Nous Research makes Hermes.") == "Nous Research makes Hermes."
     assert speech_text("neural forgery is not a name") == "neural forgery is not a name"
