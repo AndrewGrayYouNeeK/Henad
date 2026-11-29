@@ -119,6 +119,8 @@ export type AgentLoopDeps = {
   safety?: boolean;
   /** Which host answers: Henad (default) or the co-host (see hosts.ts). */
   host?: HostId;
+  /** Extra system note for this turn (the co-host's brief with Henad's answer). */
+  extraSystem?: string;
 };
 
 const JSON_PROTOCOL =
@@ -220,6 +222,21 @@ export function agentSystemPrompt(
     JSON_PROTOCOL +
     memory
   );
+}
+
+/**
+ * Models do not know today's date and guess from their training cutoff (Henad
+ * once said Super Bowl LX "hasn't been played yet" in November 2026).
+ */
+export function todayNote(now: Date = new Date()): string {
+  const day = now.toLocaleDateString("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  return `Today's date is ${day} (UTC). Anything dated before today has already happened; use web_search for recent results instead of guessing.`;
 }
 
 /** Budget for the tool-picking / small-talk step. */
@@ -911,7 +928,8 @@ export async function runAgentTurn(
   const host: HostId = deps.host ?? "henad";
   const sanitize = (text: string) => sanitizeAgentAnswer(text, host);
   const finalText = (raw: unknown) => finalAnswerText(raw, host);
-  const system = agentSystemPrompt(mode, allowTools, deps.memoryPrompt, host);
+  const extraSystem = deps.extraSystem?.trim() ? `\n\n${deps.extraSystem.trim()}` : "";
+  const system = `${agentSystemPrompt(mode, allowTools, deps.memoryPrompt, host)}\n\n${todayNote(deps.now)}${extraSystem}`;
   const toolNotes: string[] = [];
   const toolLog: Array<Record<string, unknown>> = [];
   const toolsUsed: string[] = [];

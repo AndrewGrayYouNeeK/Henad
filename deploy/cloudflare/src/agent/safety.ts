@@ -191,7 +191,7 @@ export function enforceCreatorAnswer(
   }
   // GPT-OSS often emits non-breaking spaces/hyphens; \s covers U+00A0 / U+202F.
   const namesAndrew = /andrew\s+gray/i.test(text);
-  const wrongMaker = /\b(?:made|created|built|developed|owned)\s+by\s+(?:openai|xai|x\.ai|anthropic|google|meta|deepseek)\b|\bi(?:'m| am) (?:chatgpt|grok|gpt-4|claude)\b/i.test(text);
+  const wrongMaker = /\b(?:made|created|built|developed|owned)\s+by\s+(?:openai|xai|x\.ai|anthropic|google|meta|deepseek|zhipu|z\.ai)\b|\bi(?:'m| am) (?:chatgpt|grok|gpt-4|claude)\b/i.test(text);
   // Smart quotes/dashes and nbsp are folded before checking the exact canonical phrase.
   const folded = text
     .replace(/[\u201c\u201d]/g, '"')

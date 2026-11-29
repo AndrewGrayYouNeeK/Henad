@@ -517,6 +517,9 @@ export function extractModelText(result: unknown): string | null {
 export function usageNeurons(result: unknown, prompt: string, answer: string, model = PRIMARY_MODEL): number {
   const record = result && typeof result === "object" ? (result as Record<string, unknown>) : null;
   const usage = record?.usage && typeof record.usage === "object" ? (record.usage as Record<string, unknown>) : null;
+  // Workers AI reports the exact neurons for most chat models; trust that first.
+  const reported = Number(usage?.neurons);
+  if (Number.isFinite(reported) && reported > 0) return Math.ceil(reported);
   const input =
     Number(usage?.prompt_tokens ?? usage?.input_tokens ?? tokensFromText(prompt));
   const output =
@@ -562,6 +565,10 @@ export function chatInputs(
  */
 export function chatModelExtras(model: string): Record<string, unknown> {
   if (model.includes("deepseek")) return { chat_template_kwargs: { thinking: false } };
+  // GLM-5.3 (the co-host) keeps reasoning low so the answer fits the budget.
+  if (model.includes("glm-")) return { reasoning_effort: "low" };
+  // Gemma 4 (the co-host's backup) thinks unless told not to.
+  if (model.includes("gemma-4")) return { chat_template_kwargs: { enable_thinking: false } };
   return {};
 }
 

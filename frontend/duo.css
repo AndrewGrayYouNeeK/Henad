@@ -208,3 +208,38 @@
     gap: 10px;
   }
 }
+
+/* The co-host's short addition under Henad's answer. */
+.host-card.host-note {
+  margin-left: 18px;
+  padding: 8px 12px 6px;
+  border-style: dashed;
+  font-size: 0.95em;
+}
+.host-card.host-note .host-avatar {
+  width: 20px;
+  height: 20px;
+}
+@media (max-width: 720px) {
+  .host-card.host-note {
+    margin-left: 10px;
+  }
+}
+
+/* The co-host's quick opener above Henad's main answer. */
+.host-card.host-opener {
+  padding: 7px 12px 5px;
+  font-size: 0.93em;
+  border-radius: 14px;
+  max-width: 92%;
+}
+.host-card.host-opener .host-avatar {
+  width: 20px;
+  height: 20px;
+}
+.host-card.host-main {
+  border-width: 1.5px;
+}
+.message.duo .duo-row {
+  gap: 10px;
+}
