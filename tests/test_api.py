@@ -1143,7 +1143,7 @@ class TestLunarEndpoints:
         assert client.get("/starters/lottery/forecast").status_code == 404
 
     def test_every_page_has_the_legal_line(self, client):
-        line = "YouNeeK™ · © 2026 Andrew Gray"
+        line = "Henad™ · YouNeeK™ · © 2026 Andrew Gray"
         html = client.get("/").text
         # Landing, sign-in/sign-up gate, and the signed-in app each show it once.
         for where in ("landing-legal", "gate-legal", "app-legal"):
@@ -1168,7 +1168,7 @@ class TestLunarEndpoints:
         assert "/openapi.json" in html
         assert "Henad Plus subscription" in html
         assert (
-            '<footer class="site-legal docs-legal">YouNeeK™ · © 2026 Andrew Gray</footer>'
+            '<footer class="site-legal docs-legal">Henad™ · YouNeeK™ · © 2026 Andrew Gray</footer>'
             in html
         )
         assert "lottery" not in html.lower()

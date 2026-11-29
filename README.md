@@ -1,8 +1,8 @@
-# Henad
+# Henad™
 
 The architecture of understanding.
 
-Henad is pronounced “HEN-add.” It was called Nous until Nov 27, 2026 (renamed because Nous Research holds the NOUS trademark).
+Henad™ is pronounced “HEN-add.” It was called Nous until Nov 27, 2026 (renamed because Nous Research holds the NOUS trademark).
 
 [![CI](https://github.com/AndrewGrayYouNeeK/Henad/actions/workflows/ci.yml/badge.svg)](https://github.com/AndrewGrayYouNeeK/Henad/actions/workflows/ci.yml)
 [![Publish image](https://github.com/AndrewGrayYouNeeK/Henad/actions/workflows/publish.yml/badge.svg)](https://github.com/AndrewGrayYouNeeK/Henad/actions/workflows/publish.yml)
@@ -1760,4 +1760,4 @@ The model and persistence are close (the model is slightly better on RMSE and sl
 
 ---
 
-YouNeeK™ · © 2026 Andrew Gray
+Henad™ · YouNeeK™ · © 2026 Andrew Gray
