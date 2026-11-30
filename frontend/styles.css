@@ -2098,6 +2098,14 @@ body:not(.has-chat) #chat-log {
   font-size: clamp(14px, 3.6vw, 22px);
 }
 
+/* Compact one-line brands only. The ™ is width:0 so the big stacked
+   wordmark isn't shoved sideways, but that overflow sat on "and" and
+   the header read "Henad™and". Reserve room for the mark plus a space. */
+.landing-top .duo-lockup .henad-name,
+.sidebar-logo .duo-lockup .henad-name {
+  padding-right: 0.65em;
+}
+
 .gate-wordmark {
   font-size: 40px;
   margin: 0 auto 0.08em;

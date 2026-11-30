@@ -34,3 +34,17 @@ def test_only_the_hole_center_spins_and_reduce_motion_is_static() -> None:
     # Reduce Motion is fully still (no leftover glow or spin).
     reduce_block = css.split("prefers-reduced-motion: reduce", 1)[1]
     assert "animation: none" in reduce_block
+
+
+def test_compact_header_reserves_space_after_trademark() -> None:
+    client = TestClient(app)
+    css = client.get("/assets/styles.css").text
+    # The ™ is width:0 so the stacked wordmark stays tight, but compact
+    # one-line brands need room so the header reads "Henad™ and", not
+    # "Henad™and".
+    needle = (
+        ".landing-top .duo-lockup .henad-name,\n.sidebar-logo .duo-lockup .henad-name"
+    )
+    idx = css.find(needle)
+    assert idx != -1
+    assert "padding-right: 0.65em" in css[idx : idx + 220]
