@@ -169,11 +169,11 @@ def test_endpoint_accepts_encoder_and_rejects_unknown(monkeypatch):
     assert busy.status_code == 503
 
 
-def test_panel_is_wired_into_the_shell():
+def test_panel_is_unlinked_from_the_shell():
     client = TestClient(app)
     html = client.get("/").text
-    assert 'data-tool-view="world-encoder"' in html
+    # Backend assets stay in place; the tool is no longer in the user-facing menu.
     assert "/assets/world-encoder.js" in html
     assert client.get("/assets/world-encoder.js").status_code == 200
     tools = client.get("/assets/tools.js").text
-    assert 'id: "world-encoder"' in tools
+    assert 'id: "world-encoder"' not in tools

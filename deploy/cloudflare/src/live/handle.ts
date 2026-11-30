@@ -18,6 +18,7 @@ import {
   type ChatMode,
   type D1Like,
 } from "./ai";
+import { enforceCreatorAnswer } from "../agent/safety";
 
 export type LiveEnv = AiQuotaEnv & {
   AI?: AiLike;
@@ -122,10 +123,11 @@ async function answerAsk(
     } catch {
       // The reserve already recorded the spend. Keep that voice flag.
     }
+    const text = enforceCreatorAnswer(clean, result.text, "henad") || result.text;
     return json({
-      text: result.text,
+      text,
       model: true,
-      model_id: result.modelId,
+      model_id: owner ? result.modelId : "",
       voice_resting: voiceResting,
       voice_message: voiceMessage,
     });
