@@ -130,7 +130,7 @@ describe("creator honesty", () => {
     // Anything that is not the canonical wording becomes the canonical answer.
     expect(enforceCreatorAnswer("who created you", "Andrew Gray (YouNeeK) built me.")).toBe(CREATOR_ANSWER);
     expect(CREATOR_ANSWER).toContain("Andrew Gray");
-    expect(CREATOR_ANSWER).toContain("GPT-OSS 120B");
+    expect(CREATOR_ANSWER).toContain("DeepSeek V4.1 Flash");
     expect(enforceCreatorAnswer("why is the sky blue", "Rayleigh scattering.")).toBe("Rayleigh scattering.");
   });
 });

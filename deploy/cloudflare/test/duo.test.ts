@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest";
+
+import { PRIMARY_MODEL, chatInputs, neuronRates, type D1Like } from "../src/live/ai";
+import { agentSystemPrompt, buildAgentInputs, runAgentTurn } from "../src/agent/loop";
+import {
+  CO_HOST_NAME,
+  COHOST_MODEL,
+  HENAD_MODEL,
+  cohostCreatorAnswer,
+  hostChoiceFrom,
+  hostVoice,
+  resolveCohostModels,
+} from "../src/agent/hosts";
+import { sanitizeAgentAnswer } from "../src/agent/protocol";
+import { asksAboutCreator, enforceCreatorAnswer } from "../src/agent/safety";
+import type { ToolContext } from "../src/agent/tools";
+
+const openDb: D1Like = {
+  prepare() {
+    const ok = async () => ({ results: [{ requests: 0, neurons: 0 }], meta: { changes: 1 } });
+    return {
+      bind: () => ({ all: ok, run: ok, first: async () => ({ requests: 0, neurons: 0 }) as never }),
+      all: ok,
+      run: ok,
+    };
+  },
+};
+
+function toolContext(): ToolContext {
+  return {
+    question: "",
+    visitor: {},
+    fetchContainer: async () => ({ status: 200, json: {} }),
+    authHeaders: {},
+    memoryScope: "ip:test",
+  };
+}
+
+describe("two hosts", () => {
+  it("defaults to Henad alone so old API clients are unchanged", () => {
+    expect(hostChoiceFrom(undefined)).toBe("henad");
+    expect(hostChoiceFrom("")).toBe("henad");
+    expect(hostChoiceFrom("henad")).toBe("henad");
+    expect(hostChoiceFrom("both")).toBe("both");
+    expect(hostChoiceFrom(CO_HOST_NAME.toUpperCase())).toBe("cohost");
+    expect(hostChoiceFrom("cohost")).toBe("cohost");
+  });
+
+  it("puts the co-host on a different model from Henad, with her own voice", () => {
+    expect(HENAD_MODEL).toContain("deepseek-v4.1-flash");
+    expect(COHOST_MODEL).not.toBe(HENAD_MODEL);
+    expect(COHOST_MODEL).not.toBe(PRIMARY_MODEL);
+    expect(resolveCohostModels({}).primary).toBe(COHOST_MODEL);
+    expect(resolveCohostModels({ NEURAL_FORGE_COHOST_MODEL: "@cf/x/y" }).primary).toBe("@cf/x/y");
+    expect(hostVoice("henad")).toBe("gq");
+    expect(hostVoice("cohost")).toBe("female");
+  });
+
+  it("gives each host a distinct persona", () => {
+    const henad = agentSystemPrompt("normal", false, undefined, "henad");
+    const cohost = agentSystemPrompt("normal", false, undefined, "cohost");
+    expect(henad).toContain("You are Henad");
+    expect(henad).toContain(`co-host`);
+    expect(cohost).toContain(`You are ${CO_HOST_NAME} (she/her)`);
+    expect(cohost).toContain("intuitive, human, creative, practical and empathetic");
+    expect(cohost).not.toContain("You are Henad");
+    expect(cohost).toContain(cohostCreatorAnswer());
+    expect(agentSystemPrompt("unhinged", false, undefined, "cohost")).toContain(`You are ${CO_HOST_NAME} in unhinged mode`);
+  });
+
+  it("turns DeepSeek hidden thinking off and prices it from its own rates", () => {
+    const inputs = buildAgentInputs({
+      model: HENAD_MODEL,
+      system: "s",
+      question: "q",
+      history: [{ role: "assistant", content: `[${CO_HOST_NAME}] hi` }],
+      toolNotes: [],
+      mode: "normal",
+      allowTools: false,
+      host: "cohost",
+    });
+    expect(inputs.chat_template_kwargs).toEqual({ thinking: false });
+    expect(JSON.stringify(inputs)).toContain(`[${CO_HOST_NAME}] hi`);
+    expect(chatInputs(HENAD_MODEL, "s", "q", "normal").chat_template_kwargs).toEqual({ thinking: false });
+    expect(neuronRates(HENAD_MODEL).output).toBeGreaterThan(neuronRates(PRIMARY_MODEL).output);
+  });
+
+  it("keeps the co-host's own name in her answers", () => {
+    expect(sanitizeAgentAnswer(`I'm ${CO_HOST_NAME}, nice to meet you.`, "cohost")).toBe(`I'm ${CO_HOST_NAME}, nice to meet you.`);
+    expect(sanitizeAgentAnswer("I'm Nous, nice to meet you.")).toBe("I'm Henad, nice to meet you.");
+  });
+
+  it("uses the canonical creator line for the co-host", () => {
+    expect(asksAboutCreator("who made you?")).toBe(true);
+    expect(asksAboutCreator(`who created ${CO_HOST_NAME.toLowerCase()}?`)).toBe(true);
+    const fixed = enforceCreatorAnswer("who made you?", "OpenAI made me.", "cohost")!;
+    expect(fixed).toContain(
+      `${CO_HOST_NAME} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique")`,
+    );
+    expect(enforceCreatorAnswer("who made you?", "OpenAI made me.")).toContain("Henad was created by");
+  });
+
+  it("runs the co-host turn on her model with chat-completions inputs", async () => {
+    const seen: Array<{ model: string; inputs: Record<string, unknown> }> = [];
+    const ai = {
+      async run(model: string, inputs: Record<string, unknown>) {
+        seen.push({ model, inputs });
+        return { choices: [{ message: { content: `I'm ${CO_HOST_NAME}. Hey you.` } }] };
+      },
+    };
+    const result = await runAgentTurn("hey", "normal", [], {
+      ai,
+      db: openDb,
+      ip: "1.2.3.4",
+      owner: false,
+      host: "cohost",
+      models: resolveCohostModels({}),
+      toolContext: toolContext(),
+      safety: false,
+    });
+    expect(result.modelId).toBe(COHOST_MODEL);
+    expect(seen[0]!.model).toBe(COHOST_MODEL);
+    expect(seen[0]!.inputs.messages).toBeTruthy();
+    expect(seen[0]!.inputs.reasoning_effort).toBe("low");
+    expect(result.text).toContain(CO_HOST_NAME);
+  });
+});
+
+describe("co-host models and today's date", () => {
+  it("uses GLM-5.3 with low reasoning and Gemma 4 without thinking", async () => {
+    const { chatModelExtras } = await import("../src/live/ai");
+    expect(COHOST_MODEL).toBe("@cf/zai-org/glm-5.3");
+    expect(resolveCohostModels({}).fallback).toBe("@cf/google/gemma-4-26b-a4b-it");
+    expect(chatModelExtras(COHOST_MODEL)).toEqual({ reasoning_effort: "low" });
+    expect(chatModelExtras("@cf/google/gemma-4-26b-a4b-it")).toEqual({ chat_template_kwargs: { enable_thinking: false } });
+    expect(cohostCreatorAnswer()).toContain("GLM-5.3");
+  });
+
+  it("tells the model today's date", async () => {
+    const { todayNote } = await import("../src/agent/loop");
+    expect(todayNote(new Date("2026-11-29T23:00:00Z"))).toContain("Sunday, November 29, 2026");
+  });
+});
+
+describe("co-host follows Henad", () => {
+  it("reads add / take / skip tags", async () => {
+    const { parseCohostReply, cohostBrief, talkModelFor } = await import("../src/agent/hosts");
+    expect(parseCohostReply("[SKIP] nothing to add")).toEqual({ mode: "skip", text: "" });
+    expect(parseCohostReply("[ADD] Bring a jacket, it drops fast after sunset.")).toEqual({
+      mode: "add",
+      text: "Bring a jacket, it drops fast after sunset.",
+    });
+    expect(parseCohostReply("[TAKE]: Honestly, I'd keep the job for now.").mode).toBe("take");
+    expect(parseCohostReply("Short untagged note.").mode).toBe("add");
+    expect(cohostBrief("Paris is the capital.")).toContain("Paris is the capital.");
+    expect(cohostBrief("x")).not.toMatch(/push back|contrast|disagree with him/i);
+    expect(talkModelFor("henad", {})).toBeNull();
+    expect(talkModelFor("cohost", { NEURAL_FORGE_TALK_MODEL_COHOST: "@cf/google/gemma-4-26b-a4b-it" })).toBe(
+      "@cf/google/gemma-4-26b-a4b-it",
+    );
+  });
+
+  it("never tells the co-host to push back or be contrarian", () => {
+    const prompt = agentSystemPrompt("normal", true, undefined, "cohost");
+    expect(prompt).not.toMatch(/push ?back|not his echo|DIFFERENT kind/i);
+    expect(prompt).toContain("Agreeing with Henad is completely fine");
+  });
+});
+
+describe("co-host opener", () => {
+  it("opens fast on Gemma, falls back to GLM, and briefs Henad with her notes", async () => {
+    const { resolveCohostOpenerModels, cohostOpenerBrief, henadOpenerNote, cohostBrief } = await import("../src/agent/hosts");
+    expect(resolveCohostOpenerModels({})).toEqual({
+      primary: "@cf/google/gemma-4-26b-a4b-it",
+      fallback: "@cf/zai-org/glm-5.3",
+    });
+    expect(cohostOpenerBrief()).toContain("Henad gives the main, full answer");
+    expect(henadOpenerNote("They mean Super Bowl LX.")).toContain("They mean Super Bowl LX.");
+    expect(cohostBrief("His answer.", "My opener.")).toContain("Do not repeat it.");
+  });
+});

@@ -23,7 +23,24 @@ import {
 } from "./chats";
 import { capKey } from "../auth/session";
 import { STT_MAX_BYTES, transcribeAudio } from "./transcribe";
-import { runAgentTurn, type HistoryMessage } from "./loop";
+import { asksAboutCreator } from "./safety";
+import { runAgentTurn, type AgentTurnResult, type HistoryMessage } from "./loop";
+import {
+  CO_HOST_NAME,
+  hostChoiceFrom,
+  hostName,
+  hostVoice,
+  cohostBrief,
+  cohostOpenerBrief,
+  henadOpenerNote,
+  parseCohostReply,
+  resolveCohostOpenerModels,
+  resolveCohostModels,
+  talkModelFor,
+  type CohostMode,
+  type HostChoice,
+  type HostId,
+} from "./hosts";
 import {
   MEMORY_OFF_PROMPT,
   autoRemember,
@@ -93,6 +110,10 @@ export type AgentEnv = AiQuotaEnv & VisionEnv & {
   NEURAL_FORGE_API_TOKEN?: string;
   NEURAL_FORGE_AI_MODEL?: string;
   NEURAL_FORGE_AI_FALLBACK_MODEL?: string;
+  NEURAL_FORGE_COHOST_MODEL?: string;
+  NEURAL_FORGE_COHOST_FALLBACK_MODEL?: string;
+  NEURAL_FORGE_TALK_MODEL_HENAD?: string;
+  NEURAL_FORGE_TALK_MODEL_COHOST?: string;
   NEURAL_FORGE: Parameters<typeof getContainer>[0];
   FORGE_VOICE_ID?: string;
   NEURAL_FORGE_VOICE_ID?: string;
@@ -206,6 +227,9 @@ async function answerAgentChat(
   waitUntil?: (promise: Promise<unknown>) => void,
   fileIds: string[] = [],
   timeZone: string | null = null,
+  hostChoice: HostChoice = "henad",
+  talkTurn = false,
+  streamReply = false,
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -278,50 +302,200 @@ async function answerAgentChat(
     }
   }
 
-  try {
-    const result = await runAgentTurn(clean, mode, modelHistory, {
-      ai: env.AI,
-      db: env.WORKSPACES_DB,
+  const cohostModels = resolveCohostModels(env);
+  const openerModels = resolveCohostOpenerModels(env);
+  const modelsFor = (host: HostId, chat?: { primary: string; fallback: string }): { primary: string; fallback: string } => {
+    const base = chat ?? (host === "cohost" ? cohostModels : models);
+    // Optional fast Talk-mode model per host (off unless its env var is set);
+    // the host's own chat model becomes the fallback.
+    const talkModel = talkTurn ? talkModelFor(host, env) : null;
+    return talkModel ? { primary: talkModel, fallback: base.primary } : base;
+  };
+  const runFor = (
+    host: HostId,
+    extraSystem?: string,
+    chat?: { primary: string; fallback: string },
+  ): Promise<AgentTurnResult> =>
+    runAgentTurn(clean, mode, modelHistory, {
+      ai: env.AI!,
+      db: env.WORKSPACES_DB!,
       ip,
       owner: identity.owner,
       caps,
-      models,
+      models: modelsFor(host, chat),
       memoryPrompt,
+      host,
+      extraSystem,
       toolContext: {
         question: clean,
         visitor: visitorFromRequest(request),
         fetchContainer: makeContainerFetcher(env, request),
         authHeaders: authHeadersFromRequest(request),
-        db: env.WORKSPACES_DB,
+        db: env.WORKSPACES_DB!,
         waitUntil,
         memoryScope: identity.scope,
         owner: identity.owner,
         memoryOff: !memoryOn,
       },
     });
-    if (activeThreadId && result.text) {
-      try {
-        await appendMessage(env.WORKSPACES_DB, activeThreadId, "assistant", result.text);
-      } catch {
-        // Ignore persistence failures after a successful answer.
-      }
+
+  type Stage = "opener" | "main" | "follow" | "single";
+  type HostAnswer = { host: HostId; result: AgentTurnResult; stage: Stage; cohostMode?: CohostMode };
+
+  const shape = (answer: HostAnswer) => ({
+    host: hostName(answer.host),
+    host_id: answer.host,
+    voice: hostVoice(answer.host),
+    stage: answer.stage,
+    ...(answer.cohostMode ? { mode: answer.cohostMode } : {}),
+    text: answer.result.text,
+    model: true,
+    model_id: answer.result.modelId,
+    voice_resting: answer.result.voiceResting,
+    voice_message: answer.result.voiceMessage,
+    tools_used: answer.result.toolsUsed,
+    capped: answer.result.capped || false,
+    reason: answer.result.reason,
+    ...(answer.result.chart ? { chart: answer.result.chart } : {}),
+    ...(answer.result.csv ? { csv: answer.result.csv } : {}),
+    ...(answer.result.steps ? { steps: answer.result.steps } : {}),
+    ...(answer.result.sources ? { sources: answer.result.sources } : {}),
+  });
+
+  const logAnswer = (answer: HostAnswer) =>
+    console.log(
+      JSON.stringify({
+        event: "agent.host_answer",
+        host: answer.host,
+        stage: answer.stage,
+        model_id: answer.result.modelId,
+        capped: Boolean(answer.result.capped),
+        ...(answer.cohostMode ? { cohost_mode: answer.cohostMode } : {}),
+      }),
+    );
+
+  const persist = async (answer: HostAnswer) => {
+    if (!activeThreadId || !answer.result.text) return;
+    try {
+      // Co-host replies are tagged so reopened chats show them as hers.
+      const stored = answer.host === "cohost" ? `[${CO_HOST_NAME}] ${answer.result.text}` : answer.result.text;
+      await appendMessage(env.WORKSPACES_DB!, activeThreadId, "assistant", stored);
+    } catch {
+      // Ignore persistence failures after a successful answer.
     }
-    return json({
-      text: result.text,
-      model: true,
-      model_id: result.modelId,
-      voice_resting: result.voiceResting,
-      voice_message: result.voiceMessage,
-      tools_used: result.toolsUsed,
-      capped: result.capped || false,
-      reason: result.reason,
-      memory_scope: identity.signedIn ? (identity.owner ? "owner" : "user") : "visitor",
-      thread_id: activeThreadId,
-      ...(result.chart ? { chart: result.chart } : {}),
-      ...(result.csv ? { csv: result.csv } : {}),
-      ...(result.steps ? { steps: result.steps } : {}),
-      ...(result.sources ? { sources: result.sources } : {}),
+  };
+
+  /**
+   * "Both": the co-host opens fast (Gemma), Henad gives the main answer with
+   * her notes (DeepSeek), then she may add a short note or her own take (GLM),
+   * or skip. `emit` gets each answer as soon as it exists.
+   */
+  const runDuo = async (emit: (answer: HostAnswer) => Promise<void>): Promise<HostAnswer[]> => {
+    const out: HostAnswer[] = [];
+    const push = async (answer: HostAnswer) => {
+      out.push(answer);
+      logAnswer(answer);
+      await persist(answer);
+      await emit(answer);
+    };
+    const creatorAsk = asksAboutCreator(clean);
+    let opener = "";
+    try {
+      const first = await runFor("cohost", cohostOpenerBrief(), openerModels);
+      if (first.capped) {
+        await push({ host: "henad", result: first, stage: "main" });
+        return out;
+      }
+      opener = first.text;
+      if (opener) await push({ host: "cohost", result: first, stage: "opener" });
+    } catch {
+      // No opener: Henad still answers.
+    }
+    const henad = await runFor("henad", opener && !creatorAsk ? henadOpenerNote(opener) : undefined);
+    await push({ host: "henad", result: henad, stage: "main" });
+    if (creatorAsk || !henad.text || henad.capped || henad.safety) return out;
+    try {
+      const follow = await runFor("cohost", cohostBrief(henad.text, opener));
+      if (!follow.capped) {
+        const parsed = parseCohostReply(follow.text);
+        if (parsed.mode !== "skip") {
+          await push({ host: "cohost", result: { ...follow, text: parsed.text }, stage: "follow", cohostMode: parsed.mode });
+        } else {
+          logAnswer({ host: "cohost", result: follow, stage: "follow", cohostMode: "skip" });
+        }
+      }
+    } catch {
+      // Henad's answer stands on its own.
+    }
+    return out;
+  };
+
+  const memoryScopeLabel = identity.signedIn ? (identity.owner ? "owner" : "user") : "visitor";
+
+  if (hostChoice === "both" && streamReply) {
+    // NDJSON: one line per answer the moment it is ready, then a "done" line.
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    const encoder = new TextEncoder();
+    const send = (value: unknown) => writer.write(encoder.encode(`${JSON.stringify(value)}\n`));
+    const work = (async () => {
+      try {
+        await send({ stage: "start", thread_id: activeThreadId, memory_scope: memoryScopeLabel });
+        const answers = await runDuo((answer) => send(shape(answer)));
+        await send({
+          stage: "done",
+          thread_id: activeThreadId,
+          voice_resting: answers.some((answer) => answer.result.voiceResting),
+        });
+      } catch {
+        await send({
+          stage: "error",
+          text: "I could not reach the language model right now. Please try again in a moment.",
+        }).catch(() => undefined);
+      } finally {
+        await writer.close().catch(() => undefined);
+      }
+    })();
+    waitUntil?.(work);
+    return new Response(readable, {
+      headers: {
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
     });
+  }
+
+  try {
+    let answers: HostAnswer[];
+    if (hostChoice === "both") {
+      answers = await runDuo(async () => undefined);
+    } else {
+      const host: HostId = hostChoice === "cohost" ? "cohost" : "henad";
+      const one: HostAnswer = { host, result: await runFor(host), stage: "single" };
+      logAnswer(one);
+      await persist(one);
+      answers = [one];
+    }
+    if (!answers.length) throw new Error("no host answered");
+    const lead = answers.find((answer) => answer.stage === "main" || answer.stage === "single") ?? answers[0]!;
+    const body: Record<string, unknown> = {
+      ...shape(lead),
+      memory_scope: memoryScopeLabel,
+      thread_id: activeThreadId,
+    };
+    delete body.stage;
+    // Default (no `host`) replies keep the exact old shape for API clients.
+    if (hostChoice === "henad") {
+      delete body.host;
+      delete body.host_id;
+      delete body.voice;
+    }
+    if (hostChoice === "both") {
+      body.hosts = answers.map((answer) => shape(answer));
+      // Voice rests for the pair if either host's budget says so.
+      body.voice_resting = answers.some((answer) => answer.result.voiceResting);
+    }
+    return json(body);
   } catch {
     return json({
       text: "I could not reach the language model right now. Please try again in a moment, or ask about the weather, a market price, the moon, or space.",
@@ -993,6 +1167,9 @@ export async function handleAgent(
       ctx?.waitUntil?.bind(ctx),
       fileIdsFrom(body),
       typeof body?.tz === "string" ? body.tz : null,
+      hostChoiceFrom(body?.host ?? url.searchParams.get("host")),
+      body?.talk === true,
+      body?.stream === true,
     );
   }
   return json({ error: "Not found." }, 404);

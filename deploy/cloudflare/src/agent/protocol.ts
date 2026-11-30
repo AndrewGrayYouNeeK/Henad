@@ -8,6 +8,7 @@
  * Parsing tolerates code fences, prose wrappers, and nested brace JSON.
  */
 
+import type { HostId } from "./hosts";
 import { extractModelText, stripLeadingPlanning } from "../live/ai";
 
 export const AGENT_TOOL_NAMES = [
@@ -373,16 +374,20 @@ export function collectToolCalls(result: unknown, text: string | null): ParsedTo
  * lowercase French "nous" are left alone.
  */
 export function sayHenad(text: string): string {
-  return text
-    .replace(/\b(?:Real\s+)?Neural\s+Forge\b/gi, "Henad")
-    .replace(/\b(?:Nous|NOUS)\b(?!\s*Research|\s*-?\s*Hermes|\s+Portal)/g, "Henad");
+  return (
+    text
+      .replace(/\b(?:Real\s+)?Neural\s+Forge\b/gi, "Henad")
+      // Nous is now Henad's co-host (hosts.ts), so only Henad claiming the old
+      // name about himself ("I'm Nous") is rewritten; "Nous thinks…" stays.
+      .replace(/\b(I'm|I am|I’m|my name is|call me|this is)\s+(?:Nous|NOUS)\b(?!\s*Research)/gi, "$1 Henad")
+  );
 }
 
 const TOOL_JSON_LINE =
   /^\s*\{[\s\S]*"(?:tool|name|tool_calls)"\s*:[\s\S]*\}\s*$/;
 
 /** Remove leaked tool JSON / planning so only the user-facing answer remains. */
-export function sanitizeAgentAnswer(text: string): string {
+export function sanitizeAgentAnswer(text: string, host: HostId = "henad"): string {
   let value = stripLeadingPlanning(text.trim());
   value = value.replace(/```(?:json)?\s*\{[\s\S]*?"(?:tool|name|tool_calls)"[\s\S]*?\}\s*```/gi, "");
   const lines = value.split("\n");
@@ -395,7 +400,8 @@ export function sanitizeAgentAnswer(text: string): string {
     "",
   );
   value = value.replace(/\bforecast\s+failed\s*:\s*[^\n]*/gi, "");
-  value = sayHenad(value);
+  // The co-host keeps her own name; only Henad's answers get the old-name rewrite.
+  value = host === "cohost" ? value.replace(/\b(?:Real\s+)?Neural\s+Forge\b/gi, "Henad") : sayHenad(value);
   return stripLeadingPlanning(tidyAnswerWhitespace(value));
 }
 
@@ -449,11 +455,11 @@ export function isDegenerateAnswer(text: string | null | undefined): boolean {
   return false;
 }
 
-export function finalAnswerText(result: unknown): string | null {
+export function finalAnswerText(result: unknown, host: HostId = "henad"): string | null {
   const raw = extractModelText(result);
   if (!raw) return null;
   if (parseJsonToolProtocol(raw)) return null;
-  const cleaned = sanitizeAgentAnswer(raw);
+  const cleaned = sanitizeAgentAnswer(raw, host);
   if (!cleaned || isDegenerateAnswer(cleaned)) return null;
   return cleaned;
 }

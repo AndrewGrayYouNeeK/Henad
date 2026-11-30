@@ -66,7 +66,7 @@ describe("agent turns", () => {
       toolContext: toolContext(),
     });
     expect(result.text).toContain("Andrew Gray");
-    expect(result.text).toContain("GPT-OSS 120B");
+    expect(result.text).toContain("DeepSeek V4.1 Flash");
     expect(result.text).not.toMatch(/created by OpenAI/i);
   });
 
