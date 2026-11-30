@@ -2781,6 +2781,12 @@ body:not(.has-chat) #chat-log {
   min-width: 180px;
 }
 
+/* Workspace sections keep the tool-view class for existing JS, but must
+   stay visible while the main stage is on chat. */
+#main-stage[data-view="chat"] .workspace-board .tool-view {
+  display: flex !important;
+}
+
 #main-stage[data-view]:not([data-view="chat"]) .workspace-board {
   display: none;
 }

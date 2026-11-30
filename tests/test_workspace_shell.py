@@ -95,3 +95,4 @@ def test_workspace_shell_is_served() -> None:
     css = client.get("/assets/styles.css").text
     assert ".workspace-tablist" in css
     assert ".chat-mode-menu" in css
+    assert "#main-stage[data-view=\"chat\"] .workspace-board .tool-view" in css
