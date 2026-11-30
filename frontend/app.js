@@ -223,7 +223,7 @@ function addMessage(role, text) {
 
   if (role === "assistant") {
     message.dataset.speech = String(text || "").replace(MARKDOWN_LINK, "$1");
-    // GQ speaks replies on its own in Talk mode, so there is no Listen button.
+    // Hosts speak replies on their own (typed chat and Talk). No Listen button.
     const actions = document.createElement("div");
     actions.className = "message-actions";
     message.append(actions);
@@ -1669,9 +1669,9 @@ async function showDuoReply(replies) {
     await view.add(stageOf(reply, index), reply);
   }
   clearNotice();
-  if (talk.active && talk.state === "listening" && segments.some((seg) => seg.text)) {
-    const mine = talk.turn;
-    setTalkState("thinking");
+  if (segments.some((seg) => seg.text)) {
+    const mine = talk.active ? talk.turn : speechGen;
+    if (talk.active && talk.state === "listening") setTalkState("thinking");
     speakTalkTurn(segments).catch(() => {
       if (talk.active && mine === talk.turn) startListening();
     });
@@ -1685,7 +1685,7 @@ async function showDuoReply(replies) {
  * audio queue, so nothing overlaps, and the mic opens only after the last one.
  */
 function createTalkPlaylist() {
-  const mine = talk.turn;
+  const mine = talk.active ? talk.turn : speechGen;
   const items = [];
   let closed = false;
   let wake = null;
@@ -1698,10 +1698,10 @@ function createTalkPlaylist() {
   };
   const done = (async () => {
     for (;;) {
-      if (!talk.active || mine !== talk.turn) return;
+      if (!speechIsLive(mine)) return;
       if (!items.length) {
         if (closed) break;
-        if (talk.state !== "thinking") setTalkState("thinking");
+        if (talk.active && talk.state !== "thinking") setTalkState("thinking");
         await new Promise((resolve) => {
           wake = resolve;
         });
@@ -1709,8 +1709,8 @@ function createTalkPlaylist() {
       }
       const item = items.shift();
       const outcome = await speakTalkSegment(item.text, item.voice, false);
-      if (!talk.active || mine !== talk.turn) return;
-      // Voice ran out or failed: speakTalkSegment already reopened the mic.
+      if (!speechIsLive(mine)) return;
+      // Voice ran out or failed: speakTalkSegment already reopened the mic when Talk is on.
       if (outcome !== "ended" && outcome !== "skipped") return;
     }
     if (talk.active && mine === talk.turn && talk.state !== "listening") startListening();
@@ -1733,8 +1733,8 @@ async function consumeDuoStream(response) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const view = createDuoView();
-  const playlist = talk.active ? createTalkPlaylist() : null;
-  if (playlist && talk.state === "listening") setTalkState("thinking");
+  const playlist = createTalkPlaylist();
+  if (talk.active && talk.state === "listening") setTalkState("thinking");
   let buffer = "";
   let mainText = "";
   let anyText = "";
@@ -1859,8 +1859,23 @@ let henadQuestionBusy = false;
 let removePendingReply = null;
 /** Set while a spoken Talk question is on its way to the server. */
 let talkAskPending = false;
+/** Bumps when a new typed question starts, so an older clip is dropped. */
+let speechGen = 0;
+
+function beginReplySpeech() {
+  speechGen += 1;
+  // Retry voice each question; 401 / 402 / 429 will turn it off again if needed.
+  talk.voiceOff = false;
+  if (!talk.active) stopTalkAudio();
+  return talk.active ? talk.turn : speechGen;
+}
+
+function speechIsLive(mine) {
+  return talk.active ? mine === talk.turn : mine === speechGen;
+}
 
 async function handleQuestion(question) {
+  beginReplySpeech();
   addMessage("user", question);
   const pending = addMessage("assistant", "One moment — checking…");
   removePendingReply = () => {
@@ -1895,11 +1910,11 @@ async function handleQuestion(question) {
     }
     clearNotice();
     const replyText = typeof reply.text === "string" ? reply.text : "";
-    // Typed while Talk is listening: GQ still speaks the answer on its own.
-    // (A spoken question is in the "thinking" state and speaks from onTalkUtterance.)
-    if (talk.active && talk.state === "listening" && replyText) {
-      const mine = talk.turn;
-      setTalkState("thinking");
+    // Speak typed answers on their own. A spoken Talk question is already in
+    // the "thinking" state and is spoken from onTalkUtterance, so skip it here.
+    if (replyText && (!talk.active || talk.state === "listening")) {
+      const mine = talk.active ? talk.turn : speechGen;
+      if (talk.active && talk.state === "listening") setTalkState("thinking");
       speakTalkTurn(replyText).catch(() => {
         if (talk.active && mine === talk.turn) startListening();
       });
@@ -2160,6 +2175,13 @@ async function handleImageQuestion(question, dataUrl) {
       );
     }
     clearNotice();
+    if (text && (!talk.active || talk.state === "listening")) {
+      const mine = beginReplySpeech();
+      if (talk.active && talk.state === "listening") setTalkState("thinking");
+      speakTalkTurn(text).catch(() => {
+        if (talk.active && mine === talk.turn) startListening();
+      });
+    }
     return text;
   } catch (error) {
     pending.remove();
@@ -2194,7 +2216,7 @@ const TALK_MIC_BLOCKED = "The microphone is blocked. Allow it in the browser, or
 const TALK_SIGN_IN =
   "GQ voice needs a free account, so Talk mode will keep answering in text. Tap Account to sign in; reading stays free.";
 const TALK_PLAYBACK_BLOCKED =
-  "This browser blocked GQ voice after the Talk tap. Tap Talk again to unlock sound, or use the speaker button on a reply. Text answers keep going.";
+  "This browser blocked the voice. Send another question or tap Talk to unlock sound. Text answers keep going.";
 const TALK_VOICE_FAILED =
   "GQ voice could not play that reply, so Talk mode will keep answering in text. Reading stays free.";
 const TALK_AFTER_SPEECH_MS = 550;
@@ -3035,11 +3057,11 @@ async function speakTalkTurn(textOrSegments) {
     if (talk.active) startListening();
     return;
   }
-  const mine = talk.turn;
+  const mine = talk.active ? talk.turn : speechGen;
   for (let index = 0; index < segments.length; index += 1) {
     const last = index === segments.length - 1;
     const outcome = await speakTalkSegment(segments[index].text, segments[index].voice || selectedVoice(), last);
-    if (!talk.active || mine !== talk.turn) return;
+    if (!speechIsLive(mine)) return;
     if (outcome !== "ended" && outcome !== "skipped") break;
   }
   if (talk.active && mine === talk.turn && talk.state !== "listening") startListening();
@@ -3050,17 +3072,19 @@ function speakTalkSegment(text, voice, last) {
 }
 
 async function speakTalkSegmentNow(text, voice, last) {
-  const mine = talk.turn;
+  const mine = talk.active ? talk.turn : speechGen;
   const spoken = speechPlainText(text).slice(0, MAX_VOICE_CHARS);
-  if (!talk.active || mine !== talk.turn) return "stale";
+  if (!speechIsLive(mine)) return "stale";
   if (!spoken || talk.voiceOff) {
-    if (last) startListening();
+    if (last && talk.active) startListening();
     return "skipped";
   }
   markSpeakingHost(voice);
-  // GQ voice is limited by its own balance and daily budget (answered below with
-  // 402 / 429). The Workers AI "rest" line never mutes it.
-  setTalkState("speaking");
+  // Voice is limited by its own balance and daily budget (answered below with
+  // 402 / 429). The Workers AI "rest" line never mutes it. The owner account
+  // is unlimited and is not capped here.
+  if (talk.active) setTalkState("speaking");
+  else setHenadMotion("talking");
   let response;
   try {
     response = await fetch("/voice/speak", {
@@ -3070,12 +3094,13 @@ async function speakTalkSegmentNow(text, voice, last) {
       body: JSON.stringify({ text: spoken, voice }),
     });
   } catch {
-    if (!talk.active || mine !== talk.turn) return "stale";
+    if (!speechIsLive(mine)) return "stale";
     tellTalkVoiceIssue(TALK_VOICE_FAILED);
-    startListening();
+    if (talk.active) startListening();
+    else setHenadMotion("idle");
     return "error";
   }
-  if (!talk.active || mine !== talk.turn) return "stale";
+  if (!speechIsLive(mine)) return "stale";
   if (response.status === 401 || response.status === 402 || response.status === 429) {
     // Out of voice: keep the conversation going in text with one short note.
     talk.voiceOff = true;
@@ -3093,16 +3118,18 @@ async function speakTalkSegmentNow(text, voice, last) {
         actions.append(makeButton("Subscribe", startSubscribe));
       }
     }
-    startListening();
+    if (talk.active) startListening();
+    else setHenadMotion("idle");
     return "no-voice";
   }
   if (!response.ok) {
     tellTalkVoiceIssue(TALK_VOICE_FAILED);
-    startListening();
+    if (talk.active) startListening();
+    else setHenadMotion("idle");
     return "error";
   }
   const blob = await response.blob();
-  if (!talk.active || mine !== talk.turn) return "stale";
+  if (!speechIsLive(mine)) return "stale";
   const objectUrl = URL.createObjectURL(blob);
   const audio = ensureTalkPlayer();
   clearTalkObjectUrl();
@@ -3122,7 +3149,8 @@ async function speakTalkSegmentNow(text, voice, last) {
     // Keep the unlocked element for the next turn.
   }
   markSpeakingHost(null);
-  if (!(talk.active && talk.state === "speaking" && mine === talk.turn)) return "stale";
+  if (!speechIsLive(mine)) return "stale";
+  if (talk.active && talk.state !== "speaking") return "stale";
   if (played === "blocked") {
     tellTalkVoiceIssue(TALK_PLAYBACK_BLOCKED);
   } else if (played === "error" || played === "timeout") {
@@ -3134,6 +3162,7 @@ async function speakTalkSegmentNow(text, voice, last) {
     if (!last) return "ended";
   }
   if (talk.active && mine === talk.turn) startListening();
+  else if (!talk.active && !henadQuestionBusy) setHenadMotion("idle");
   return played === "ended" ? "ended" : "error";
 }
 
@@ -5419,6 +5448,8 @@ document.getElementById("talk-toggle").addEventListener("click", onTalkClick);
 
 document.getElementById("chat-form").addEventListener("submit", (event) => {
   event.preventDefault();
+  // Unlock autoplay inside the send tap/Enter gesture so typed answers can speak.
+  unlockTalkAudio();
   const input = document.getElementById("chat-input");
   const question = input.value.trim();
   if (pendingImage.dataUrl) {
@@ -5463,6 +5494,11 @@ if (imageAttachFile) {
     if (file) void setPendingImage(file);
   });
 }
+const chatSendBtn = document.querySelector("#chat-form .send-btn");
+if (chatSendBtn) {
+  chatSendBtn.addEventListener("pointerdown", () => unlockTalkAudio());
+}
+
 const chatFormEl = document.getElementById("chat-form");
 if (chatFormEl) {
   chatFormEl.addEventListener("dragover", (event) => {
@@ -5496,6 +5532,7 @@ if (chatInput) {
   chatInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
+      unlockTalkAudio();
       document.getElementById("chat-form").requestSubmit();
     }
   });
