@@ -121,6 +121,8 @@ export type AgentLoopDeps = {
   host?: HostId;
   /** Extra system note for this turn (the co-host's brief with Henad's answer). */
   extraSystem?: string;
+  /** Hard cap on output tokens for every model call this turn (the co-host's short opener). */
+  maxAnswerTokens?: number;
 };
 
 const JSON_PROTOCOL =
@@ -292,14 +294,17 @@ export function buildAgentInputs(options: {
   /** Multi-step plan: give tool-picking steps room for the plan + longer JSON. */
   multiStep?: boolean;
   host?: HostId;
+  /** Never let a call write more than this many tokens. */
+  maxTokensCap?: number;
 }): Record<string, unknown> {
   const { model, system, question, history, toolNotes, mode, allowTools } = options;
   const prior = historyForModel(history, options.host);
-  const maxTokens = options.multiStep
+  const budget = options.multiStep
     ? Math.max(AGENT_PLAN_STEP_MAX_TOKENS, toolNotes.length ? AGENT_ANSWER_MAX_TOKENS : 0)
     : toolNotes.length
       ? AGENT_ANSWER_MAX_TOKENS
       : AGENT_STEP_MAX_TOKENS;
+  const maxTokens = options.maxTokensCap && options.maxTokensCap > 0 ? Math.min(budget, options.maxTokensCap) : budget;
   if (usesResponsesApi(model)) {
     const input: Array<Record<string, unknown>> = [{ role: "system", content: system }];
     for (const item of prior) {
@@ -445,6 +450,7 @@ async function runModelStep(
     allowTools,
     multiStep,
     host: deps.host,
+    maxTokensCap: deps.maxAnswerTokens,
   });
   const raw = await deps.ai.run(model, inputs);
   const text = extractModelText(raw);
