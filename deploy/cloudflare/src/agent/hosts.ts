@@ -185,6 +185,38 @@ export function talkModelFor(
 }
 
 /**
+ * True when the co-host's follow-up mostly repeats Henad's answer: at least
+ * 60% of its content words (4+ letters, links removed, compared by their first
+ * five letters so "defeated" matches "defeating") already appear in his.
+ */
+export function repeatsAnswer(follow: string, henad: string): boolean {
+  const words = (text: string) =>
+    String(text || "")
+      .toLowerCase()
+      .replace(/\(?\[[^\]]*\]\([^)]*\)\)?/g, " ")
+      .replace(/https?:\/\/\S+/g, " ")
+      .match(/[\p{L}\p{N}']{4,}/gu)
+      ?.map((word) => word.slice(0, 5)) ?? [];
+  const mine = words(follow);
+  if (mine.length < 4) return false;
+  const his = new Set(words(henad));
+  const shared = mine.filter((word) => his.has(word)).length;
+  return shared / mine.length >= 0.6;
+}
+
+/**
+ * A Talk turn's models: the fast Talk model first, then the host's own chat
+ * model as the fallback (or that model's backup when the two are the same).
+ */
+export function withTalkModel(
+  base: { primary: string; fallback: string },
+  talkModel: string | null,
+): { primary: string; fallback: string } {
+  if (!talkModel) return base;
+  return { primary: talkModel, fallback: base.primary !== talkModel ? base.primary : base.fallback };
+}
+
+/**
  * The co-host opens every "both" answer, fast: what is really being asked,
  * framing, and quick facts, so Henad can give the full answer next.
  */
