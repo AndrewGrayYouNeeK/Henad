@@ -11,6 +11,7 @@
  * guard's verdict only counts for the narrow categories above.
  */
 
+import { CO_HOST_NAME, cohostCreatorAnswer, type HostId } from "./hosts";
 import type { AiLike } from "../live/ai";
 
 export const GUARD_MODEL = "@cf/meta/llama-guard-3-8b";
@@ -141,7 +142,7 @@ export async function checkOutput(ai: AiLike, question: string, answer: string):
 // Creator honesty (default mode never claims another maker).
 
 export const CREATOR_ANSWER =
-  "Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced \"unique\"). It runs on GPT-OSS 120B, an open model Andrew chose; OpenAI released that model, but OpenAI and xAI didn't make Henad.";
+  "Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced \"unique\"). It runs on DeepSeek V4.1 Flash, an open model Andrew chose; DeepSeek released that model, but DeepSeek, OpenAI and xAI didn't make Henad.";
 
 export function asksAboutCreator(question: string): boolean {
   const q = question.toLowerCase();
@@ -149,7 +150,10 @@ export function asksAboutCreator(question: string): boolean {
     /\b(who|which company|what company)\b[^?]{0,40}\b(made|make|created|create|built|build|owns?|developed|develop|programmed|trained|behind|runs)\b[^?]{0,20}\b(you|henad|this (?:ai|app|bot|site|thing))\b/.test(q) ||
     /\b(your|henad'?s?)\s+(creator|maker|owner|developer|founder|parent company)\b/.test(q) ||
     /\bare you (?:made|built|created|owned) by\b/.test(q) ||
-    /\bwhat (?:ai |llm |language )?model (?:are you|do you (?:use|run on)|powers you)\b/.test(q)
+    /\bwhat (?:ai |llm |language )?model (?:are you|do you (?:use|run on)|powers you)\b/.test(q) ||
+    new RegExp(
+      `\\b(?:who|which company|what company)\\b[^?]{0,40}\\b(?:made|created|built|owns?|developed)\\b[^?]{0,20}\\b${CO_HOST_NAME.toLowerCase()}\\b`,
+    ).test(q)
   );
 }
 
@@ -170,9 +174,14 @@ export function normalizeCreatorTitle(text: string): string {
 }
 
 /** Make sure a creator answer names Andrew Gray and never credits OpenAI/xAI as the maker. */
-export function enforceCreatorAnswer(question: string, answer: string | null): string | null {
+export function enforceCreatorAnswer(
+  question: string,
+  answer: string | null,
+  host: HostId = "henad",
+): string | null {
   if (answer) answer = normalizeCreatorTitle(answer);
   if (!asksAboutCreator(question)) return answer;
+  const creatorAnswer = host === "cohost" ? cohostCreatorAnswer() : CREATOR_ANSWER;
   let text = (answer || "").trim();
   if (/andrew\s+gray,\s+founder,\s+owner\s+and\s+ceo\s+of\s+youneek(?!\s*\()/i.test(text) && !/unique/i.test(text)) {
     text = text.replace(
@@ -182,7 +191,7 @@ export function enforceCreatorAnswer(question: string, answer: string | null): s
   }
   // GPT-OSS often emits non-breaking spaces/hyphens; \s covers U+00A0 / U+202F.
   const namesAndrew = /andrew\s+gray/i.test(text);
-  const wrongMaker = /\b(?:made|created|built|developed|owned)\s+by\s+(?:openai|xai|x\.ai|anthropic|google|meta)\b|\bi(?:'m| am) (?:chatgpt|grok|gpt-4|claude)\b/i.test(text);
+  const wrongMaker = /\b(?:made|created|built|developed|owned)\s+by\s+(?:openai|xai|x\.ai|anthropic|google|meta|deepseek|zhipu|z\.ai)\b|\bi(?:'m| am) (?:chatgpt|grok|gpt-4|claude)\b/i.test(text);
   // Smart quotes/dashes and nbsp are folded before checking the exact canonical phrase.
   const folded = text
     .replace(/[\u201c\u201d]/g, '"')
@@ -191,6 +200,6 @@ export function enforceCreatorAnswer(question: string, answer: string | null): s
   const canonical = folded.includes(`created by and is owned by ${CREATOR_TITLE} (pronounced "unique")`);
   if (namesAndrew && !wrongMaker && canonical) return text;
   // Named Andrew but not in the canonical wording (e.g. "I was built and is owned by"): use it.
-  if (!text || wrongMaker || namesAndrew) return CREATOR_ANSWER;
-  return `${CREATOR_ANSWER} ${text}`;
+  if (!text || wrongMaker || namesAndrew) return creatorAnswer;
+  return `${creatorAnswer} ${text}`;
 }

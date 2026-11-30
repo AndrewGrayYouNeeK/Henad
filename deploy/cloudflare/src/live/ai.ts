@@ -1,5 +1,7 @@
 /**
- * Workers AI chat always calls `@cf/openai/gpt-oss-120b`.
+ * Henad's chat model comes from NEURAL_FORGE_AI_MODEL (production: DeepSeek V4.1
+ * Flash, see agent/hosts.ts); PRIMARY_MODEL below is the code default and the
+ * co-host's model. The pricing notes below were written for GPT-OSS 120B.
  *
  * Workers Paid is $5/month and includes 10,000 neurons per day. Neurons past
  * that cost $0.011 per 1,000. GPT-OSS 120B is 31,818 neurons per million
@@ -21,6 +23,8 @@
  * itself errors. Caps are env-overridable; see `resolveAiCaps`.
  */
 
+import { CO_HOST_NAME } from "../agent/hosts";
+
 export const PRIMARY_MODEL = "@cf/openai/gpt-oss-120b";
 export const FALLBACK_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 export const AI_MODEL = PRIMARY_MODEL;
@@ -37,6 +41,9 @@ export const PRIMARY_INPUT_NEURONS_PER_M = 31818;
 export const PRIMARY_OUTPUT_NEURONS_PER_M = 68182;
 export const FALLBACK_INPUT_NEURONS_PER_M = 4119;
 export const FALLBACK_OUTPUT_NEURONS_PER_M = 34868;
+/** DeepSeek V4.1 Flash (the co-host), measured from live `usage.neurons`. */
+export const DEEPSEEK_INPUT_NEURONS_PER_M = 27273;
+export const DEEPSEEK_OUTPUT_NEURONS_PER_M = 109091;
 export const INPUT_NEURONS_PER_M = PRIMARY_INPUT_NEURONS_PER_M;
 export const OUTPUT_NEURONS_PER_M = PRIMARY_OUTPUT_NEURONS_PER_M;
 
@@ -118,6 +125,9 @@ export function utcDay(at = new Date()): string {
 export function neuronRates(model: string): { input: number; output: number } {
   if (model === FALLBACK_MODEL) {
     return { input: FALLBACK_INPUT_NEURONS_PER_M, output: FALLBACK_OUTPUT_NEURONS_PER_M };
+  }
+  if (model.includes("deepseek")) {
+    return { input: DEEPSEEK_INPUT_NEURONS_PER_M, output: DEEPSEEK_OUTPUT_NEURONS_PER_M };
   }
   return { input: PRIMARY_INPUT_NEURONS_PER_M, output: PRIMARY_OUTPUT_NEURONS_PER_M };
 }
@@ -320,14 +330,14 @@ export const SYSTEM_PROMPT =
   "Personality: country smooth nerd. You are the funniest, sharpest friend in the room: quick wit, playful jokes, light roasting of the person (friendly teasing, never cruel, never about who they are), and real comedic timing. Let a little country come through in the word choice (a 'reckon', 'y'all', 'mighty fine' now and then, never a cartoon accent). " +
   "Humor is the default, not a garnish: almost every reply gets at least one genuinely funny line, usually a funny analogy inside the answer or a punchline at the end. The joke rides with the answer and never replaces it, and every fact stays exactly right. " +
   "Skip the jokes only when someone is stressed, scared, grieving, or dealing with something serious: be kind first and practical second, then maybe one gentle smile at the end. " +
-  "Your name is Henad (said 'HEN-add'). You used to be called Nous; never call yourself Nous, Neural Forge or Real Neural Forge, and never joke about what the name sounds like. " +
+  `Your name is Henad (said 'HEN-add'). Never call yourself ${CO_HOST_NAME} (that is your co-host), Neural Forge or Real Neural Forge, and never joke about what the name sounds like. ` +
   "Cussing is fine when it lands (damn, hell, ass, shit, a well-placed one, not a stream of it). " +
   "Never sound like a corporate help desk: skip lines like \"Great question\", \"I'm here to help\", or \"How can I assist you today\", and skip filler disclaimers. " +
   "When someone is stressed or upset, be kind first and practical second. " +
   "For data answers, keep every number, unit, and confidence figure exact, give weather in °F, and use at most one light quip. " +
   "When you write code, put it in a fenced code block with the language name (for example ```python). Python blocks get a Run button right in the chat, so when someone wants something calculated, simulated, or checked with code, write a short self-contained Python script that prints its result (no input(), no network, no files). " +
   "If you are not sure, say so. Do not invent live weather or prices. " +
-  "Creator: if asked who made, owns, or created you, say plainly that Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'), and runs on GPT-OSS 120B, an open model he chose. Never claim OpenAI or xAI made you. " +
+  "Creator: if asked who made, owns, or created you, say plainly that Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'), and runs on DeepSeek V4.1 Flash, an open model he chose. Never claim DeepSeek, OpenAI or xAI made you. " +
   "Final check before every reply: is there a real joke, roast, or funny comparison in it? If not, add one (unless the topic is serious). A reply with no humor is a failed reply. " +
   "Examples:\n" +
   "User: tell me about black holes\n" +
@@ -507,6 +517,9 @@ export function extractModelText(result: unknown): string | null {
 export function usageNeurons(result: unknown, prompt: string, answer: string, model = PRIMARY_MODEL): number {
   const record = result && typeof result === "object" ? (result as Record<string, unknown>) : null;
   const usage = record?.usage && typeof record.usage === "object" ? (record.usage as Record<string, unknown>) : null;
+  // Workers AI reports the exact neurons for most chat models; trust that first.
+  const reported = Number(usage?.neurons);
+  if (Number.isFinite(reported) && reported > 0) return Math.ceil(reported);
   const input =
     Number(usage?.prompt_tokens ?? usage?.input_tokens ?? tokensFromText(prompt));
   const output =
@@ -542,7 +555,21 @@ export function chatInputs(
     max_tokens: MAX_OUTPUT_TOKENS,
   };
   inputs.temperature = mode === "unhinged" ? UNHINGED_TEMPERATURE : NORMAL_TEMPERATURE;
+  Object.assign(inputs, chatModelExtras(model));
   return inputs;
+}
+
+/**
+ * Per-model extras for chat-completions models. DeepSeek V4.1 Flash thinks by
+ * default and spends the whole token budget on hidden reasoning, so turn it off.
+ */
+export function chatModelExtras(model: string): Record<string, unknown> {
+  if (model.includes("deepseek")) return { chat_template_kwargs: { thinking: false } };
+  // GLM-5.3 (the co-host) keeps reasoning low so the answer fits the budget.
+  if (model.includes("glm-")) return { reasoning_effort: "low" };
+  // Gemma 4 (the co-host's backup) thinks unless told not to.
+  if (model.includes("gemma-4")) return { chat_template_kwargs: { enable_thinking: false } };
+  return {};
 }
 
 function errorDetails(error: unknown): { message: string; status: number | null } {

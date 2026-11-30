@@ -154,9 +154,10 @@ describe("signed-in hand-off from an old host", () => {
 });
 
 describe("old names in chats and speech-to-text", () => {
-  it("rewrites Nous and Neural Forge to Henad but leaves Nous Research alone", () => {
+  it("rewrites Henad calling himself Nous and Neural Forge, but leaves his co-host Nous and Nous Research alone", () => {
     expect(sayHenad("I'm Nous, formerly Real Neural Forge.")).toBe("I'm Henad, formerly Henad.");
-    expect(sayHenad("NOUS can help")).toBe("Henad can help");
+    expect(sayHenad("my name is NOUS")).toBe("my name is Henad");
+    expect(sayHenad("Nous makes a fair point")).toBe("Nous makes a fair point");
     expect(sayHenad("Nous Research trained Hermes.")).toBe("Nous Research trained Hermes.");
     expect(sayHenad("nous sommes ici")).toBe("nous sommes ici");
     expect(sayHenad("synchronous code")).toBe("synchronous code");

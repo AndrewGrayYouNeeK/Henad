@@ -42,6 +42,7 @@
     <link rel="stylesheet" href="/assets/account-extras.css" />
     <link rel="stylesheet" href="/assets/training.css" />
     <link rel="stylesheet" href="/assets/black-hole.css" />
+    <link rel="stylesheet" href="/assets/duo.css" />
   </head>
   <body class="auth-pending">
     <a class="skip-link" href="#chat-input">Skip to the chat box</a>
@@ -226,6 +227,12 @@
             <div class="empty-greeting" id="empty-greeting">
               <span class="henad-wordmark greeting-wordmark" role="img" aria-label="Henad™"><span class="hw" aria-hidden="true">HEN</span><span class="henad-a" aria-hidden="true"><svg class="henad-a-legs" viewBox="0 0 740 700" preserveAspectRatio="none" focusable="false"><path d="M44 700 L370 26 L696 700" /></svg><span class="henad-o-wrap"><img class="henad-o henad-o-ring" src="/assets/brand/henad-o.webp" alt="" /><img class="henad-o henad-o-core" src="/assets/brand/henad-o.webp" alt="" /></span></span><span class="hw" aria-hidden="true">D</span><span class="hw-tm" aria-hidden="true">™</span></span>
               <p class="greeting-line" id="greeting-line">What do you want to understand?</p>
+              <p class="duo-intro" id="duo-intro">
+                <span class="duo-intro-host duo-intro-henad"><span class="host-avatar host-avatar-henad" aria-hidden="true"><img src="/assets/brand/henad-o.webp" alt="" /></span>Henad™</span>
+                <span class="duo-intro-amp" aria-hidden="true">&amp;</span>
+                <span class="duo-intro-host duo-intro-cohost"><span class="host-avatar host-avatar-cohost" aria-hidden="true"><span class="nebula-core"></span></span><span data-cohost-name></span></span>
+                <span class="duo-intro-line">Two hosts, two models, two takes on every question.</span>
+              </p>
             </div>
 
             <div id="chat-log" class="chat-log" aria-live="polite"></div>
@@ -291,6 +298,7 @@
                   ×
                 </button>
               </div>
+              <div id="host-picker" class="host-picker" role="radiogroup" aria-label="Who answers"></div>
               <div class="composer-row">
                 <label class="visually-hidden" for="chat-input">Ask Henad</label>
                 <textarea
@@ -1247,6 +1255,7 @@
     <script src="/assets/tools.js"></script>
     <script src="/assets/abilities.js"></script>
     <script src="/assets/coderunner.js"></script>
+    <script src="/assets/talk-queue.js"></script>
     <script src="/assets/app.js"></script>
     <script src="/assets/world-encoder.js"></script>
     <script src="/assets/account-extras.js"></script>
