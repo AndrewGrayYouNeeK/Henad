@@ -1999,17 +1999,21 @@ body:not(.has-chat) #chat-log {
 .duo-lockup {
   display: inline-flex;
   align-items: baseline;
-  gap: 0.12em;
+  gap: 0.22em;
   font-size: 22px;
   line-height: 1;
   color: #fff;
   white-space: nowrap;
 }
 
-.duo-lockup .henad-name {
+.duo-lockup .henad-name,
+.duo-lockup .henad-and {
   font-family: "Montserrat", "Futura", "Century Gothic", "Avenir Next", sans-serif;
   font-weight: 500;
   letter-spacing: 0.06em;
+}
+
+.duo-lockup .henad-name {
   display: inline-flex;
   align-items: baseline;
 }
