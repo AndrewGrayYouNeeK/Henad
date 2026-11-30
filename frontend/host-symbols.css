@@ -72,6 +72,7 @@
 .host-sym img {
   display: block;
   width: 100%;
+  height: auto;
   aspect-ratio: 1;
   object-fit: cover;
   border-radius: 50%;
@@ -139,13 +140,15 @@ body.talk-cohost .host-sym-cohost figcaption { color: #e9dcff; text-shadow: 0 0 
    they sit small in the top corners of the chat, above the messages. */
 @media (max-width: 1180px) {
   .host-sym {
-    top: 10px;
-    width: 46px;
+    top: 18px;
+    width: 44px;
     gap: 4px;
   }
-  .host-sym figcaption { font-size: 8px; letter-spacing: 0.12em; }
-  .host-sym-henad { left: auto; right: 70px; }
-  .host-sym-cohost { right: 14px; }
+  .host-sym figcaption { font-size: 7.5px; letter-spacing: 0.1em; }
+  .host-sym-henad { left: auto; right: 72px; }
+  .host-sym-cohost { right: 16px; }
+  body.talk-henad .host-sym-henad,
+  body.talk-cohost .host-sym-cohost { transform: scale(1.12); }
 }
 
 @media (prefers-reduced-motion: reduce) {
