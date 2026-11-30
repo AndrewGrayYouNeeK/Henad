@@ -261,7 +261,10 @@ export function enforceCreatorAnswer(
     .replace(/[\u201c\u201d]/g, '"')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u00a0\u202f]/g, " ");
-  const canonical = folded.includes(`created by and is owned by ${CREATOR_TITLE} (pronounced "unique")`);
+  // "is owned by" (third person) or "am owned by" (the co-host speaking for herself).
+  const canonical = ["is", "am"].some((verb) =>
+    folded.includes(`created by and ${verb} owned by ${CREATOR_TITLE} (pronounced "unique")`),
+  );
   const leakedModel = new RegExp(String.raw`\b(?:${MODEL_OR_PROVIDER.source})\b`, "i").test(folded);
   if (namesAndrew && !wrongMaker && canonical && !leakedModel) return text;
   return creatorAnswer;
