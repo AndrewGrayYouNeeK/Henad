@@ -34,6 +34,8 @@ import {
   cohostOpenerBrief,
   COHOST_OPENER_MAX_TOKENS,
   trimOpener,
+  withTalkModel,
+  repeatsAnswer,
   henadOpenerNote,
   parseCohostReply,
   resolveCohostOpenerModels,
@@ -308,10 +310,10 @@ async function answerAgentChat(
   const openerModels = resolveCohostOpenerModels(env);
   const modelsFor = (host: HostId, chat?: { primary: string; fallback: string }): { primary: string; fallback: string } => {
     const base = chat ?? (host === "cohost" ? cohostModels : models);
-    // Optional fast Talk-mode model per host (off unless its env var is set);
-    // the host's own chat model becomes the fallback.
+    // Fast Talk-mode model per host (set in wrangler.jsonc vars). The host's
+    // own chat model is the fallback, or its backup when it is the same model.
     const talkModel = talkTurn ? talkModelFor(host, env) : null;
-    return talkModel ? { primary: talkModel, fallback: base.primary } : base;
+    return withTalkModel(base, talkModel);
   };
   const runFor = (
     host: HostId,
@@ -424,6 +426,8 @@ async function answerAgentChat(
       const follow = await runFor("cohost", cohostBrief(henad.text, opener));
       if (!follow.capped) {
         const parsed = parseCohostReply(follow.text);
+        // A note that mostly repeats Henad (the fast Talk model can) is dropped.
+        if (parsed.mode !== "skip" && repeatsAnswer(parsed.text, henad.text)) parsed.mode = "skip";
         if (parsed.mode !== "skip") {
           await push({ host: "cohost", result: { ...follow, text: parsed.text }, stage: "follow", cohostMode: parsed.mode });
         } else {

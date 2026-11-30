@@ -205,3 +205,50 @@ describe("opener stays short", () => {
     expect(uncapped.max_tokens).toBeGreaterThan(140);
   });
 });
+
+describe("fast Talk models", () => {
+  it("are on in wrangler.jsonc: Henad on Llama 3.1 8B fast, Nous on Gemma 4", async () => {
+    const { readFileSync } = await import("node:fs");
+    const raw = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+    expect(raw).toMatch(/"NEURAL_FORGE_TALK_MODEL_HENAD":\s*"@cf\/meta\/llama-3\.1-8b-instruct-fp8-fast"/);
+    expect(raw).toMatch(/"NEURAL_FORGE_TALK_MODEL_COHOST":\s*"@cf\/google\/gemma-4-26b-a4b-it"/);
+  });
+
+  it("put the Talk model first and keep a different fallback", async () => {
+    const { withTalkModel, talkModelFor, resolveCohostModels, resolveCohostOpenerModels } = await import("../src/agent/hosts");
+    const env = {
+      NEURAL_FORGE_TALK_MODEL_HENAD: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
+      NEURAL_FORGE_TALK_MODEL_COHOST: "@cf/google/gemma-4-26b-a4b-it",
+    };
+    const henad = { primary: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", fallback: "@cf/openai/gpt-oss-120b" };
+    expect(withTalkModel(henad, talkModelFor("henad", env))).toEqual({
+      primary: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
+      fallback: "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+    });
+    // Her opener already runs on Gemma: the fallback stays GLM, not Gemma twice.
+    expect(withTalkModel(resolveCohostOpenerModels({}), talkModelFor("cohost", env))).toEqual({
+      primary: "@cf/google/gemma-4-26b-a4b-it",
+      fallback: "@cf/zai-org/glm-5.3",
+    });
+    expect(withTalkModel(resolveCohostModels({}), talkModelFor("cohost", env))).toEqual({
+      primary: "@cf/google/gemma-4-26b-a4b-it",
+      fallback: "@cf/zai-org/glm-5.3",
+    });
+    expect(withTalkModel(henad, null)).toBe(henad);
+  });
+});
+
+describe("follow-up that repeats Henad", () => {
+  it("is dropped, while a real addition stays", async () => {
+    const { repeatsAnswer } = await import("../src/agent/hosts");
+    const henad =
+      "The winner of Super Bowl LX was the Seattle Seahawks. According to Wikipedia, they defeated the New England Patriots in Super Bowl LX ([Wikipedia](https://en.wikipedia.org/wiki/List_of_Super_Bowl_champions)). The Seahawks are the reigning champions.";
+    expect(
+      repeatsAnswer(
+        "The Seattle Seahawks won Super Bowl LX by defeating the New England Patriots ([Wikipedia](https://en.wikipedia.org/wiki/List_of_Super_Bowl_champions)). This victory made them the reigning champions.",
+        henad,
+      ),
+    ).toBe(true);
+    expect(repeatsAnswer("Fun angle: it was a rematch of Super Bowl XLIX, which Seattle lost on a goal-line interception.", henad)).toBe(false);
+  });
+});
