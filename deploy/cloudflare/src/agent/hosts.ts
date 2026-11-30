@@ -73,7 +73,7 @@ export function hostName(host: HostId): string {
   return host === "cohost" ? CO_HOST_NAME : "Henad";
 }
 
-/** Voice keys the /voice/speak route understands: GQ for Henad, Ivy ("female") for the co-host. */
+/** Voice keys the /voice/speak route understands: GQ for Henad, Ella ("female") for the co-host. */
 export function hostVoice(host: HostId): "gq" | "female" {
   return host === "cohost" ? "female" : "gq";
 }

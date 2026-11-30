@@ -237,18 +237,18 @@ def test_the_second_voice_shares_the_quota_and_gq_stays_the_default(
     status = client.get("/voice/status").json()
     assert status["voices"] == [
         {"key": "gq", "name": "GQ"},
-        {"key": "female", "name": "Ivy"},
+        {"key": "female", "name": "Ella"},
     ]
     text = "Hello from the other side."
     default = client.post("/voice/speak", json={"text": text})
     gq = client.post("/voice/speak", json={"text": text, "voice": "gq"})
     assert default.status_code == gq.status_code == 200
     assert gq.headers["x-neural-forge-voice-cache"] == "hit"
-    ivy = client.post("/voice/speak", json={"text": text, "voice": "female"})
-    assert ivy.status_code == 200
-    assert ivy.headers["x-neural-forge-voice-cache"] == "miss"
-    assert used == ["QMnwdN2oOwNXPcl9oXIl", "EXAVITQu4vr4xnSDxMaL"]
-    assert ivy.content != default.content
+    ella = client.post("/voice/speak", json={"text": text, "voice": "female"})
+    assert ella.status_code == 200
+    assert ella.headers["x-neural-forge-voice-cache"] == "miss"
+    assert used == ["QMnwdN2oOwNXPcl9oXIl", "ZjtKqtIlpyRxEOXfg234"]
+    assert ella.content != default.content
     assert _balance(client)["spent"] == 2 * len(text)
     bad = client.post("/voice/speak", json={"text": text, "voice": "nope"})
     assert bad.status_code == 422
