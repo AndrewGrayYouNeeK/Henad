@@ -14,7 +14,7 @@ const HOST_CHOICES = [
 ];
 const DEFAULT_VOICES = [
   { key: "gq", name: "GQ" },
-  { key: "female", name: "Ella" },
+  { key: "female", name: "Nous" },
 ];
 
 const state = {
@@ -3021,7 +3021,7 @@ function waitForTalkPlayback(audio) {
 
 /**
  * Speak one answer, or the two hosts' answers strictly one after another
- * (Henad in GQ, then the co-host in Ella). Each clip finishes before the next
+ * (Henad in GQ, then the co-host in Nous). Each clip finishes before the next
  * one is even requested, so the voices never overlap. Listening resumes once
  * the last one ends.
  */

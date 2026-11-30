@@ -83,9 +83,9 @@ limits:
 # a $9.00 subscription.
 voice:
   voice_id: QMnwdN2oOwNXPcl9oXIl
-  # Second choice in the picker: Andrew's ElevenLabs voice "Ella", for Nous.
-  alt_voice_id: ZjtKqtIlpyRxEOXfg234
-  alt_voice_name: Ella
+  # Second choice in the picker: Andrew's ElevenLabs voice "Nous", for the co-host.
+  alt_voice_id: tswv3e1T0Q5nMJmQ2MPW
+  alt_voice_name: Nous
   model_id: eleven_multilingual_v2
   # Crisp and quick, still Andrew: high stability + similarity, no style
   # exaggeration, speaker boost on, 15% faster, and the player adds 8% more.
