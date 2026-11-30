@@ -173,7 +173,7 @@ def test_typed_answers_auto_speak_after_the_send_gesture() -> None:
     assert 'if (!speechIsLive(mine)) return "stale";' in section
     assert 'if (!talk.active || mine !== talk.turn) return "stale";' not in section
     # Owner / ordinary voice budget still goes through /voice/speak, not the AI cap.
-    assert 'The Workers AI "rest" line never mutes it.' in section
+    assert 'The daily "voice is resting" line never mutes it.' in section
 
 
 def test_talk_mode_hears_through_the_mic_not_only_browser_recognition() -> None:

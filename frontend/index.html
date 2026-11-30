@@ -6,7 +6,7 @@
     <title>Henad™ and Nous — The architecture of understanding</title>
     <meta
       name="description"
-      content="The architecture of understanding. Forecasts, live weather and markets, chart reading, what-if simulations and voice. Text chat is free."
+      content="The architecture of understanding. Forecasts, live weather and markets, chart reading, and voice. Text chat is free."
     />
     <meta name="application-name" content="Henad and Nous" />
     <meta name="apple-mobile-web-app-title" content="Henad and Nous" />
@@ -39,11 +39,11 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Montserrat:wght@500&family=Instrument+Serif:ital@0;1&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/assets/styles.css?v=and-nous-2" />
-    <link rel="stylesheet" href="/assets/account-extras.css?v=and-nous-2" />
-    <link rel="stylesheet" href="/assets/training.css?v=and-nous-2" />
-    <link rel="stylesheet" href="/assets/black-hole.css?v=and-nous-2" />
-    <link rel="stylesheet" href="/assets/duo.css?v=and-nous-2" />
+    <link rel="stylesheet" href="/assets/styles.css?v=and-nous-3" />
+    <link rel="stylesheet" href="/assets/account-extras.css?v=and-nous-3" />
+    <link rel="stylesheet" href="/assets/training.css?v=and-nous-3" />
+    <link rel="stylesheet" href="/assets/black-hole.css?v=and-nous-3" />
+    <link rel="stylesheet" href="/assets/duo.css?v=and-nous-3" />
   </head>
   <body class="auth-pending">
     <a class="skip-link" href="#chat-input">Skip to the chat box</a>
@@ -232,7 +232,7 @@
                 <span class="duo-intro-host duo-intro-henad"><span class="host-avatar host-avatar-henad" aria-hidden="true"><img src="/assets/brand/henad-o.webp" alt="" /></span>Henad™</span>
                 <span class="duo-intro-amp" aria-hidden="true">&amp;</span>
                 <span class="duo-intro-host duo-intro-cohost"><span class="host-avatar host-avatar-cohost" aria-hidden="true"><span class="nebula-core"></span></span><span data-cohost-name></span></span>
-                <span class="duo-intro-line">Two hosts, two models, two takes on every question.</span>
+                <span class="duo-intro-line">Two hosts, two takes on every question.</span>
               </p>
             </div>
 
@@ -242,14 +242,8 @@
               <button class="chip" type="button" data-question="What will the weather be tomorrow?">
                 Weather
               </button>
-              <button class="chip" type="button" data-action="simulator">
-                What if
-              </button>
               <button class="chip" type="button" data-action="image">
                 A chart
-              </button>
-              <button class="chip" type="button" data-action="talk">
-                Talk
               </button>
               <button class="chip" type="button" data-question="Train on my CSV" hidden>
                 Train on my CSV
@@ -323,24 +317,28 @@
                 >
                   ＋
                 </button>
-                <button
-                  id="attach-csv-btn"
-                  class="icon-btn"
-                  type="button"
-                  aria-label="Forecast from a CSV"
-                  title="Forecast from a CSV"
-                >
-                  📈
-                </button>
+                <div class="attach-wrap">
                 <button
                   id="attach-image-btn"
                   class="icon-btn"
                   type="button"
-                  aria-label="Attach a file or photo"
-                  title="Attach a file or photo"
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                  aria-controls="attach-menu"
+                  aria-label="Attach"
+                  title="Attach"
                 >
                   📎
                 </button>
+                <div id="attach-menu" class="attach-menu" hidden role="menu" aria-label="Attach">
+                  <button type="button" class="tools-menu-item" role="menuitem" id="attach-menu-file">
+                    Attach a file or photo
+                  </button>
+                  <button type="button" class="tools-menu-item" role="menuitem" id="attach-menu-csv">
+                    Forecast from a CSV
+                  </button>
+                </div>
+                </div>
                 <button
                   id="unhinged-toggle"
                   class="unhinged-switch"
@@ -1252,14 +1250,14 @@
       </div>
     </div>
 
-    <script src="/assets/chart.js?v=and-nous-2"></script>
-    <script src="/assets/tools.js?v=and-nous-2"></script>
-    <script src="/assets/abilities.js?v=and-nous-2"></script>
-    <script src="/assets/coderunner.js?v=and-nous-2"></script>
-    <script src="/assets/talk-queue.js?v=and-nous-2"></script>
-    <script src="/assets/app.js?v=and-nous-2"></script>
-    <script src="/assets/world-encoder.js?v=and-nous-2"></script>
-    <script src="/assets/account-extras.js?v=and-nous-2"></script>
-    <script src="/assets/training.js?v=and-nous-2"></script>
+    <script src="/assets/chart.js?v=and-nous-3"></script>
+    <script src="/assets/tools.js?v=and-nous-3"></script>
+    <script src="/assets/abilities.js?v=and-nous-3"></script>
+    <script src="/assets/coderunner.js?v=and-nous-3"></script>
+    <script src="/assets/talk-queue.js?v=and-nous-3"></script>
+    <script src="/assets/app.js?v=and-nous-3"></script>
+    <script src="/assets/world-encoder.js?v=and-nous-3"></script>
+    <script src="/assets/account-extras.js?v=and-nous-3"></script>
+    <script src="/assets/training.js?v=and-nous-3"></script>
   </body>
 </html>

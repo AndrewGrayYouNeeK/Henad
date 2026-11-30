@@ -110,14 +110,6 @@
       view: "jepa",
     },
     {
-      id: "what-if",
-      name: "What-if",
-      icon: "↝",
-      description: "Counterfactual shocks on a forecast path.",
-      status: "live",
-      view: "what-if",
-    },
-    {
       id: "why",
       name: "Why this forecast",
       icon: "?",
@@ -157,22 +149,6 @@
       status: "live",
       view: "multimodal",
     },
-    {
-      id: "simulator",
-      name: "Simulator",
-      icon: "⟳",
-      description: "Learned world model: roll scenarios forward step by step.",
-      status: "live",
-      view: "simulator",
-    },
-    {
-      id: "world-encoder",
-      name: "Learn a picture of your series",
-      icon: "✺",
-      description: "Learn a picture of your series and compare it with a simpler one.",
-      status: "live",
-      view: "world-encoder",
-    },
   ];
 
   /** Landing-page phases. Update status/items here; sidebar uses TOOL_REGISTRY. */
@@ -187,7 +163,7 @@
           description: "A clean shell for chat, tools, and forecasts.",
         },
         {
-          name: "Chat on GPT-OSS 120B",
+          name: "Plain-English chat",
           description: "Ask in plain English; the agent calls tools when needed.",
           toolId: "chat",
         },
@@ -277,11 +253,6 @@
           toolId: "why",
         },
         {
-          name: "What-if",
-          description: "Shock a path and see how the forecast moves.",
-          toolId: "what-if",
-        },
-        {
           name: "Reports",
           description: "Shareable accuracy and forecast summaries.",
           toolId: "reports",
@@ -312,28 +283,6 @@
           name: "Chart to series",
           description: "Pull the numbers out of a chart and forecast what comes next.",
           toolId: "multimodal",
-        },
-      ],
-    },
-    {
-      id: "phase-5",
-      title: "Phase 5 — World Model / Simulator",
-      status: "live",
-      items: [
-        {
-          name: "World model simulator",
-          description: "A learned model of your series rolls possible futures forward, step by step.",
-          toolId: "simulator",
-        },
-        {
-          name: "Scenario events",
-          description: "Shocks, drifts, volatility, or forced values, compared to the baseline.",
-          toolId: "simulator",
-        },
-        {
-          name: "Self-supervised world model (JEPA)",
-          description: "Henad learns its own latent state, then keeps it only if the backtest says it helps.",
-          toolId: "world-encoder",
         },
       ],
     },

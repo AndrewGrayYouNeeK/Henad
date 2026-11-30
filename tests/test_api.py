@@ -976,7 +976,7 @@ class TestForecastDashboard:
         assert "Phase 2" in tools_js
         assert "Phase 3" in tools_js
         assert "Phase 4" in tools_js
-        assert "Phase 5" in tools_js
+        assert "Phase 5" not in tools_js
         assert 'id: "phase-2"' in tools_js
         phase2 = tools_js.split('id: "phase-2"', 1)[1][:280]
         assert 'status: "live"' in phase2
@@ -993,18 +993,16 @@ class TestForecastDashboard:
         assert 'id: "phase-4"' in tools_js
         phase4 = tools_js.split('id: "phase-4"', 1)[1][:200]
         assert 'status: "live"' in phase4
-        assert 'id: "phase-5"' in tools_js
-        phase5 = tools_js.split('id: "phase-5"', 1)[1][:200]
-        assert 'status: "live"' in phase5
-        assert 'view: "simulator"' in tools_js
+        assert 'id: "phase-5"' not in tools_js
+        assert 'view: "simulator"' not in tools_js
+        assert 'id: "simulator"' not in tools_js
+        assert 'id: "world-encoder"' not in tools_js
         assert 'id: "why"' in tools_js
         why_tool = tools_js.split('id: "why"', 1)[1][:180]
         assert 'status: "live"' in why_tool
         assert 'view: "why"' in why_tool
-        assert 'id: "what-if"' in tools_js
-        what_if_tool = tools_js.split('id: "what-if"', 1)[1][:180]
-        assert 'status: "live"' in what_if_tool
-        assert 'view: "what-if"' in what_if_tool
+        assert 'id: "what-if"' not in tools_js
+        assert 'view: "what-if"' not in tools_js
         assert 'id: "reports"' in tools_js
         reports_tool = tools_js.split('id: "reports"', 1)[1][:180]
         assert 'status: "live"' in reports_tool

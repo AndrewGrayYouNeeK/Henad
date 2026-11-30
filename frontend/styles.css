@@ -1087,6 +1087,24 @@ body.has-chat #suggestion-chips {
   min-width: 72px;
 }
 
+.attach-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.attach-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: min(260px, 80vw);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow);
+  padding: 8px;
+  z-index: 7;
+}
+
 .tools-menu {
   position: absolute;
   left: 0;

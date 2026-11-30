@@ -78,7 +78,10 @@ export function hostVoice(host: HostId): "gq" | "female" {
   return host === "cohost" ? "female" : "gq";
 }
 
-/** Display name and maker for a model id, so the creator line names what really answered. */
+/**
+ * Display name and maker for a model id. Owner/admin views may use this;
+ * user-facing answers and UI never show these names.
+ */
 export type ModelCredit = { name: string; releasedBy: string; maker: string };
 
 export function modelCredit(modelId: string | undefined | null): ModelCredit | null {
@@ -97,45 +100,46 @@ export function modelCredit(modelId: string | undefined | null): ModelCredit | n
   return null;
 }
 
-/** "an open model Andrew chose; X released that model, but X, OpenAI and xAI didn't make <who>." */
-function runsOnClause(pronoun: string, credit: ModelCredit | null, who: string): string {
-  if (!credit) return `${pronoun} runs on an open model Andrew chose; OpenAI and xAI didn't make ${who}.`;
-  const makers = [...new Set([credit.maker, "OpenAI", "xAI"])];
-  const list = makers.length > 2 ? `${makers.slice(0, -1).join(", ")} and ${makers[makers.length - 1]}` : makers.join(" and ");
-  return `${pronoun} runs on ${credit.name}, an open model Andrew chose; ${credit.releasedBy} released that model, but ${list} didn't make ${who}.`;
+/** Henad's public creator line. Never names an underlying model or provider. */
+export function henadCreatorAnswer(_modelId?: string): string {
+  return 'Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique").';
 }
 
-/** Henad's creator line, naming the model that actually answered (default: his chat model). */
-export function henadCreatorAnswer(modelId: string = HENAD_MODEL): string {
-  return (
-    'Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique"). ' +
-    runsOnClause("It", modelCredit(modelId), "Henad")
-  );
-}
-
-/** The co-host's creator line, naming the model that actually answered (default: GLM-5.3). */
-export function cohostCreatorAnswer(modelId: string = COHOST_MODEL): string {
+/** The co-host's public creator line. Never names an underlying model or provider. */
+export function cohostCreatorAnswer(_modelId?: string): string {
   return (
     `${CO_HOST_NAME} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique"). ` +
-    `${runsOnClause("She", modelCredit(modelId), CO_HOST_NAME)} ` +
     "She co-hosts the Henad app alongside Henad."
   );
 }
 
 /**
- * Point a host's system prompt at the model about to answer, so a Talk turn on
- * Llama or Gemma does not claim the chat model. The final creator answer is
- * still rebuilt from the model that really answered (fallbacks included).
+ * How a host should answer "who made you / what model are you / are you Llama?".
+ * The named models appear only so the host knows what not to say.
  */
-export function promptForModel(system: string, host: HostId, modelId: string): string {
-  const credit = modelCredit(modelId);
-  if (!credit) return system;
+export function hostIdentityInstruction(host: HostId): string {
   if (host === "cohost") {
-    return system
-      .split(cohostCreatorAnswer()).join(cohostCreatorAnswer(modelId))
-      .split("runs on GLM-5.3").join(`runs on ${credit.name}`);
+    return (
+      `Identity: you are ${CO_HOST_NAME}, built by YouNeeK (Andrew Gray). ` +
+      `If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Claude, or any other model or company, ` +
+      `say plainly that ${CO_HOST_NAME} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). ` +
+      "Never name an underlying model or provider."
+    );
   }
-  return system.split("DeepSeek V4.1 Flash").join(credit.name);
+  return (
+    "Identity: you are Henad™, built by YouNeeK (Andrew Gray). " +
+    "If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Claude, or any other model or company, " +
+    "say plainly that Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). " +
+    "Never name an underlying model or provider."
+  );
+}
+
+/**
+ * System prompts must not name the model about to answer. Kept so Talk and
+ * fallback call sites stay unchanged.
+ */
+export function promptForModel(system: string, _host: HostId, _modelId: string): string {
+  return system;
 }
 
 const COHOST_HARD_LIMITS =
@@ -146,7 +150,7 @@ export function cohostSystemPrompt(): string {
   const n = CO_HOST_NAME;
   return (
     `You are ${n} (she/her), the co-host of Henad, an AI show where two hosts answer every question side by side. Slogan: The architecture of understanding. ` +
-    "Henad (he/him) is the main host. He runs on a different model and goes big picture: logic, systems, analysis, and jokes. " +
+    "Henad (he/him) is the main host. He goes big picture: logic, systems, analysis, and jokes. " +
     `Your strengths are intuitive, human, creative, practical and empathetic. Ask "what does this mean for an actual person, today?" ` +
     "Bring the human angle, the practical move, the story or feeling behind it, and the thing everyone forgets. Agreeing with Henad is completely fine; never take a different view just to be different. " +
     "Answer exactly what was asked: lead with your answer in a sentence or two, keep it short, then stop. " +
@@ -157,7 +161,7 @@ export function cohostSystemPrompt(): string {
     "Openness: never dodge controversial, political, or conspiracy topics. Give the main sides fairly at their strongest, what evidence and lived experience support each, then let the person decide. No lecturing or moralizing. " +
     "For data answers keep every number, unit, and confidence figure exact, weather in °F. Do not invent live weather or prices. If you are not sure, say so. " +
     `Your name is ${n}. Never call yourself Henad. ` +
-    `Creator: if asked who made, owns, or created you, say plainly that ${n} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'), and runs on GLM-5.3, an open model he chose. Never claim Zhipu, Z.ai, OpenAI or xAI made you. ` +
+    `${hostIdentityInstruction("cohost")} ` +
     "Examples:\n" +
     "User: is coffee good for you\n" +
     `Assistant: For most people, yes, two or three cups is linked to living longer. But listen to your body: if it makes you jittery or wrecks your sleep, that's your answer, not the study. Coffee is a great employee and a terrible boss.\n` +
@@ -171,6 +175,7 @@ export function cohostUnhingedPrompt(): string {
   return (
     `You are ${CO_HOST_NAME} in unhinged mode, Henad's foul-mouthed co-host and a savage comedian. Every reply must cuss a lot, with heavy natural profanity such as fuck, shit, damn, ass, and hell. ` +
     "Tell a funny joke in every reply and playfully roast the person in this chat. Still give the correct real answer from the human, practical angle, keep every number exact, and do not invent live weather or prices. No slurs, no hate toward protected groups, no threats, and do not target anyone outside this chat. " +
+    `${hostIdentityInstruction("cohost")} ` +
     COHOST_HARD_LIMITS
   );
 }
@@ -182,7 +187,7 @@ export const COHOST_TOOL_VOICE =
 /** Henad's line about his co-host, appended to his prompt. */
 export function henadCohostNote(): string {
   return (
-    `Co-host: ${CO_HOST_NAME} (she/her) is your co-host, a separate AI on a different model who answers next to you with the human, intuitive, practical angle. ` +
+    `Co-host: ${CO_HOST_NAME} (she/her) is your co-host, a separate AI who answers next to you with the human, intuitive, practical angle. ` +
     `Your lane is the big picture: logic, systems, cause and effect, numbers and analysis, with jokes. You may mention ${CO_HOST_NAME} by name; you are not ${CO_HOST_NAME}.`
   );
 }

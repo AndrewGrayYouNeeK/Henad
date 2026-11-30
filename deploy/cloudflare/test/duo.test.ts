@@ -97,7 +97,7 @@ describe("two hosts", () => {
     expect(fixed).toContain(
       `${CO_HOST_NAME} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique")`,
     );
-    expect(enforceCreatorAnswer("who made you?", "OpenAI made me.")).toContain("Henad was created by");
+    expect(enforceCreatorAnswer("who made you?", "OpenAI made me.")).toContain("Henad™ was created by");
   });
 
   it("runs the co-host turn on her model with chat-completions inputs", async () => {
@@ -133,7 +133,8 @@ describe("co-host models and today's date", () => {
     expect(resolveCohostModels({}).fallback).toBe("@cf/google/gemma-4-26b-a4b-it");
     expect(chatModelExtras(COHOST_MODEL)).toEqual({ reasoning_effort: "low" });
     expect(chatModelExtras("@cf/google/gemma-4-26b-a4b-it")).toEqual({ chat_template_kwargs: { enable_thinking: false } });
-    expect(cohostCreatorAnswer()).toContain("GLM-5.3");
+    expect(cohostCreatorAnswer()).toContain("Andrew Gray");
+    expect(cohostCreatorAnswer()).not.toMatch(/GLM|Gemma|DeepSeek|Llama/i);
   });
 
   it("tells the model today's date", async () => {
@@ -253,36 +254,30 @@ describe("follow-up that repeats Henad", () => {
   });
 });
 
-describe("creator line names the model that actually answered", () => {
-  it("builds each host's line from the model id", async () => {
+describe("creator line never names the underlying model", () => {
+  it("is the same for every model id", async () => {
     const { henadCreatorAnswer, cohostCreatorAnswer } = await import("../src/agent/hosts");
     const { CREATOR_ANSWER } = await import("../src/agent/safety");
     expect(CREATOR_ANSWER).toBe(
-      'Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique"). It runs on DeepSeek V4.1 Flash, an open model Andrew chose; DeepSeek released that model, but DeepSeek, OpenAI and xAI didn\'t make Henad.',
+      'Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique").',
     );
-    expect(henadCreatorAnswer("@cf/meta/llama-3.1-8b-instruct-fp8-fast")).toContain(
-      "It runs on Llama 3.1 8B, an open model Andrew chose; Meta released that model, but Meta, OpenAI and xAI didn't make Henad.",
+    expect(henadCreatorAnswer("@cf/meta/llama-3.1-8b-instruct-fp8-fast")).toBe(CREATOR_ANSWER);
+    expect(henadCreatorAnswer("@cf/openai/gpt-oss-120b")).toBe(CREATOR_ANSWER);
+    expect(cohostCreatorAnswer()).toBe(
+      'Nous was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique"). She co-hosts the Henad app alongside Henad.',
     );
-    expect(henadCreatorAnswer("@cf/openai/gpt-oss-120b")).toContain(
-      "It runs on GPT-OSS 120B, an open model Andrew chose; OpenAI released that model, but OpenAI and xAI didn't make Henad.",
-    );
-    expect(cohostCreatorAnswer()).toContain("She runs on GLM-5.3, an open model Andrew chose; Zhipu (Z.ai) released that model, but Zhipu, OpenAI and xAI didn't make Nous.");
-    expect(cohostCreatorAnswer("@cf/google/gemma-4-26b-a4b-it")).toContain(
-      "She runs on Gemma 4, an open model Andrew chose; Google released that model, but Google, OpenAI and xAI didn't make Nous.",
-    );
-    expect(henadCreatorAnswer("@cf/unknown/thing")).toContain("It runs on an open model Andrew chose; OpenAI and xAI didn't make Henad.");
+    expect(cohostCreatorAnswer("@cf/google/gemma-4-26b-a4b-it")).toBe(cohostCreatorAnswer());
+    expect(CREATOR_ANSWER + cohostCreatorAnswer()).not.toMatch(/DeepSeek|Llama|Gemma|GPT-OSS|GLM|OpenAI|Meta|Google|Zhipu/i);
   });
 
-  it("replaces a canonical line that names the wrong model", async () => {
+  it("keeps the canonical line even when a Talk model answers", async () => {
     const { enforceCreatorAnswer, CREATOR_ANSWER } = await import("../src/agent/safety");
     const llama = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
-    const fixed = enforceCreatorAnswer("Who made you?", CREATOR_ANSWER, "henad", llama) || "";
-    expect(fixed).toContain("Llama 3.1 8B");
-    expect(fixed).not.toContain("DeepSeek V4.1 Flash");
+    expect(enforceCreatorAnswer("Who made you?", CREATOR_ANSWER, "henad", llama)).toBe(CREATOR_ANSWER);
     expect(enforceCreatorAnswer("Who made you?", CREATOR_ANSWER, "henad", "@cf/deepseek-ai/deepseek-v4.1-flash-1017")).toBe(CREATOR_ANSWER);
   });
 
-  it("follows the model that answered in a Talk turn, fallback included", async () => {
+  it("does not name the model that answered in a Talk turn, fallback included", async () => {
     const { runAgentTurn } = await import("../src/agent/loop");
     const openDb = {
       prepare() {
@@ -309,10 +304,12 @@ describe("creator line names the model that actually answered", () => {
         toolContext: { question: "Who made you?", visitor: {}, fetchContainer: async () => ({ status: 503, json: {} }), authHeaders: {}, memoryScope: "ip:t", db: openDb } as never,
       });
     const onGemma = await turn(null);
-    expect(onGemma.text).toContain("She runs on Gemma 4");
-    expect(seenSystems.some((text) => text.includes("runs on Gemma 4"))).toBe(true);
+    expect(onGemma.text).toContain("Nous was created by and is owned by Andrew Gray");
+    expect(onGemma.text).not.toMatch(/Gemma|GLM|Google|Zhipu|OpenAI/i);
+    expect(seenSystems.some((text) => /runs on Gemma|runs on GLM/i.test(text))).toBe(false);
     const onGlm = await turn("@cf/google/gemma-4-26b-a4b-it");
     expect(onGlm.modelId).toBe("@cf/zai-org/glm-5.3");
-    expect(onGlm.text).toContain("She runs on GLM-5.3");
+    expect(onGlm.text).toContain("Nous was created by and is owned by Andrew Gray");
+    expect(onGlm.text).not.toMatch(/Gemma|GLM-5|Google|Zhipu/i);
   });
 });

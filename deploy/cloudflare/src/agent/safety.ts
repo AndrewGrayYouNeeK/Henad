@@ -11,7 +11,7 @@
  * guard's verdict only counts for the narrow categories above.
  */
 
-import { CO_HOST_NAME, cohostCreatorAnswer, henadCreatorAnswer, modelCredit, type HostId } from "./hosts";
+import { CO_HOST_NAME, cohostCreatorAnswer, henadCreatorAnswer, type HostId } from "./hosts";
 import type { AiLike } from "../live/ai";
 
 export const GUARD_MODEL = "@cf/meta/llama-guard-3-8b";
@@ -141,8 +141,14 @@ export async function checkOutput(ai: AiLike, question: string, answer: string):
 // ---------------------------------------------------------------------------
 // Creator honesty (default mode never claims another maker).
 
-/** Henad's creator line on his chat model (DeepSeek V4.1 Flash). */
+/** Henad's public creator line. Never names an underlying model or provider. */
 export const CREATOR_ANSWER = henadCreatorAnswer();
+
+const MODEL_OR_PROVIDER =
+  /deepseek(?:\s+v?\d(?:\.\d)?)?(?:\s+flash)?|gpt-?oss(?:[-\s]?\d+\s*b)?|chat\s*gpt|gpt-4(?:[o\s]|-turbo)?|openai|claude(?:\s*\d(?:\.\d)?)?|anthropic|gemma(?:\s*-?\d)?(?:\s*\d+\s*b)?|gemini|llama(?:\s*-?\d+(?:\.\d+)?)?(?:\s*\d+\s*b)?|meta(?:\s+ai)?|glm(?:\s*-?\d(?:\.\d)?)?|zhipu|z\.ai|workers\s*ai|cloudflare(?:\s*(?:workers\s*)?ai)?|x[.\s-]?ai|grok(?:\s*\d)?/i;
+
+const NAMED_MODEL =
+  "(?:llama|gemma|deepseek|gpt-?oss|chatgpt|gpt-4|gpt-5|claude|glm|gemini|qwen|grok)";
 
 export function asksAboutCreator(question: string): boolean {
   const q = question.toLowerCase();
@@ -151,10 +157,67 @@ export function asksAboutCreator(question: string): boolean {
     /\b(your|henad'?s?)\s+(creator|maker|owner|developer|founder|parent company)\b/.test(q) ||
     /\bare you (?:made|built|created|owned) by\b/.test(q) ||
     /\bwhat (?:ai |llm |language )?model (?:are you|do you (?:use|run on)|powers you)\b/.test(q) ||
+    /\b(?:do you (?:use|run on|run)|are you running on|what (?:llm|engine) are you)\b/.test(q) ||
+    new RegExp(`\\bare you (?:just |really |actually )?(?:a |an )?${NAMED_MODEL}\\b`).test(q) ||
+    new RegExp(`\\b(?:is|are) (?:henad|nous|this (?:ai|app|bot)|you) (?:just |really |actually )?(?:a |an )?${NAMED_MODEL}\\b`).test(q) ||
     new RegExp(
       `\\b(?:who|which company|what company)\\b[^?]{0,40}\\b(?:made|created|built|owns?|developed)\\b[^?]{0,20}\\b${CO_HOST_NAME.toLowerCase()}\\b`,
     ).test(q)
   );
+}
+
+/**
+ * Rewrite first-person self-identification that names an underlying model or
+ * provider. Leaves ordinary mentions alone (e.g. "Meta reported earnings").
+ */
+export function rewriteModelSelfId(text: string | null, host: HostId = "henad"): string | null {
+  if (!text) return text;
+  const who = host === "cohost" ? CO_HOST_NAME : "Henad™";
+  const built = `I'm ${who}, built by YouNeeK`;
+  const leak = MODEL_OR_PROVIDER.source;
+  const patterns = [
+    new RegExp(
+      String.raw`\bI(?:'m| am| was)\s+(?:a |an |the )?(?:large |open(?:-|\s))?(?:${leak})(?:\s+(?:model|llm|language model|open model))?\b`,
+      "gi",
+    ),
+    new RegExp(
+      String.raw`\bI (?:run|operate)s? on\s+(?:a |an |the )?(?:${leak})(?:\s+(?:model|llm|language model|open model))?\b`,
+      "gi",
+    ),
+    new RegExp(
+      String.raw`\bI(?:'m| am) (?:powered|run)\s+by\s+(?:a |an |the )?(?:${leak})\b`,
+      "gi",
+    ),
+    new RegExp(
+      String.raw`\bI use\s+(?:a |an |the )?(?:${leak})(?:\s+(?:model|llm))?\b`,
+      "gi",
+    ),
+    new RegExp(
+      String.raw`\bmy (?:underlying )?model (?:is|was)\s+(?:a |an |the )?(?:${leak})(?:\s+(?:model|llm))?\b`,
+      "gi",
+    ),
+    new RegExp(
+      String.raw`\bI was (?:trained|fine-?tuned|built|created|made|developed|released)\s+(?:by|on)\s+(?:${leak})\b`,
+      "gi",
+    ),
+    new RegExp(
+      String.raw`\bas\s+a\s+(?:large |open(?:-|\s))?(?:${leak})(?:\s+(?:model|llm))?\b`,
+      "gi",
+    ),
+    new RegExp(
+      String.raw`\bI(?:'m| am) based on\s+(?:a |an |the )?(?:${leak})\b`,
+      "gi",
+    ),
+    new RegExp(
+      String.raw`\b(?:henad|nous)\s+(?:is|was|runs on|uses|is powered by|is based on)\s+(?:a |an |the )?(?:${leak})(?:\s+(?:model|llm|open model))?\b`,
+      "gi",
+    ),
+  ];
+  let out = text;
+  for (const pattern of patterns) {
+    out = out.replace(pattern, built);
+  }
+  return out;
 }
 
 export const CREATOR_TITLE = "Andrew Gray, founder, owner and CEO of YouNeeK";
@@ -178,13 +241,12 @@ export function enforceCreatorAnswer(
   question: string,
   answer: string | null,
   host: HostId = "henad",
-  modelId?: string,
+  _modelId?: string,
 ): string | null {
   if (answer) answer = normalizeCreatorTitle(answer);
+  answer = rewriteModelSelfId(answer, host);
   if (!asksAboutCreator(question)) return answer;
-  // Name the model that actually answered (Talk models and fallbacks included).
-  const creatorAnswer = host === "cohost" ? cohostCreatorAnswer(modelId || undefined) : henadCreatorAnswer(modelId || undefined);
-  const credit = modelCredit(modelId);
+  const creatorAnswer = host === "cohost" ? cohostCreatorAnswer() : henadCreatorAnswer();
   let text = (answer || "").trim();
   if (/andrew\s+gray,\s+founder,\s+owner\s+and\s+ceo\s+of\s+youneek(?!\s*\()/i.test(text) && !/unique/i.test(text)) {
     text = text.replace(
@@ -192,19 +254,15 @@ export function enforceCreatorAnswer(
       '$1 (pronounced "unique")',
     );
   }
-  // GPT-OSS often emits non-breaking spaces/hyphens; \s covers U+00A0 / U+202F.
+  // Models often emit non-breaking spaces/hyphens; \s covers U+00A0 / U+202F.
   const namesAndrew = /andrew\s+gray/i.test(text);
   const wrongMaker = /\b(?:made|created|built|developed|owned)\s+by\s+(?:openai|xai|x\.ai|anthropic|google|meta|deepseek|zhipu|z\.ai)\b|\bi(?:'m| am) (?:chatgpt|grok|gpt-4|claude)\b/i.test(text);
-  // Smart quotes/dashes and nbsp are folded before checking the exact canonical phrase.
   const folded = text
     .replace(/[\u201c\u201d]/g, '"')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u00a0\u202f]/g, " ");
   const canonical = folded.includes(`created by and is owned by ${CREATOR_TITLE} (pronounced "unique")`);
-  // Canonical wording is kept only when it names the model that really answered.
-  const rightModel = !modelId || !credit || folded.includes(credit.name);
-  if (namesAndrew && !wrongMaker && canonical && rightModel) return text;
-  // Named Andrew but not in the canonical wording (e.g. "I was built and is owned by"): use it.
-  if (!text || wrongMaker || namesAndrew) return creatorAnswer;
-  return `${creatorAnswer} ${text}`;
+  const leakedModel = new RegExp(String.raw`\b(?:${MODEL_OR_PROVIDER.source})\b`, "i").test(folded);
+  if (namesAndrew && !wrongMaker && canonical && !leakedModel) return text;
+  return creatorAnswer;
 }
