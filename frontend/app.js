@@ -1201,6 +1201,13 @@ function setChatMode(mode) {
     if (label) label.textContent = on ? "Unhinged on" : "Unhinged off";
     button.title = on ? "Unhinged is on. Tap to turn it off." : "Unhinged is off. Tap to turn it on.";
   }
+  const gear = document.getElementById("chat-mode-btn");
+  if (gear) {
+    gear.classList.toggle("is-unhinged", on);
+    const who = typeof selectedHost === "function" ? selectedHost() : "both";
+    const hostBit = who === "both" ? "Both hosts" : who === "cohost" ? (typeof CO_HOST_NAME === "string" ? CO_HOST_NAME : "Nous") : "Henad™";
+    gear.title = on ? `Chat mode: ${hostBit}, Unhinged on` : `Chat mode: ${hostBit}`;
+  }
   const input = document.getElementById("chat-input");
   if (input) input.placeholder = on ? UNHINGED_PLACEHOLDER : NORMAL_PLACEHOLDER;
 }
@@ -1470,6 +1477,7 @@ function renderHostPicker() {
         // The pick still applies until the page reloads.
       }
       renderHostPicker();
+      if (typeof setChatMode === "function") setChatMode(chatMode());
     });
     box.append(button);
   }
@@ -4438,12 +4446,78 @@ async function runJepaDemo() {
   }
 }
 
+const WORKSPACE_TABS = {
+  forecast: "forecast",
+  diffusion: "forecast",
+  why: "forecast",
+  evaluation: "forecast",
+  simulator: "simulate",
+  "what-if": "simulate",
+  regimes: "analyze",
+  pca: "analyze",
+  kmeans: "analyze",
+  train: "train",
+  jepa: "train",
+  "world-encoder": "train",
+  workspace: "train",
+  synthetic: "train",
+  alerts: "train",
+  reports: "train",
+};
+
+function currentWorkspaceTab() {
+  const selected = document.querySelector('#workspace-tabs [role="tab"][aria-selected="true"]');
+  return (selected && selected.dataset.tab) || "forecast";
+}
+
+function openWorkspaceTab(tabId, sectionId) {
+  const tab = tabId || "forecast";
+  const tabs = [...document.querySelectorAll('#workspace-tabs [role="tab"]')];
+  const panels = [...document.querySelectorAll("#workspace-board [role=tabpanel]")];
+  if (!tabs.length) return;
+  tabs.forEach((button) => {
+    const on = button.dataset.tab === tab;
+    button.setAttribute("aria-selected", on ? "true" : "false");
+    button.tabIndex = on ? 0 : -1;
+  });
+  panels.forEach((panel) => {
+    panel.hidden = panel.dataset.tab !== tab;
+  });
+  if (tab === "forecast") renderDiffusionReport(state.lastDiffusion);
+  if (tab === "analyze") {
+    renderPcaReport(state.lastPca);
+    renderRegimesReport(state.lastRegimes);
+  }
+  if (tab === "train") renderJepaReport(state.lastJepa);
+  if (tab !== "simulate") stopSimPlayback();
+  if (sectionId) {
+    const section =
+      document.getElementById(`view-${sectionId}`) ||
+      document.querySelector(`#workspace-board [data-tool-view="${sectionId}"]`);
+    if (section && typeof section.scrollIntoView === "function") {
+      section.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
+}
+
 function showToolView(viewId, toolMeta) {
   const stage = document.getElementById("main-stage");
   if (!stage) return;
   const next = viewId || "chat";
+  const workspaceTab = WORKSPACE_TABS[next];
+  const standalone = document.querySelectorAll("#main-stage > [data-tool-view]");
+  if (next === "chat" || workspaceTab) {
+    stage.dataset.view = "chat";
+    standalone.forEach((panel) => {
+      panel.hidden = true;
+    });
+    if (workspaceTab) openWorkspaceTab(workspaceTab, next);
+    closeMobileSidebar();
+    syncHasChatClass();
+    return;
+  }
   stage.dataset.view = next;
-  document.querySelectorAll("[data-tool-view]").forEach((panel) => {
+  standalone.forEach((panel) => {
     panel.hidden = panel.getAttribute("data-tool-view") !== next;
   });
   if (next === "coming-soon" && toolMeta) {
@@ -4456,28 +4530,11 @@ function showToolView(viewId, toolMeta) {
         " Chat and the live tools stay available meanwhile.";
     }
   }
-  if (next === "pca") {
-    renderPcaReport(state.lastPca);
-  }
-  if (next === "regimes") {
-    renderRegimesReport(state.lastRegimes);
-  }
-  if (next === "diffusion") {
-    renderDiffusionReport(state.lastDiffusion);
-  }
-  if (next === "jepa") {
-    renderJepaReport(state.lastJepa);
-  }
   if (next !== "simulator") stopSimPlayback();
   document.querySelectorAll(".tool-nav-btn").forEach((button) => {
     const current = button.dataset.toolId === (toolMeta && toolMeta.id);
     button.setAttribute("aria-current", current || (next === "chat" && button.dataset.toolId === "chat") ? "page" : "false");
   });
-  if (next === "chat") {
-    document.querySelectorAll("[data-tool-view]").forEach((panel) => {
-      panel.hidden = true;
-    });
-  }
   closeMobileSidebar();
   syncHasChatClass();
 }
@@ -5515,6 +5572,137 @@ if (attachImageBtn && attachMenu) {
     }
   });
 }
+
+const chatModeBtn = document.getElementById("chat-mode-btn");
+const chatModeMenu = document.getElementById("chat-mode-menu");
+function closeChatModeMenu() {
+  if (!chatModeMenu || !chatModeBtn) return;
+  chatModeMenu.hidden = true;
+  chatModeBtn.setAttribute("aria-expanded", "false");
+}
+function openChatModeMenu() {
+  if (!chatModeMenu || !chatModeBtn) return;
+  chatModeMenu.hidden = false;
+  chatModeBtn.setAttribute("aria-expanded", "true");
+}
+if (chatModeBtn && chatModeMenu) {
+  chatModeBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (chatModeMenu.hidden) openChatModeMenu();
+    else closeChatModeMenu();
+  });
+  chatModeMenu.addEventListener("click", (event) => event.stopPropagation());
+  document.addEventListener("click", (event) => {
+    if (chatModeMenu.hidden) return;
+    if (chatModeBtn.contains(event.target) || chatModeMenu.contains(event.target)) return;
+    closeChatModeMenu();
+  });
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeChatModeMenu();
+});
+
+(function bindWorkspaceTabs() {
+  const tablist = document.getElementById("workspace-tabs");
+  if (!tablist) return;
+  const tabs = () => [...tablist.querySelectorAll('[role="tab"]')];
+  tablist.addEventListener("click", (event) => {
+    const tab = event.target.closest('[role="tab"]');
+    if (!tab || !tablist.contains(tab)) return;
+    openWorkspaceTab(tab.dataset.tab);
+  });
+  tablist.addEventListener("keydown", (event) => {
+    const current = event.target.closest('[role="tab"]');
+    if (!current || !tablist.contains(current)) return;
+    const list = tabs();
+    const index = list.indexOf(current);
+    if (index < 0) return;
+    let next = -1;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % list.length;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + list.length) % list.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = list.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    list[next].focus();
+    openWorkspaceTab(list[next].dataset.tab);
+  });
+})();
+
+const forecastSeriesSelect = document.getElementById("forecast-series-select");
+if (forecastSeriesSelect) {
+  forecastSeriesSelect.addEventListener("change", () => {
+    const question = forecastSeriesSelect.value;
+    if (!question) return;
+    rememberChatTurn(question);
+    handleQuestion(question).then(() => syncHasChatClass());
+  });
+}
+const forecastUploadBtn = document.getElementById("forecast-upload-btn");
+const forecastCsvFile = document.getElementById("forecast-csv-file");
+if (forecastUploadBtn && forecastCsvFile) {
+  forecastUploadBtn.addEventListener("click", () => forecastCsvFile.click());
+  forecastCsvFile.addEventListener("change", (event) => {
+    const file = event.currentTarget.files && event.currentTarget.files[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (typeof uploadCsvFile === "function") {
+      void uploadCsvFile(file);
+    } else if (typeof handleCsvTrainFile === "function") {
+      void handleCsvTrainFile(file);
+    }
+  });
+}
+
+document.querySelectorAll("[data-sim-preset]").forEach((button) => {
+  button.addEventListener("click", () => applySimPreset(button.dataset.simPreset));
+});
+
+function applySimPreset(name) {
+  if (name === "shock-10") {
+    const form = document.getElementById("what-if-form");
+    if (!form) return;
+    const value = form.querySelector('[name="value"], #what-if-pct');
+    if (value) value.value = "-10";
+    if (typeof form.requestSubmit === "function") form.requestSubmit();
+    else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    return;
+  }
+  const form = document.getElementById("sim-form");
+  if (!form) return;
+  const set = (key, val) => {
+    if (form.elements[key] != null) form.elements[key].value = val;
+  };
+  set("series", "weather");
+  if (name === "cold") {
+    set("nameA", "Cold snap");
+    set("kindA", "shock");
+    set("stepA", "1");
+    set("valueA", "-15");
+    set("kindB", "");
+  } else if (name === "warm") {
+    set("nameA", "Warm drift");
+    set("kindA", "drift");
+    set("stepA", "3");
+    set("valueA", "1");
+    set("kindB", "");
+  }
+  if (typeof form.requestSubmit === "function") form.requestSubmit();
+  else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+}
+
+const loadSampleCsvBtn = document.getElementById("load-sample-csv-btn");
+if (loadSampleCsvBtn) {
+  loadSampleCsvBtn.addEventListener("click", () => {
+    const form = document.getElementById("synthetic-form");
+    if (!form) return;
+    openWorkspaceTab("train", "synthetic");
+    if (typeof form.requestSubmit === "function") form.requestSubmit();
+    else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+  });
+}
+
 const multimodalAttach = document.getElementById("multimodal-attach");
 if (multimodalAttach) {
   multimodalAttach.addEventListener("click", () => {
