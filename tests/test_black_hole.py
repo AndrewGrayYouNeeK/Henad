@@ -43,8 +43,7 @@ def test_compact_header_reserves_space_after_trademark() -> None:
     # one-line brands need room so the header reads "Henad™ and", not
     # "Henad™and".
     needle = (
-        ".landing-top .duo-lockup .henad-name,\n"
-        ".sidebar-logo .duo-lockup .henad-name"
+        ".landing-top .duo-lockup .henad-name,\n.sidebar-logo .duo-lockup .henad-name"
     )
     idx = css.find(needle)
     assert idx != -1
