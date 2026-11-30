@@ -83,9 +83,9 @@ limits:
 # a $9.00 subscription.
 voice:
   voice_id: QMnwdN2oOwNXPcl9oXIl
-  # Second choice in the picker: ElevenLabs premade "Sarah", shown as "Ivy".
-  alt_voice_id: EXAVITQu4vr4xnSDxMaL
-  alt_voice_name: Ivy
+  # Second choice in the picker: Andrew's ElevenLabs voice "Ella", for Nous.
+  alt_voice_id: ZjtKqtIlpyRxEOXfg234
+  alt_voice_name: Ella
   model_id: eleven_multilingual_v2
   # Crisp and quick, still Andrew: high stability + similarity, no style
   # exaggeration, speaker boost on, 15% faster, and the player adds 8% more.

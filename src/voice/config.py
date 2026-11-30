@@ -10,11 +10,10 @@ from typing import Any
 # Andrew's professional voice clone, "GQ", on ElevenLabs.
 DEFAULT_VOICE_ID = "QMnwdN2oOwNXPcl9oXIl"
 
-# The second choice: ElevenLabs' premade "Sarah" (warm, clear, natural American
-# female). Premade voices work on any plan, so this adds no ElevenLabs cost.
-# It is shown to people as "Ivy". Both voices share the same character quota.
-DEFAULT_ALT_VOICE_ID = "EXAVITQu4vr4xnSDxMaL"
-DEFAULT_ALT_VOICE_NAME = "Ivy"
+# The second choice: Andrew's ElevenLabs voice "Ella", used for Nous.
+# Both voices share the same character quota.
+DEFAULT_ALT_VOICE_ID = "ZjtKqtIlpyRxEOXfg234"
+DEFAULT_ALT_VOICE_NAME = "Ella"
 GQ_KEY = "gq"
 ALT_KEY = "female"
 

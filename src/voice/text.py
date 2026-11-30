@@ -34,7 +34,7 @@ _UNIT = re.compile(
     flags=re.IGNORECASE,
 )
 # "Henad" is said "HEN-add". Spelled plainly, ElevenLabs says "heh-NUT", so the
-# spoken text spells it "Hen-add" for every voice (GQ and Ivy); Whisper hears
+# spoken text spells it "Hen-add" for every voice (GQ and Ella); Whisper hears
 # that back as "Henad". The old name Real Neural Forge is spoken as Henad too.
 # "Nous" is Henad's co-host now, so her name is spoken as written. The words on
 # screen are never touched.
