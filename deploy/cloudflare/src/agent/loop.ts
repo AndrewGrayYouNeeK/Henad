@@ -34,6 +34,7 @@ import { routeClearIntent } from "./intent";
 import {
   COHOST_TOOL_VOICE,
   cohostCreatorAnswer,
+  promptForModel,
   cohostSystemPrompt,
   cohostUnhingedPrompt,
   henadCohostNote,
@@ -935,7 +936,7 @@ export async function runAgentTurn(
   const sanitize = (text: string) => sanitizeAgentAnswer(text, host);
   const finalText = (raw: unknown) => finalAnswerText(raw, host);
   const extraSystem = deps.extraSystem?.trim() ? `\n\n${deps.extraSystem.trim()}` : "";
-  const system = `${agentSystemPrompt(mode, allowTools, deps.memoryPrompt, host)}\n\n${todayNote(deps.now)}${extraSystem}`;
+  const system = `${promptForModel(agentSystemPrompt(mode, allowTools, deps.memoryPrompt, host), host, models.primary)}\n\n${todayNote(deps.now)}${extraSystem}`;
   const toolNotes: string[] = [];
   const toolLog: Array<Record<string, unknown>> = [];
   const toolsUsed: string[] = [];
@@ -1369,7 +1370,7 @@ export async function runAgentTurn(
     answer = fromTools || "I could not produce an answer right now.";
   }
 
-  answer = enforceCreatorAnswer(clean, answer, host);
+  answer = enforceCreatorAnswer(clean, answer, host, modelId);
   let safetyCategory: string | undefined;
   if (deps.safety !== false && answer && allowTools) {
     const verdict = await checkOutput(deps.ai, clean, answer);

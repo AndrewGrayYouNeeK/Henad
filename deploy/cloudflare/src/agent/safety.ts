@@ -11,7 +11,7 @@
  * guard's verdict only counts for the narrow categories above.
  */
 
-import { CO_HOST_NAME, cohostCreatorAnswer, type HostId } from "./hosts";
+import { CO_HOST_NAME, cohostCreatorAnswer, henadCreatorAnswer, modelCredit, type HostId } from "./hosts";
 import type { AiLike } from "../live/ai";
 
 export const GUARD_MODEL = "@cf/meta/llama-guard-3-8b";
@@ -141,8 +141,8 @@ export async function checkOutput(ai: AiLike, question: string, answer: string):
 // ---------------------------------------------------------------------------
 // Creator honesty (default mode never claims another maker).
 
-export const CREATOR_ANSWER =
-  "Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced \"unique\"). It runs on DeepSeek V4.1 Flash, an open model Andrew chose; DeepSeek released that model, but DeepSeek, OpenAI and xAI didn't make Henad.";
+/** Henad's creator line on his chat model (DeepSeek V4.1 Flash). */
+export const CREATOR_ANSWER = henadCreatorAnswer();
 
 export function asksAboutCreator(question: string): boolean {
   const q = question.toLowerCase();
@@ -178,10 +178,13 @@ export function enforceCreatorAnswer(
   question: string,
   answer: string | null,
   host: HostId = "henad",
+  modelId?: string,
 ): string | null {
   if (answer) answer = normalizeCreatorTitle(answer);
   if (!asksAboutCreator(question)) return answer;
-  const creatorAnswer = host === "cohost" ? cohostCreatorAnswer() : CREATOR_ANSWER;
+  // Name the model that actually answered (Talk models and fallbacks included).
+  const creatorAnswer = host === "cohost" ? cohostCreatorAnswer(modelId || undefined) : henadCreatorAnswer(modelId || undefined);
+  const credit = modelCredit(modelId);
   let text = (answer || "").trim();
   if (/andrew\s+gray,\s+founder,\s+owner\s+and\s+ceo\s+of\s+youneek(?!\s*\()/i.test(text) && !/unique/i.test(text)) {
     text = text.replace(
@@ -198,7 +201,9 @@ export function enforceCreatorAnswer(
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u00a0\u202f]/g, " ");
   const canonical = folded.includes(`created by and is owned by ${CREATOR_TITLE} (pronounced "unique")`);
-  if (namesAndrew && !wrongMaker && canonical) return text;
+  // Canonical wording is kept only when it names the model that really answered.
+  const rightModel = !modelId || !credit || folded.includes(credit.name);
+  if (namesAndrew && !wrongMaker && canonical && rightModel) return text;
   // Named Andrew but not in the canonical wording (e.g. "I was built and is owned by"): use it.
   if (!text || wrongMaker || namesAndrew) return creatorAnswer;
   return `${creatorAnswer} ${text}`;

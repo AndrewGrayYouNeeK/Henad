@@ -63,6 +63,7 @@ describe("agent turns", () => {
       db: openDb,
       ip: "1.2.3.4",
       owner: false,
+      models: { primary: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", fallback: "@cf/openai/gpt-oss-120b" },
       toolContext: toolContext(),
     });
     expect(result.text).toContain("Andrew Gray");

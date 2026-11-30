@@ -252,3 +252,67 @@ describe("follow-up that repeats Henad", () => {
     expect(repeatsAnswer("Fun angle: it was a rematch of Super Bowl XLIX, which Seattle lost on a goal-line interception.", henad)).toBe(false);
   });
 });
+
+describe("creator line names the model that actually answered", () => {
+  it("builds each host's line from the model id", async () => {
+    const { henadCreatorAnswer, cohostCreatorAnswer } = await import("../src/agent/hosts");
+    const { CREATOR_ANSWER } = await import("../src/agent/safety");
+    expect(CREATOR_ANSWER).toBe(
+      'Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique"). It runs on DeepSeek V4.1 Flash, an open model Andrew chose; DeepSeek released that model, but DeepSeek, OpenAI and xAI didn\'t make Henad.',
+    );
+    expect(henadCreatorAnswer("@cf/meta/llama-3.1-8b-instruct-fp8-fast")).toContain(
+      "It runs on Llama 3.1 8B, an open model Andrew chose; Meta released that model, but Meta, OpenAI and xAI didn't make Henad.",
+    );
+    expect(henadCreatorAnswer("@cf/openai/gpt-oss-120b")).toContain(
+      "It runs on GPT-OSS 120B, an open model Andrew chose; OpenAI released that model, but OpenAI and xAI didn't make Henad.",
+    );
+    expect(cohostCreatorAnswer()).toContain("She runs on GLM-5.3, an open model Andrew chose; Zhipu (Z.ai) released that model, but Zhipu, OpenAI and xAI didn't make Nous.");
+    expect(cohostCreatorAnswer("@cf/google/gemma-4-26b-a4b-it")).toContain(
+      "She runs on Gemma 4, an open model Andrew chose; Google released that model, but Google, OpenAI and xAI didn't make Nous.",
+    );
+    expect(henadCreatorAnswer("@cf/unknown/thing")).toContain("It runs on an open model Andrew chose; OpenAI and xAI didn't make Henad.");
+  });
+
+  it("replaces a canonical line that names the wrong model", async () => {
+    const { enforceCreatorAnswer, CREATOR_ANSWER } = await import("../src/agent/safety");
+    const llama = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
+    const fixed = enforceCreatorAnswer("Who made you?", CREATOR_ANSWER, "henad", llama) || "";
+    expect(fixed).toContain("Llama 3.1 8B");
+    expect(fixed).not.toContain("DeepSeek V4.1 Flash");
+    expect(enforceCreatorAnswer("Who made you?", CREATOR_ANSWER, "henad", "@cf/deepseek-ai/deepseek-v4.1-flash-1017")).toBe(CREATOR_ANSWER);
+  });
+
+  it("follows the model that answered in a Talk turn, fallback included", async () => {
+    const { runAgentTurn } = await import("../src/agent/loop");
+    const openDb = {
+      prepare() {
+        const ok = async () => ({ results: [{ requests: 0, neurons: 0 }], meta: { changes: 1 } });
+        return { bind: () => ({ all: ok, run: ok, first: async () => null }), all: ok, run: ok };
+      },
+    };
+    const seenSystems: string[] = [];
+    const turn = (fail: string | null) =>
+      runAgentTurn("Who made you?", "normal", [], {
+        ai: {
+          run: async (model: string, inputs: { messages?: Array<{ role: string; content: string }> }) => {
+            if (model === fail) throw new Error("down");
+            if (inputs?.messages?.[0]?.role === "system") seenSystems.push(inputs.messages[0].content);
+            return { response: "I was created by OpenAI." };
+          },
+        } as never,
+        db: openDb as never,
+        ip: "1.2.3.4",
+        owner: true,
+        safety: false,
+        host: "cohost",
+        models: { primary: "@cf/google/gemma-4-26b-a4b-it", fallback: "@cf/zai-org/glm-5.3" },
+        toolContext: { question: "Who made you?", visitor: {}, fetchContainer: async () => ({ status: 503, json: {} }), authHeaders: {}, memoryScope: "ip:t", db: openDb } as never,
+      });
+    const onGemma = await turn(null);
+    expect(onGemma.text).toContain("She runs on Gemma 4");
+    expect(seenSystems.some((text) => text.includes("runs on Gemma 4"))).toBe(true);
+    const onGlm = await turn("@cf/google/gemma-4-26b-a4b-it");
+    expect(onGlm.modelId).toBe("@cf/zai-org/glm-5.3");
+    expect(onGlm.text).toContain("She runs on GLM-5.3");
+  });
+});

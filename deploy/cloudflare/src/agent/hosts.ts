@@ -78,12 +78,64 @@ export function hostVoice(host: HostId): "gq" | "female" {
   return host === "cohost" ? "female" : "gq";
 }
 
-export function cohostCreatorAnswer(): string {
+/** Display name and maker for a model id, so the creator line names what really answered. */
+export type ModelCredit = { name: string; releasedBy: string; maker: string };
+
+export function modelCredit(modelId: string | undefined | null): ModelCredit | null {
+  const id = String(modelId || "").toLowerCase();
+  if (!id) return null;
+  if (id.includes("deepseek-v4.1-flash")) return { name: "DeepSeek V4.1 Flash", releasedBy: "DeepSeek", maker: "DeepSeek" };
+  if (id.includes("deepseek")) return { name: "DeepSeek", releasedBy: "DeepSeek", maker: "DeepSeek" };
+  if (id.includes("gpt-oss-120b")) return { name: "GPT-OSS 120B", releasedBy: "OpenAI", maker: "OpenAI" };
+  if (id.includes("gpt-oss-20b")) return { name: "GPT-OSS 20B", releasedBy: "OpenAI", maker: "OpenAI" };
+  if (id.includes("llama-3.1-8b")) return { name: "Llama 3.1 8B", releasedBy: "Meta", maker: "Meta" };
+  if (id.includes("llama-3.3-70b")) return { name: "Llama 3.3 70B", releasedBy: "Meta", maker: "Meta" };
+  if (id.includes("llama")) return { name: "Llama", releasedBy: "Meta", maker: "Meta" };
+  if (id.includes("gemma-4")) return { name: "Gemma 4", releasedBy: "Google", maker: "Google" };
+  if (id.includes("glm-5.3")) return { name: "GLM-5.3", releasedBy: "Zhipu (Z.ai)", maker: "Zhipu" };
+  if (id.includes("glm")) return { name: "GLM", releasedBy: "Zhipu (Z.ai)", maker: "Zhipu" };
+  return null;
+}
+
+/** "an open model Andrew chose; X released that model, but X, OpenAI and xAI didn't make <who>." */
+function runsOnClause(pronoun: string, credit: ModelCredit | null, who: string): string {
+  if (!credit) return `${pronoun} runs on an open model Andrew chose; OpenAI and xAI didn't make ${who}.`;
+  const makers = [...new Set([credit.maker, "OpenAI", "xAI"])];
+  const list = makers.length > 2 ? `${makers.slice(0, -1).join(", ")} and ${makers[makers.length - 1]}` : makers.join(" and ");
+  return `${pronoun} runs on ${credit.name}, an open model Andrew chose; ${credit.releasedBy} released that model, but ${list} didn't make ${who}.`;
+}
+
+/** Henad's creator line, naming the model that actually answered (default: his chat model). */
+export function henadCreatorAnswer(modelId: string = HENAD_MODEL): string {
+  return (
+    'Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique"). ' +
+    runsOnClause("It", modelCredit(modelId), "Henad")
+  );
+}
+
+/** The co-host's creator line, naming the model that actually answered (default: GLM-5.3). */
+export function cohostCreatorAnswer(modelId: string = COHOST_MODEL): string {
   return (
     `${CO_HOST_NAME} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique"). ` +
-    `She runs on GLM-5.3, an open model Andrew chose; Zhipu (Z.ai) released that model, but Zhipu, OpenAI and xAI didn't make ${CO_HOST_NAME}. ` +
+    `${runsOnClause("She", modelCredit(modelId), CO_HOST_NAME)} ` +
     "She co-hosts the Henad app alongside Henad."
   );
+}
+
+/**
+ * Point a host's system prompt at the model about to answer, so a Talk turn on
+ * Llama or Gemma does not claim the chat model. The final creator answer is
+ * still rebuilt from the model that really answered (fallbacks included).
+ */
+export function promptForModel(system: string, host: HostId, modelId: string): string {
+  const credit = modelCredit(modelId);
+  if (!credit) return system;
+  if (host === "cohost") {
+    return system
+      .split(cohostCreatorAnswer()).join(cohostCreatorAnswer(modelId))
+      .split("runs on GLM-5.3").join(`runs on ${credit.name}`);
+  }
+  return system.split("DeepSeek V4.1 Flash").join(credit.name);
 }
 
 const COHOST_HARD_LIMITS =
