@@ -918,7 +918,7 @@ class TestForecastDashboard:
         assert 'id="gate-mfa"' in html
         assert 'id="gate-setup"' in html
         assert 'id="gate-recovery"' in html
-        assert "<title>Henad" in html
+        assert "<title>Henad™ and Nous" in html
         assert "The architecture of understanding." in html
         css = client.get("/assets/styles.css").text
         # The public landing must paint before JS; hiding it on auth-pending
@@ -932,15 +932,18 @@ class TestForecastDashboard:
             "The architecture of understanding."
         )
         assert 'rel="manifest"' in html
-        assert "/assets/brand/henad-s.webp" not in html
-        assert "/assets/brand/henad-o.webp" in html
-        assert ">HEN</span>" in html and ">D</span>" in html
-        assert 'class="henad-a-legs"' in html
-        assert "Nous" not in html
+        assert "/assets/brand/nous-o.webp" in html
+        assert "/assets/brand/nous-s.webp" in html
+        assert 'aria-label="Henad™ and Nous"' in html
+        assert "henad-a-legs" not in html
+        assert 'class="duo-lockup"' in html
         assert "andrewgray@youneek.xyz" in html
         assert 'data-tool-view="about"' in html
         assert client.get("/app").status_code == 200
-        assert client.get("/manifest.webmanifest").json()["name"] == "Henad"
+        assert client.get("/manifest.webmanifest").json()["name"] == "Henad™ and Nous"
+        assert (
+            client.get("/manifest.webmanifest").json()["short_name"] == "Henad and Nous"
+        )
         for size in (16, 32, 180, 192, 512):
             icon = client.get(f"/assets/brand/icon-{size}.png")
             assert icon.status_code == 200
