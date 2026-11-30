@@ -1493,17 +1493,6 @@ function hostVoiceKey(hostId) {
   return hostId === "cohost" ? "female" : "gq";
 }
 
-function modelLabel(modelId) {
-  const id = String(modelId || "");
-  if (id.includes("deepseek-v4.1-flash")) return "DeepSeek V4.1 Flash";
-  if (id.includes("gpt-oss-120b")) return "GPT-OSS 120B (backup)";
-  if (id.includes("glm-5.3")) return "GLM-5.3";
-  if (id.includes("gemma-4")) return "Gemma 4 26B";
-  if (id.includes("llama-3.1-8b")) return "Llama 3.1 8B (backup)";
-  const tail = id.split("/").pop();
-  return tail || "";
-}
-
 function hostAvatar(hostId) {
   const avatar = document.createElement("span");
   avatar.className = `host-avatar host-avatar-${hostId}`;
@@ -1531,13 +1520,6 @@ function buildHostCard(hostId, modelId) {
   name.className = "host-name";
   name.textContent = hostLabel(hostId);
   head.append(hostAvatar(hostId), name);
-  const model = modelLabel(modelId);
-  if (model) {
-    const tag = document.createElement("span");
-    tag.className = "host-model";
-    tag.textContent = model;
-    head.append(tag);
-  }
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   const actions = document.createElement("div");
@@ -2142,12 +2124,6 @@ async function handleImageQuestion(question, dataUrl) {
             void handleCsvTrainFile(
               new File([visionCsv(data)], "image-series.csv", { type: "text/csv" })
             ),
-        ]);
-      }
-      if (data.display_series.values.length >= 24) {
-        buttons.push([
-          "Simulate scenarios",
-          () => openSimulatorWithValues(data.display_series.values, data.display_series.unit),
         ]);
       }
       attachReplyActions(replyMessage, buttons);
@@ -3059,7 +3035,7 @@ async function speakTalkSegmentNow(text, voice, last) {
   }
   markSpeakingHost(voice);
   // GQ voice is limited by its own balance and daily budget (answered below with
-  // 402 / 429). The Workers AI "rest" line never mutes it.
+  // 402 / 429). The daily "voice is resting" line never mutes it.
   setTalkState("speaking");
   let response;
   try {
@@ -4460,16 +4436,6 @@ async function loadScenarioPanel() {
       run.addEventListener("click", () => {
         void runSavedScenario(scenario.id);
       });
-      const whatIf = document.createElement("button");
-      whatIf.type = "button";
-      whatIf.className = "btn secondary btn-small";
-      whatIf.textContent = "What-if −10%";
-      whatIf.disabled = !scenario.series;
-      whatIf.addEventListener("click", () => {
-        void runScenarioWhatIf(scenario).catch((error) => {
-          if (note) note.textContent = error.message || "What-if failed.";
-        });
-      });
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "btn secondary btn-small";
@@ -4484,7 +4450,7 @@ async function loadScenarioPanel() {
           if (note) note.textContent = error.message || "Could not delete scenario.";
         }
       });
-      row.append(label, run, whatIf, remove);
+      row.append(label, run, remove);
       list.append(row);
     }
   } catch (error) {
@@ -5035,7 +5001,7 @@ function toolStatusBadgeText(status) {
   return status || "";
 }
 
-const PINNED_TOOL_IDS = ["chat", "forecast", "simulator", "train", "live", "talk"];
+const PINNED_TOOL_IDS = ["chat", "forecast", "train", "live", "talk"];
 
 function toolNavButton(tool) {
   const button = document.createElement("button");
@@ -5440,7 +5406,39 @@ document.getElementById("chat-form").addEventListener("submit", (event) => {
 });
 
 const attachImageBtn = document.getElementById("attach-image-btn");
-if (attachImageBtn) attachImageBtn.addEventListener("click", () => promptImagePicker());
+const attachMenu = document.getElementById("attach-menu");
+function closeAttachMenu() {
+  if (!attachMenu || !attachImageBtn) return;
+  attachMenu.hidden = true;
+  attachImageBtn.setAttribute("aria-expanded", "false");
+}
+if (attachImageBtn && attachMenu) {
+  attachImageBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const open = attachMenu.hidden;
+    attachMenu.hidden = !open;
+    attachImageBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  const attachMenuFile = document.getElementById("attach-menu-file");
+  if (attachMenuFile) {
+    attachMenuFile.addEventListener("click", () => {
+      closeAttachMenu();
+      promptImagePicker();
+    });
+  }
+  const attachMenuCsv = document.getElementById("attach-menu-csv");
+  if (attachMenuCsv) {
+    attachMenuCsv.addEventListener("click", () => {
+      closeAttachMenu();
+      promptCsvPicker();
+    });
+  }
+  document.addEventListener("click", (event) => {
+    if (!attachMenu.hidden && !attachImageBtn.contains(event.target) && !attachMenu.contains(event.target)) {
+      closeAttachMenu();
+    }
+  });
+}
 const multimodalAttach = document.getElementById("multimodal-attach");
 if (multimodalAttach) {
   multimodalAttach.addEventListener("click", () => {
@@ -5507,7 +5505,7 @@ function runChipAction(action) {
     if (target) target.click();
   };
   if (action === "simulator") showToolView("simulator");
-  else if (action === "image") click("attach-image-btn");
+  else if (action === "image") promptImagePicker();
   else if (action === "talk") click("talk-toggle");
   else if (action === "unhinged") click("unhinged-toggle");
 }

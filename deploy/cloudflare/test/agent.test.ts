@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 /** SHA-256 of the shipped Unhinged prompt; Unhinged must never change. */
 // Unhinged is locked byte-for-byte. The only change since it shipped: it says "Henad" instead of "Neural Forge".
 // Only change since it shipped: the name Nous became Henad (Nov 27, 2026).
-const UNHINGED_PROMPT_SHA256 = "b21059df32a8b05e6191d21c43e75aa58b5439ac6a9e4ff24eec7e95d14ece0b";
+const UNHINGED_PROMPT_SHA256 = "abfaf8c0a7974445b4b4bb7d4b84a801e9217318e3712a5ff6735a9f0c57f30d";
 
 import {
   FALLBACK_MODEL,

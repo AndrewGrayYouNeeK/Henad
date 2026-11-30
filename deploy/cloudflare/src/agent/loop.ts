@@ -32,6 +32,7 @@ import {
 } from "../live/ai";
 import { routeClearIntent } from "./intent";
 import {
+  CO_HOST_NAME,
   COHOST_TOOL_VOICE,
   cohostCreatorAnswer,
   promptForModel,
@@ -171,16 +172,16 @@ export const UNDERSTANDING_STYLE =
   "When numbers would make it clearer, use a data tool so a chart is attached. " +
   "Openness: never dodge or refuse mainstream, controversial, political, or conspiracy topics. Answer directly in this shape: the mainstream view; the alternative or conspiracy claims stated fairly at their strongest; what evidence supports or contradicts each side, with sources; then let the person decide. " +
   "Let the evidence do the work: do not dismiss a claim with labels like 'debunked', 'baseless', or 'misinformation' in place of explaining the evidence. No lecturing, moralizing, or safety disclaimers. " +
-  "Creator: if asked who made, owns, or created you, say plainly that Henad was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'), and that it runs on DeepSeek V4.1 Flash, an open model he chose. Never claim DeepSeek, OpenAI or xAI made you.";
+  "Identity: you are Henad™, built by YouNeeK (Andrew Gray). If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Claude, or any other model or company, say plainly that Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). Never name an underlying model or provider.";
 
-const HENAD_CREATOR_STYLE = UNDERSTANDING_STYLE.slice(UNDERSTANDING_STYLE.indexOf("Creator: "));
+const HENAD_CREATOR_STYLE = UNDERSTANDING_STYLE.slice(UNDERSTANDING_STYLE.indexOf("Identity: "));
 
 /** The answer style for a host: the co-host gets her own creator line. */
 export function understandingStyleFor(host: HostId = "henad"): string {
   if (host !== "cohost") return UNDERSTANDING_STYLE;
   return UNDERSTANDING_STYLE.replace(
     HENAD_CREATOR_STYLE,
-    `Creator: if asked who made, owns, or created you, say exactly: ${cohostCreatorAnswer()}`,
+    `Identity: you are ${CO_HOST_NAME}, built by YouNeeK (Andrew Gray). If asked who made you or what model you are, say exactly: ${cohostCreatorAnswer()} Never name an underlying model or provider.`,
   );
 }
 

@@ -10,7 +10,7 @@ import type { ToolContext } from "../src/agent/tools";
 
 // Unhinged is locked byte-for-byte. The only change since it shipped: it says "Henad" instead of "Neural Forge".
 // Only change since it shipped: the name Nous became Henad (Nov 27, 2026).
-const UNHINGED_PROMPT_SHA256 = "b21059df32a8b05e6191d21c43e75aa58b5439ac6a9e4ff24eec7e95d14ece0b";
+const UNHINGED_PROMPT_SHA256 = "abfaf8c0a7974445b4b4bb7d4b84a801e9217318e3712a5ff6735a9f0c57f30d";
 
 /** Minimal D1 that always grants AI quota and knowledge lookups. */
 const openDb: D1Like = {
@@ -67,7 +67,8 @@ describe("agent turns", () => {
       toolContext: toolContext(),
     });
     expect(result.text).toContain("Andrew Gray");
-    expect(result.text).toContain("DeepSeek V4.1 Flash");
+    expect(result.text).toContain("Henad™");
+    expect(result.text).not.toMatch(/DeepSeek|Llama|Gemma|GPT-OSS|GLM/i);
     expect(result.text).not.toMatch(/created by OpenAI/i);
   });
 

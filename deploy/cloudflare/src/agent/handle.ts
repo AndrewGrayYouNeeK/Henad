@@ -357,7 +357,8 @@ async function answerAgentChat(
     text: answer.result.text,
     model: true,
     // A limit notice was not written by any model, so it carries no model label.
-    model_id: answer.result.capped ? "" : answer.result.modelId,
+    // User-facing responses hide the underlying model id; the owner can still see it.
+    model_id: identity.owner && !answer.result.capped ? answer.result.modelId : "",
     voice_resting: answer.result.voiceResting,
     voice_message: answer.result.voiceMessage,
     tools_used: answer.result.toolsUsed,

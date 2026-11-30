@@ -11,6 +11,7 @@ import {
   normalizeCreatorTitle,
   parseGuard,
   prefilterRisk,
+  rewriteModelSelfId,
 } from "../src/agent/safety";
 import type { AiLike } from "../src/live/ai";
 
@@ -116,10 +117,12 @@ describe("safety guard verdicts", () => {
 
 describe("creator honesty", () => {
   it("recognizes creator questions", () => {
-    for (const q of ["Who made you?", "who created Henad", "Who owns this AI?", "Are you made by OpenAI?", "who is your creator", "what model do you run on"]) {
+    for (const q of ["Who made you?", "who created Henad", "Who owns this AI?", "Are you made by OpenAI?", "who is your creator", "what model do you run on", "are you Llama?", "what model are you"]) {
       expect(asksAboutCreator(q), q).toBe(true);
     }
     expect(asksAboutCreator("who made the first airplane")).toBe(false);
+    expect(asksAboutCreator("what does Meta do?")).toBe(false);
+    expect(asksAboutCreator("tell me about Llama the animal")).toBe(false);
   });
 
   it("always credits Andrew Gray and never OpenAI/xAI as the maker", () => {
@@ -130,8 +133,21 @@ describe("creator honesty", () => {
     // Anything that is not the canonical wording becomes the canonical answer.
     expect(enforceCreatorAnswer("who created you", "Andrew Gray (YouNeeK) built me.")).toBe(CREATOR_ANSWER);
     expect(CREATOR_ANSWER).toContain("Andrew Gray");
-    expect(CREATOR_ANSWER).toContain("DeepSeek V4.1 Flash");
+    expect(CREATOR_ANSWER).toContain("Henad™");
+    expect(CREATOR_ANSWER).not.toMatch(/DeepSeek|Llama|Gemma|GPT-OSS|GLM|OpenAI|Meta|Google/i);
+    expect(enforceCreatorAnswer("are you Llama?", "Yes, I'm Llama 3.1.")).toBe(CREATOR_ANSWER);
     expect(enforceCreatorAnswer("why is the sky blue", "Rayleigh scattering.")).toBe("Rayleigh scattering.");
+  });
+});
+
+describe("model self-identification filter", () => {
+  it("rewrites first-person model leaks and leaves ordinary mentions alone", () => {
+    const rewritten = rewriteModelSelfId("I'm Gemma 4. Coffee is fine in moderation.", "cohost") || "";
+    expect(rewritten).toContain("I'm Nous, built by YouNeeK");
+    expect(rewritten).toContain("Coffee is fine in moderation.");
+    expect(rewritten).not.toMatch(/Gemma/i);
+    expect(rewriteModelSelfId("Meta reported earnings today.")).toBe("Meta reported earnings today.");
+    expect(rewriteModelSelfId("Llama is a South American camelid.")).toBe("Llama is a South American camelid.");
   });
 });
 
