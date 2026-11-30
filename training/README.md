@@ -1,6 +1,6 @@
 # Henad LoRA starter kit
 
-Teach a small, fast AI model to talk like Henad (funny, short, honest, spoken-friendly), then run it on Cloudflare Workers AI next to GPT-OSS 120B.
+Teach a small, fast AI model to talk like Henad (plain-spoken, short, honest, spoken-friendly), then run it on Cloudflare Workers AI next to GPT-OSS 120B.
 
 **The plan:** keep GPT-OSS 120B for hard questions. Add one small model with a Henad LoRA on it for everyday chat and Talk mode.
 
@@ -112,7 +112,7 @@ Cloudflare's docs show `raw: true` together with a `messages` array. We use `pro
 
 ## Making it better
 
-- **Too robotic or bland?** Add more funny examples to `henad_chat.jsonl` and train again. 200 to 1,000 good examples beats thousands of sloppy ones.
+- **Too robotic or bland?** Add more natural-voice examples to `henad_chat.jsonl` and train again. 200 to 1,000 good examples beats thousands of sloppy ones.
 - **Repeats examples word for word?** It's overtrained. Set `EPOCHS = 2` in the notebook.
 - **Barely changed?** Add more examples, or try `EPOCHS = 4`.
 - Add examples the same way as the others, as one JSON object per line:
@@ -121,7 +121,7 @@ Cloudflare's docs show `raw: true` together with a `messages` array. We use `pro
   ```
 - Always run `python3 training/tools/validate_dataset.py` after editing. It checks the format, the system prompt, the canonical creator answer, and scans for anything that looks like a secret.
 
-Rules for examples: short and spoken-friendly, funny, honest when unsure, controversial topics from every side with named sources, no hidden reasoning, no secrets, no live weather or prices made up. Serious topics get kindness first.
+Rules for examples: short and spoken-friendly, honest when unsure, with humor only inside a real answer (never a labeled or unprompted joke), controversial topics from every side with named sources, no hidden reasoning, no secrets, no live weather or prices made up. Serious topics get kindness first.
 
 The creator answer must stay word for word: *created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique")*.
 

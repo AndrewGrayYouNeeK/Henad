@@ -2,10 +2,8 @@ import { createHash } from "node:crypto";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-/** SHA-256 of the shipped Unhinged prompt; Unhinged must never change. */
-// Unhinged is locked byte-for-byte. The only change since it shipped: it says "Henad" instead of "Neural Forge".
-// Only change since it shipped: the name Nous became Henad (Nov 27, 2026).
-const UNHINGED_PROMPT_SHA256 = "abfaf8c0a7974445b4b4bb7d4b84a801e9217318e3712a5ff6735a9f0c57f30d";
+/** SHA-256 of the shipped Unhinged prompt. Update only when Unhinged is intentionally changed. */
+const UNHINGED_PROMPT_SHA256 = "42c91b898148406ec8b185351e208f89602ce76ebd1097b108c604325132923a";
 
 import {
   FALLBACK_MODEL,
@@ -951,7 +949,7 @@ describe("agent turn caps and fallback", () => {
   it("keeps the normal prompt direct and leaves Unhinged unchanged", () => {
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("answer exactly what was asked");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("lead with the answer");
-    expect(SYSTEM_PROMPT.toLowerCase()).toContain("funniest");
+    expect(SYSTEM_PROMPT.toLowerCase()).toContain("never tell a random or unprompted joke");
     expect(agentSystemPrompt("normal", true)).toContain("forecast");
     expect(agentSystemPrompt("normal", true)).toContain(SYSTEM_PROMPT);
     expect(agentSystemPrompt("unhinged", true).startsWith(UNHINGED_PROMPT)).toBe(true);
@@ -959,7 +957,7 @@ describe("agent turn caps and fallback", () => {
     expect(UNHINGED_PROMPT).not.toContain("Answer exactly what was asked");
   });
 
-  it("gives the default mode a funny, plain-spoken persona and leaves Unhinged byte-for-byte unchanged", () => {
+  it("gives the default mode a plain-spoken persona, bans random jokes, and locks Unhinged by hash", () => {
     const normal = SYSTEM_PROMPT.toLowerCase();
     for (const phrase of [
       "warm",
@@ -968,8 +966,8 @@ describe("agent turn caps and fallback", () => {
       "knowledgeable friend",
       "concise",
       "country smooth nerd",
-      "funniest",
-      "at least one genuinely funny line",
+      "never tell a random or unprompted joke",
+      "never label humor as a joke",
       "cussing is fine",
       "answer exactly what was asked",
       "answer first",
@@ -983,14 +981,16 @@ describe("agent turn caps and fallback", () => {
     expect(normal).not.toContain("swagger");
     expect(normal).not.toContain("smug");
     expect(normal).toContain("user: what's 2+2");
-    expect(agentSystemPrompt("normal", false)).toContain("land at least one real joke");
-    expect(agentSystemPrompt("normal", true)).toContain("land at least one real joke");
+    expect(agentSystemPrompt("normal", false)).toContain("never tell a random or unprompted joke");
+    expect(agentSystemPrompt("normal", true)).toContain("never tell a random or unprompted joke");
+    expect(agentSystemPrompt("normal", true)).not.toContain("land at least one real joke");
     expect(agentSystemPrompt("normal", true)).not.toContain("Wit stays light and secondary");
-    // Unhinged stays exactly as shipped.
+    // Unhinged stays locked by hash after intentional joke-label removal.
     expect(createHash("sha256").update(UNHINGED_PROMPT).digest("hex")).toBe(UNHINGED_PROMPT_SHA256);
     expect(agentSystemPrompt("unhinged", false).startsWith(UNHINGED_PROMPT)).toBe(true);
     expect(agentSystemPrompt("unhinged", false)).not.toContain("land at least one real joke");
     expect(agentSystemPrompt("unhinged", true)).not.toContain("land at least one real joke");
+    expect(agentSystemPrompt("unhinged", true)).toContain("never tell a random or unprompted joke");
   });
 
   it("bumps default temperature only on chat-completions and keeps 120B inputs unchanged", () => {

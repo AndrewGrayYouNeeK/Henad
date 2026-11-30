@@ -8,9 +8,9 @@ import { clearKnowledgeMemoryCache } from "../src/agent/knowledge";
 import { GUARD_MODEL } from "../src/agent/safety";
 import type { ToolContext } from "../src/agent/tools";
 
-// Unhinged is locked byte-for-byte. The only change since it shipped: it says "Henad" instead of "Neural Forge".
-// Only change since it shipped: the name Nous became Henad (Nov 27, 2026).
-const UNHINGED_PROMPT_SHA256 = "abfaf8c0a7974445b4b4bb7d4b84a801e9217318e3712a5ff6735a9f0c57f30d";
+// Unhinged is locked by hash so later voice tweaks do not quietly rewrite the cussing/roast rules.
+// Update this hash only when Unhinged is intentionally changed.
+const UNHINGED_PROMPT_SHA256 = "42c91b898148406ec8b185351e208f89602ce76ebd1097b108c604325132923a";
 
 /** Minimal D1 that always grants AI quota and knowledge lookups. */
 const openDb: D1Like = {
@@ -220,18 +220,20 @@ describe("Henad identity and humor", () => {
   it("gives default Henad a funny country smooth nerd voice and names it Henad everywhere", async () => {
     const { SYSTEM_PROMPT, UNHINGED_PROMPT } = await import("../src/live/ai");
     expect(SYSTEM_PROMPT).toContain("country smooth nerd");
-    expect(SYSTEM_PROMPT).toContain("at least one genuinely funny line");
+    expect(SYSTEM_PROMPT).toContain("never tell a random or unprompted joke");
     expect(SYSTEM_PROMPT).toContain("Your name is Henad");
     expect(UNHINGED_PROMPT).toContain("You are Henad in unhinged mode");
     expect(UNHINGED_PROMPT).not.toMatch(/Neural Forge/);
   });
 });
 
-describe("Funny default and complete answers", () => {
-  it("makes humor a final check in the default prompt, never in Unhinged", async () => {
+describe("No random jokes or joke labels", () => {
+  it("bans unprompted jokes and joke labels in default and Unhinged prompts", async () => {
     const { SYSTEM_PROMPT, UNHINGED_PROMPT } = await import("../src/live/ai");
-    expect(SYSTEM_PROMPT).toContain("A reply with no humor is a failed reply");
-    expect(UNHINGED_PROMPT).not.toContain("failed reply");
-    expect(UNDERSTANDING_STYLE).toContain("land one real joke");
+    expect(SYSTEM_PROMPT).toContain("never tell a random or unprompted joke");
+    expect(SYSTEM_PROMPT).toContain("never label humor as a joke");
+    expect(UNHINGED_PROMPT).toContain("never tell a random or unprompted joke");
+    expect(UNHINGED_PROMPT).not.toMatch(/Assistant:.*Joke:/);
+    expect(UNDERSTANDING_STYLE).not.toContain("land one real joke");
   });
 });
