@@ -1,4 +1,4 @@
-/* Two hosts: Henad (black hole, amber) and his co-host (nebula, rose/teal).
+/* Two hosts: Henad (Tesla-coil mark, amber) and Nous (old-logo black hole, rose/teal).
    One shared question box; every answer shows both hosts as cards side by
    side on wide screens and stacked on a phone. */
 
@@ -24,48 +24,24 @@
   align-items: center;
   justify-content: center;
 }
-.host-avatar-henad {
-  background: radial-gradient(circle, rgba(255, 150, 40, 0.35), rgba(0, 0, 0, 0) 70%);
-}
-.host-avatar-henad img {
+.host-avatar img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-/* The co-host's mark: a small glowing nebula with a bright star core. */
+.host-avatar-henad {
+  background: radial-gradient(circle, rgba(80, 170, 255, 0.28), rgba(0, 0, 0, 0) 70%);
+}
 .host-avatar-cohost {
-  background:
-    radial-gradient(circle at 50% 50%, #fff 0 9%, rgba(255, 255, 255, 0) 22%),
-    radial-gradient(circle at 35% 38%, rgba(255, 122, 192, 0.95), rgba(255, 122, 192, 0) 55%),
-    radial-gradient(circle at 66% 64%, rgba(111, 227, 214, 0.9), rgba(111, 227, 214, 0) 55%),
-    radial-gradient(circle, #2a1240 0%, #0b0716 75%);
-  box-shadow: 0 0 10px rgba(255, 122, 192, 0.35);
+  background: radial-gradient(circle, rgba(160, 100, 255, 0.28), rgba(0, 0, 0, 0) 70%);
+  box-shadow: 0 0 10px rgba(160, 100, 255, 0.28);
 }
-.host-avatar-cohost .nebula-core {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: conic-gradient(
-    from 0deg,
-    rgba(255, 122, 192, 0) 0deg,
-    rgba(255, 122, 192, 0.45) 70deg,
-    rgba(111, 227, 214, 0) 140deg,
-    rgba(111, 227, 214, 0.4) 230deg,
-    rgba(255, 122, 192, 0) 320deg
-  );
-  mix-blend-mode: screen;
+.host-card.is-talking .host-avatar-henad {
+  box-shadow: 0 0 12px rgba(80, 170, 255, 0.7);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .host-avatar-cohost .nebula-core {
-    animation: nebula-turn 22s linear infinite;
-  }
-  body.henad-thinking .host-avatar-cohost .nebula-core,
-  .host-card.is-talking .host-avatar-cohost .nebula-core {
-    animation-duration: 7s;
-  }
-}
-@keyframes nebula-turn {
-  to { transform: rotate(-360deg); }
+.host-card.is-talking .host-avatar-cohost,
+body.talk-cohost .host-avatar-cohost {
+  box-shadow: 0 0 12px rgba(170, 110, 255, 0.75);
 }
 
 /* ------------------------------------------------------------ greeting */

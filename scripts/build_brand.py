@@ -8,6 +8,7 @@ the black hole that sits in the A's counter is cut from the artwork.
 
 Outputs in frontend/brand/:
   henad-o.png / henad-o.webp       the black hole, black keyed to transparency
+  nous-symbol-256/512.png+webp   square centered black-hole mark (transparent corners)
   icon-16/32/180/192/512.png     app icons: the black hole O on black
   icon-512.webp, apple-touch-icon.png
   ../favicon.ico                 16/32/48
@@ -17,6 +18,7 @@ Run with any Python that has Pillow: python3 scripts/build_brand.py
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 from PIL import Image
@@ -65,6 +67,38 @@ def build_letters() -> None:
         keyed.save(BRAND / f"{name}.webp", quality=90, method=6)
 
 
+
+def build_nous_symbol() -> None:
+    """Square, centered black-hole mark from the same crop as the app icon.
+
+    Corners are transparent; the hole in the middle stays opaque black so the
+    mark still reads as a black hole on the dark UI.
+    """
+    art = Image.open(SOURCE / SOURCE_FILE).convert("RGB")
+    cx, cy = ICON_CENTER
+    half = ICON_SIDE // 2
+    mark = art.crop((cx - half, cy - half, cx + half, cy + half))
+    for size in (256, 512):
+        im = mark.resize((size, size), Image.LANCZOS).convert("RGBA")
+        pixels = im.load()
+        mid = (size - 1) / 2
+        r_full = size / 2
+        feather = max(1.25, size * 0.025)
+        for y in range(size):
+            for x in range(size):
+                r, g, b, _ = pixels[x, y]
+                dist = math.hypot(x - mid, y - mid)
+                if dist <= r_full - feather:
+                    alpha = 255
+                elif dist >= r_full:
+                    alpha = 0
+                else:
+                    alpha = int(round(255 * (r_full - dist) / feather))
+                pixels[x, y] = (r, g, b, alpha)
+        im.save(BRAND / f"nous-symbol-{size}.png", optimize=True)
+        im.save(BRAND / f"nous-symbol-{size}.webp", quality=90, method=6)
+
+
 def build_icons() -> None:
     art = Image.open(SOURCE / SOURCE_FILE).convert("RGB")
     cx, cy = ICON_CENTER
@@ -88,4 +122,5 @@ if __name__ == "__main__":
     BRAND.mkdir(parents=True, exist_ok=True)
     build_letters()
     build_icons()
+    build_nous_symbol()
     print("Built Henad brand assets in", BRAND)

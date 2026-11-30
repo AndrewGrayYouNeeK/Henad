@@ -48,3 +48,21 @@ def test_compact_header_reserves_space_after_trademark() -> None:
     idx = css.find(needle)
     assert idx != -1
     assert "padding-right: 0.65em" in css[idx : idx + 220]
+
+
+def test_nous_uses_old_logo_black_hole_for_small_icons() -> None:
+    """Nous's side symbol and name avatar use the old-logo black hole, not a CSS blob."""
+    client = TestClient(app)
+    html = client.get("/assets/index.html").text
+    assert "/assets/brand/nous-symbol-256.webp" in html
+    assert 'class="host-sym host-sym-cohost"' in html
+    assert "nebula-core" not in html
+    app_js = client.get("/assets/app.js").text
+    assert "/assets/brand/nous-symbol-256.webp" in app_js
+    assert "nebula-core" not in app_js
+    for size in (256, 512):
+        png = client.get(f"/assets/brand/nous-symbol-{size}.png")
+        webp = client.get(f"/assets/brand/nous-symbol-{size}.webp")
+        assert png.status_code == 200
+        assert webp.status_code == 200
+        assert png.headers["content-type"].startswith("image/")

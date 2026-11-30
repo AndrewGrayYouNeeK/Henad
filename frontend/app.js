@@ -1497,16 +1497,13 @@ function hostAvatar(hostId) {
   const avatar = document.createElement("span");
   avatar.className = `host-avatar host-avatar-${hostId}`;
   avatar.setAttribute("aria-hidden", "true");
-  if (hostId === "henad") {
-    const img = document.createElement("img");
-    img.src = "/assets/brand/henad-o.webp";
-    img.alt = "";
-    avatar.append(img);
-  } else {
-    const core = document.createElement("span");
-    core.className = "nebula-core";
-    avatar.append(core);
-  }
+  const img = document.createElement("img");
+  img.src =
+    hostId === "henad"
+      ? "/assets/brand/henad-symbol-256.webp"
+      : "/assets/brand/nous-symbol-256.webp";
+  img.alt = "";
+  avatar.append(img);
   return avatar;
 }
 
