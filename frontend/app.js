@@ -2201,9 +2201,14 @@ const TALK_HANDOFF_MS = 350;
 const TALK_RESTART_MS = 300;
 const TALK_PLAYBACK_PAD_MS = 2500;
 const TALK_PLAYBACK_MAX_MS = 120000;
-// Tiny silent WAV used only to unlock autoplay during the Talk tap gesture.
+// Tiny silent WAV (one silent sample) used only to unlock audio during a tap.
+// A zero-sample WAV is not a playable clip on WebKit, so keep the one sample.
 const TALK_SILENT_WAV =
-  "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
+  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==";
+/* iPhone Safari only lets audio start from an activation tap: touchend, pointerup
+   (touch), click or keydown. A touch pointerdown is NOT one, so an unlock run there
+   is silently refused and every later host clip is blocked. */
+const AUDIO_GESTURE_EVENTS = ["touchend", "pointerup", "click", "keydown"];
 
 const talk = {
   active: false,
@@ -2211,6 +2216,8 @@ const talk = {
   recognition: null,
   audio: null,
   player: null,
+  /** True once the shared player has played inside a real activation tap. */
+  audioUnlocked: false,
   objectUrl: null,
   turn: 0,
   voiceOff: false,
@@ -2454,6 +2461,8 @@ function hideTalkStartOverlay() {
   overlay.hidden = true;
 }
 
+const TALK_AUTO_START_EVENTS = ["pointerup", "touchend", "click"];
+
 function startTalkFromGesture() {
   if (talk.active || talk.opening) return;
   talk.armed = false;
@@ -2470,6 +2479,9 @@ function startTalkFromGesture() {
 function onTalkAutoStartPointer(event) {
   if (!talk.armed || talk.active || talk.opening) return;
   if (!event || event.isTrusted !== true) return;
+  // Only activation taps may start Talk: on iPhone a touch pointerdown cannot unlock
+  // sound or the mic's AudioContext, so the hosts would stay silent.
+  if (event.type === "pointerup" && event.pointerType === "mouse") return;
   if (isTalkOffControl(event && event.target)) return;
   startTalkFromGesture();
 }
@@ -2499,13 +2511,18 @@ function bindTalkAutoStart() {
   bindTalkOverlayControls();
   if (talk.autoBound) return;
   talk.autoBound = true;
-  document.addEventListener("pointerdown", onTalkAutoStartPointer, true);
+  // Not pointerdown: a touch pointerdown is not an activation tap on iPhone.
+  for (const type of TALK_AUTO_START_EVENTS) {
+    document.addEventListener(type, onTalkAutoStartPointer, true);
+  }
 }
 
 function unbindTalkAutoStart() {
   if (!talk.autoBound) return;
   talk.autoBound = false;
-  document.removeEventListener("pointerdown", onTalkAutoStartPointer, true);
+  for (const type of TALK_AUTO_START_EVENTS) {
+    document.removeEventListener(type, onTalkAutoStartPointer, true);
+  }
 }
 
 function disarmTalk(options = {}) {
@@ -2566,32 +2583,59 @@ function ensureTalkPlayer() {
 
 function unlockTalkAudio() {
   const audio = ensureTalkPlayer();
-  // Do not clear src in the play() callback — a later GQ blob may already
-  // be assigned to this same unlocked element by the time the silent clip ends.
+  // Never cut off a host clip that is already playing on this element.
+  if (talk.audio === audio) return;
+  if (talk.audioUnlocked) return;
+  // Play the silent clip UNMUTED: a muted play is allowed without a tap, so it would
+  // "succeed" without unlocking real sound. Unmuted, it only resolves inside a real
+  // activation tap, which is exactly when the element is unlocked for later clips.
   try {
-    audio.muted = true;
+    audio.muted = false;
     audio.src = TALK_SILENT_WAV;
     const playPromise = audio.play();
     if (playPromise && typeof playPromise.then === "function") {
       playPromise
         .then(() => {
-          try {
-            audio.pause();
-            audio.currentTime = 0;
-          } catch {
-            // Ignore seek failures on still-loading silent buffers.
+          talk.audioUnlocked = true;
+          // A host clip may already be on this element; only stop the silent one.
+          if (audio.src === TALK_SILENT_WAV) {
+            try {
+              audio.pause();
+              audio.currentTime = 0;
+            } catch {
+              // Ignore seek failures on still-loading silent buffers.
+            }
           }
-          audio.muted = false;
         })
         .catch(() => {
-          audio.muted = false;
+          // Not a real activation tap (or still loading): the next tap retries.
         });
     } else {
-      audio.muted = false;
+      talk.audioUnlocked = true;
     }
   } catch {
-    audio.muted = false;
+    // The next tap retries.
   }
+}
+
+/** Unlock the shared player (and a suspended mic context) on any real tap or key. */
+function onAudioGesture(event) {
+  if (!event || event.isTrusted !== true) return;
+  if (event.type === "pointerup" && event.pointerType === "mouse") return;
+  if (event.type === "keydown" && event.key === "Escape") return;
+  if (!talk.audioUnlocked) unlockTalkAudio();
+  const ctx = talk.mic && talk.mic.ctx;
+  if (ctx && ctx.state === "suspended") {
+    try {
+      ctx.resume();
+    } catch {
+      // Resumes on a later tap.
+    }
+  }
+}
+
+for (const type of AUDIO_GESTURE_EVENTS) {
+  document.addEventListener(type, onAudioGesture, { capture: true, passive: true });
 }
 
 function clearTalkObjectUrl() {
@@ -3128,6 +3172,7 @@ async function speakTalkSegmentNow(text, voice, last) {
   if (!speechIsLive(mine)) return "stale";
   if (talk.active && talk.state !== "speaking") return "stale";
   if (played === "blocked") {
+    talk.audioUnlocked = false;
     tellTalkVoiceIssue(TALK_PLAYBACK_BLOCKED);
   } else if (played === "error" || played === "timeout") {
     tellTalkVoiceIssue(TALK_VOICE_FAILED);
@@ -5494,7 +5539,8 @@ if (imageAttachFile) {
 }
 const chatSendBtn = document.querySelector("#chat-form .send-btn");
 if (chatSendBtn) {
-  chatSendBtn.addEventListener("pointerdown", () => unlockTalkAudio());
+  // pointerup, not pointerdown: a touch pointerdown cannot unlock sound on iPhone.
+  chatSendBtn.addEventListener("pointerup", () => unlockTalkAudio());
 }
 
 const chatFormEl = document.getElementById("chat-form");
