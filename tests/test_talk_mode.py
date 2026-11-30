@@ -117,7 +117,9 @@ def test_talk_mode_defaults_on_for_phones_and_stays_manual_on_desktop() -> None:
     assert "Talk is on. Tap anywhere to start listening." in section
     # Phones start Talk on an activation tap (pointerup / touchend / click), never on
     # pointerdown: iPhone Safari refuses sound and AudioContext from a touch pointerdown.
-    assert 'const TALK_AUTO_START_EVENTS = ["pointerup", "touchend", "click"];' in section
+    assert (
+        'const TALK_AUTO_START_EVENTS = ["pointerup", "touchend", "click"];' in section
+    )
     assert 'addEventListener("pointerdown", onTalkAutoStartPointer' not in section
     assert "onTalkAutoStartFocus" not in section
     assert 'data-state="armed"' in css or '.mode-pill[data-state="armed"]' in css
@@ -163,7 +165,9 @@ def test_typed_answers_auto_speak_after_the_send_gesture() -> None:
         in source
     )
     assert "chat-form" in source
-    assert 'chatSendBtn.addEventListener("pointerup", () => unlockTalkAudio())' in source
+    assert (
+        'chatSendBtn.addEventListener("pointerup", () => unlockTalkAudio())' in source
+    )
     assert 'chatSendBtn.addEventListener("pointerdown"' not in source
     # Hosts speak typed answers even when Talk mode is off.
     assert "function beginReplySpeech" in source
@@ -208,10 +212,17 @@ def test_talk_mode_falls_back_to_text_when_voice_runs_out() -> None:
 def test_audio_unlocks_only_on_real_activation_taps_for_iphone() -> None:
     section = _talk_section(APP_JS.read_text(encoding="utf-8"))
     # Activation events only; a touch pointerdown never counts on iPhone Safari.
-    assert 'const AUDIO_GESTURE_EVENTS = ["touchend", "pointerup", "click", "keydown"];' in section
+    assert (
+        'const AUDIO_GESTURE_EVENTS = ["touchend", "pointerup", "click", "keydown"];'
+        in section
+    )
     assert "function onAudioGesture" in section
     assert "document.addEventListener(type, onAudioGesture" in section
-    unlock = section[section.index("function unlockTalkAudio") : section.index("function onAudioGesture")]
+    unlock = section[
+        section.index("function unlockTalkAudio") : section.index(
+            "function onAudioGesture"
+        )
+    ]
     # Unlock unmuted (a muted play succeeds without a tap and unlocks nothing),
     # latch only on success, and never cut off a host clip already playing.
     assert "audio.muted = true" not in unlock
@@ -219,6 +230,9 @@ def test_audio_unlocks_only_on_real_activation_taps_for_iphone() -> None:
     assert "if (talk.audio === audio) return;" in unlock
     assert "if (audio.src === TALK_SILENT_WAV)" in unlock
     # A blocked clip lets the next tap unlock again.
-    assert "talk.audioUnlocked = false;\n    tellTalkVoiceIssue(TALK_PLAYBACK_BLOCKED);" in section
+    assert (
+        "talk.audioUnlocked = false;\n    tellTalkVoiceIssue(TALK_PLAYBACK_BLOCKED);"
+        in section
+    )
     # The silent clip has a real sample (a zero-sample WAV is not playable on WebKit).
     assert "UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==" in section
