@@ -32,6 +32,8 @@ import {
   hostVoice,
   cohostBrief,
   cohostOpenerBrief,
+  COHOST_OPENER_MAX_TOKENS,
+  trimOpener,
   henadOpenerNote,
   parseCohostReply,
   resolveCohostOpenerModels,
@@ -315,6 +317,7 @@ async function answerAgentChat(
     host: HostId,
     extraSystem?: string,
     chat?: { primary: string; fallback: string },
+    maxAnswerTokens?: number,
   ): Promise<AgentTurnResult> =>
     runAgentTurn(clean, mode, modelHistory, {
       ai: env.AI!,
@@ -326,6 +329,7 @@ async function answerAgentChat(
       memoryPrompt,
       host,
       extraSystem,
+      maxAnswerTokens,
       toolContext: {
         question: clean,
         visitor: visitorFromRequest(request),
@@ -350,7 +354,8 @@ async function answerAgentChat(
     ...(answer.cohostMode ? { mode: answer.cohostMode } : {}),
     text: answer.result.text,
     model: true,
-    model_id: answer.result.modelId,
+    // A limit notice was not written by any model, so it carries no model label.
+    model_id: answer.result.capped ? "" : answer.result.modelId,
     voice_resting: answer.result.voiceResting,
     voice_message: answer.result.voiceMessage,
     tools_used: answer.result.toolsUsed,
@@ -401,12 +406,13 @@ async function answerAgentChat(
     const creatorAsk = asksAboutCreator(clean);
     let opener = "";
     try {
-      const first = await runFor("cohost", cohostOpenerBrief(), openerModels);
+      const first = await runFor("cohost", cohostOpenerBrief(), openerModels, COHOST_OPENER_MAX_TOKENS);
       if (first.capped) {
         await push({ host: "henad", result: first, stage: "main" });
         return out;
       }
-      opener = first.text;
+      opener = creatorAsk ? first.text : trimOpener(first.text);
+      first.text = opener;
       if (opener) await push({ host: "cohost", result: first, stage: "opener" });
     } catch {
       // No opener: Henad still answers.

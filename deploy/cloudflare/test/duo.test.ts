@@ -179,3 +179,29 @@ describe("co-host opener", () => {
     expect(cohostBrief("His answer.", "My opener.")).toContain("Do not repeat it.");
   });
 });
+
+describe("opener stays short", () => {
+  it("keeps at most three sentences in one paragraph", async () => {
+    const { trimOpener, COHOST_OPENER_MAX_TOKENS, cohostOpenerBrief } = await import("../src/agent/hosts");
+    const long =
+      "You're asking if coffee is healthy. Most science says it's a net positive ([Study](https://x.org/a.b)). It depends on you.\n\nHenad is probably already calculating the ratio. More on that soon!";
+    expect(trimOpener(long)).toBe(
+      "You're asking if coffee is healthy. Most science says it's a net positive ([Study](https://x.org/a.b)). It depends on you.",
+    );
+    expect(trimOpener("One. Two? Three!")).toBe("One. Two? Three!");
+    expect(trimOpener("Costs 3.5 dollars. Fine.")).toBe("Costs 3.5 dollars. Fine.");
+    expect(COHOST_OPENER_MAX_TOKENS).toBeLessThanOrEqual(160);
+    expect(cohostOpenerBrief()).toMatch(/ONE to THREE short sentences/);
+  });
+
+  it("caps output tokens on every opener model call", async () => {
+    const { buildAgentInputs } = await import("../src/agent/loop");
+    const base = { system: "s", question: "q", history: [], toolNotes: ["note"], mode: "normal" as const, allowTools: true, host: "cohost" as const };
+    const gemma = buildAgentInputs({ ...base, model: "@cf/google/gemma-4-26b-a4b-it", maxTokensCap: 140 }) as { max_tokens: number };
+    expect(gemma.max_tokens).toBe(140);
+    const oss = buildAgentInputs({ ...base, model: "@cf/openai/gpt-oss-120b", maxTokensCap: 140 }) as { max_output_tokens: number };
+    expect(oss.max_output_tokens).toBe(140);
+    const uncapped = buildAgentInputs({ ...base, model: "@cf/google/gemma-4-26b-a4b-it" }) as { max_tokens: number };
+    expect(uncapped.max_tokens).toBeGreaterThan(140);
+  });
+});

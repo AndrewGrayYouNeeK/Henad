@@ -191,9 +191,25 @@ export function talkModelFor(
 export function cohostOpenerBrief(): string {
   return (
     "You go first on this question, and Henad gives the main, full answer right after you. " +
-    "In one to three short sentences: say what is really being asked, frame or clarify it, and pull any quick facts or context that will help (search if a fact needs checking). " +
-    "Do not give the full answer, do not list steps, and do not speak for Henad. No headings, no tags. A light touch of humor is welcome."
+    "Reply with ONE to THREE short sentences total (under 60 words), as a single paragraph: say what is really being asked, frame or clarify it, and pull any quick facts or context that will help (search if a fact needs checking). " +
+    "Do not give the full answer, do not list steps, do not add a second paragraph, and do not talk about what Henad is doing or about to say. No headings, no tags. A light touch of humor is welcome."
   );
+}
+
+/** Output-token cap for the opener (about three short sentences). */
+export const COHOST_OPENER_MAX_TOKENS = 140;
+
+/**
+ * Keep the opener to at most three sentences in one paragraph, whatever the
+ * model wrote. Sentence ends are ., ! or ? followed by a space; a markdown
+ * link or decimal point stays intact.
+ */
+export function trimOpener(text: string, maxSentences = 3): string {
+  const flat = String(text || "").replace(/\s*\n+\s*/g, " ").replace(/\s{2,}/g, " ").trim();
+  if (!flat) return flat;
+  const sentences = flat.split(/(?<=[.!?]["'”’)\]]*)\s+(?=[A-Z0-9"'“‘(\[*_])/u).filter(Boolean);
+  if (sentences.length <= maxSentences) return flat;
+  return sentences.slice(0, maxSentences).join(" ");
 }
 
 /** What Henad sees from the co-host's opener. */

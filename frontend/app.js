@@ -1313,7 +1313,8 @@ async function askLive(question, options) {
           return {
             ...one,
             hostId: entry.host_id === "cohost" ? "cohost" : "henad",
-            modelId: String(entry.model_id || ""),
+            modelId: entry.capped ? "" : String(entry.model_id || ""),
+            capped: Boolean(entry.capped),
             mode: entry.mode === "add" || entry.mode === "take" ? entry.mode : "",
           };
         })
@@ -1608,6 +1609,7 @@ function duoRow() {
 function createDuoView() {
   let message = null;
   let row = null;
+  let notice = null;
   const ensure = () => {
     if (message) return;
     const made = duoRow();
@@ -1617,6 +1619,12 @@ function createDuoView() {
   };
   return {
     async add(stage, reply) {
+      if (reply.capped) {
+        // A limit notice is not either host speaking: show it plainly, no host or model label.
+        notice = addMessage("assistant", String(reply.text || ""));
+        scrollToBottom();
+        return notice;
+      }
       ensure();
       const hostId = reply.hostId === "cohost" ? "cohost" : "henad";
       const card = buildHostCard(hostId, reply.modelId);
@@ -1640,7 +1648,7 @@ function createDuoView() {
       return card;
     },
     get element() {
-      return message;
+      return message || notice;
     },
   };
 }
@@ -1758,7 +1766,8 @@ async function consumeDuoStream(response) {
     await view.add(entry.stage, {
       ...reply,
       hostId,
-      modelId: String(entry.model_id || ""),
+      modelId: entry.capped ? "" : String(entry.model_id || ""),
+      capped: Boolean(entry.capped),
       mode: entry.mode === "add" || entry.mode === "take" ? entry.mode : "",
     });
   };
@@ -1813,6 +1822,22 @@ function attachSavedCohostReply(text) {
   row.append(card);
   finishHostCard(card, { text });
   scrollToBottom();
+}
+
+/** One card of a reopened Both answer, styled like the live stream. */
+function appendSavedHostCard(row, hostId, text, stage) {
+  const card = buildHostCard(hostId, "");
+  const label = card.querySelector(".host-name");
+  if (stage === "opener") card.classList.add("host-opener");
+  else if (stage === "main") card.classList.add("host-main");
+  else if (stage === "add") {
+    card.classList.add("host-note");
+    if (label) label.textContent = `${CO_HOST_NAME} adds`;
+  } else if (stage === "take" && label) label.textContent = `${CO_HOST_NAME}'s take`;
+  appendLinkedText(card.querySelector(".bubble"), text);
+  row.append(card);
+  finishHostCard(card, { text });
+  return card;
 }
 
 /** Light up whichever host is talking in Talk mode. */
@@ -5234,13 +5259,40 @@ async function openSavedChat(entry) {
     if (log) log.replaceChildren();
     currentThreadId = entry.id;
     setChatMode("normal");
+    // A saved Both answer is: her opener (right after the question), Henad's
+    // answer, then maybe her note. Rebuild it in the same stacked layout.
+    let saved = null;
+    let last = "";
     for (const message of messages) {
       if (!message || (message.role !== "user" && message.role !== "assistant")) continue;
       const text = String(message.content || "").trim();
       if (!text) continue;
-      if (message.role === "user") addMessage("user", text);
-      else if (text.startsWith(`[${CO_HOST_NAME}] `)) attachSavedCohostReply(text.slice(CO_HOST_NAME.length + 3));
-      else addReply(text);
+      const tag = `[${CO_HOST_NAME}] `;
+      const isCohost = message.role === "assistant" && text.startsWith(tag);
+      const body = isCohost ? text.slice(tag.length) : text;
+      if (message.role === "user") {
+        addMessage("user", text);
+        saved = null;
+        last = "user";
+      } else if (isCohost && last === "user") {
+        saved = duoRow();
+        saved.message.classList.add("solo");
+        appendSavedHostCard(saved.row, "cohost", body, "opener");
+        last = "opener";
+      } else if (!isCohost && last === "opener" && saved) {
+        appendSavedHostCard(saved.row, "henad", body, "main");
+        last = "main";
+      } else if (isCohost && last === "main" && saved) {
+        appendSavedHostCard(saved.row, "cohost", body, body.length <= 320 ? "add" : "take");
+        last = "follow";
+      } else if (isCohost) {
+        attachSavedCohostReply(body);
+        last = "cohost";
+      } else {
+        addReply(text);
+        saved = null;
+        last = "henad";
+      }
     }
     syncHasChatClass();
     closeMobileSidebar();
