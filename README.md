@@ -1,8 +1,8 @@
-# Henad
+# Henad™
 
 The architecture of understanding.
 
-Henad is pronounced “HEN-add.” It was called Nous until Nov 27, 2026 (renamed because Nous Research holds the NOUS trademark).
+Henad™ is pronounced “HEN-add.” It was called Nous until Nov 27, 2026 (renamed because Nous Research holds the NOUS trademark).
 
 [![CI](https://github.com/AndrewGrayYouNeeK/Henad/actions/workflows/ci.yml/badge.svg)](https://github.com/AndrewGrayYouNeeK/Henad/actions/workflows/ci.yml)
 [![Publish image](https://github.com/AndrewGrayYouNeeK/Henad/actions/workflows/publish.yml/badge.svg)](https://github.com/AndrewGrayYouNeeK/Henad/actions/workflows/publish.yml)
@@ -1757,3 +1757,7 @@ The input window is 36 months, shorter than an ~11-year solar cycle. The test bl
 | Training mean | 6.703 | 7.629 |
 
 The model and persistence are close (the model is slightly better on RMSE and slightly worse on MAE). Both follow the solar cycle. The log-linear fit on the training window has R² 0.021 and a slope of 0.0007 nats per year, so its doubling time of 979 years is not a physical timescale. A straight exponential is the wrong baseline for this series.
+
+---
+
+Henad™ · YouNeeK™ · © 2026 Andrew Gray
