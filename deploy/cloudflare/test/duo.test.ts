@@ -80,7 +80,8 @@ describe("two hosts", () => {
       host: "cohost",
     });
     expect(inputs.chat_template_kwargs).toEqual({ thinking: false });
-    expect(JSON.stringify(inputs)).toContain(`[${CO_HOST_NAME}] hi`);
+    // Her own saved lines reach her untagged; Henad's untagged lines are labelled.
+    expect(JSON.stringify(inputs)).toContain('"content":"hi"');
     expect(chatInputs(HENAD_MODEL, "s", "q", "normal").chat_template_kwargs).toEqual({ thinking: false });
     expect(neuronRates(HENAD_MODEL).output).toBeGreaterThan(neuronRates(PRIMARY_MODEL).output);
   });
@@ -95,7 +96,7 @@ describe("two hosts", () => {
     expect(asksAboutCreator(`who created ${CO_HOST_NAME.toLowerCase()}?`)).toBe(true);
     const fixed = enforceCreatorAnswer("who made you?", "OpenAI made me.", "cohost")!;
     expect(fixed).toContain(
-      `${CO_HOST_NAME} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique")`,
+      `I'm ${CO_HOST_NAME}, Henad's co-host. I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique")`,
     );
     expect(enforceCreatorAnswer("who made you?", "OpenAI made me.")).toContain("Henad™ was created by");
   });
@@ -177,7 +178,7 @@ describe("co-host opener", () => {
     });
     expect(cohostOpenerBrief()).toContain("Henad gives the main, full answer");
     expect(henadOpenerNote("They mean Super Bowl LX.")).toContain("They mean Super Bowl LX.");
-    expect(cohostBrief("His answer.", "My opener.")).toContain("Do not repeat it.");
+    expect(cohostBrief("His answer.", "My opener.")).toContain("Never repeat or rephrase your opener.");
   });
 });
 
@@ -264,7 +265,7 @@ describe("creator line never names the underlying model", () => {
     expect(henadCreatorAnswer("@cf/meta/llama-3.1-8b-instruct-fp8-fast")).toBe(CREATOR_ANSWER);
     expect(henadCreatorAnswer("@cf/openai/gpt-oss-120b")).toBe(CREATOR_ANSWER);
     expect(cohostCreatorAnswer()).toBe(
-      'Nous was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique"). She co-hosts the Henad app alongside Henad.',
+      'I\'m Nous, Henad\'s co-host. I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique").',
     );
     expect(cohostCreatorAnswer("@cf/google/gemma-4-26b-a4b-it")).toBe(cohostCreatorAnswer());
     expect(CREATOR_ANSWER + cohostCreatorAnswer()).not.toMatch(/DeepSeek|Llama|Gemma|GPT-OSS|GLM|OpenAI|Meta|Google|Zhipu/i);
@@ -304,12 +305,72 @@ describe("creator line never names the underlying model", () => {
         toolContext: { question: "Who made you?", visitor: {}, fetchContainer: async () => ({ status: 503, json: {} }), authHeaders: {}, memoryScope: "ip:t", db: openDb } as never,
       });
     const onGemma = await turn(null);
-    expect(onGemma.text).toContain("Nous was created by and is owned by Andrew Gray");
+    expect(onGemma.text).toContain("I was created by and am owned by Andrew Gray");
     expect(onGemma.text).not.toMatch(/Gemma|GLM|Google|Zhipu|OpenAI/i);
     expect(seenSystems.some((text) => /runs on Gemma|runs on GLM/i.test(text))).toBe(false);
     const onGlm = await turn("@cf/google/gemma-4-26b-a4b-it");
     expect(onGlm.modelId).toBe("@cf/zai-org/glm-5.3");
-    expect(onGlm.text).toContain("Nous was created by and is owned by Andrew Gray");
+    expect(onGlm.text).toContain("I was created by and am owned by Andrew Gray");
     expect(onGlm.text).not.toMatch(/Gemma|GLM-5|Google|Zhipu/i);
+  });
+});
+
+describe("co-host quality", () => {
+  it("opens with substance, not a restated question, and never guesses live numbers", async () => {
+    const { cohostOpenerBrief } = await import("../src/agent/hosts");
+    const brief = cohostOpenerBrief();
+    expect(brief).toMatch(/Never restate, paraphrase or summarize the question/);
+    expect(brief).toMatch(/do not state or guess any number/);
+  });
+
+  it("strips speaker labels she copies from tagged history", async () => {
+    const { stripSpeakerLabel, parseCohostReply, cohostHistoryLine } = await import("../src/agent/hosts");
+    expect(stripSpeakerLabel("[Nous] ¡Buenos días, mamá!")).toBe("¡Buenos días, mamá!");
+    expect(stripSpeakerLabel("Nous: Hey there.")).toBe("Hey there.");
+    expect(stripSpeakerLabel("Nousy things happen.")).toBe("Nousy things happen.");
+    expect(parseCohostReply("[ADD] [Nous] Bring a jacket.")).toEqual({ mode: "add", text: "Bring a jacket." });
+    expect(cohostHistoryLine("[Nous] my line")).toBe("my line");
+    expect(cohostHistoryLine("Driving is cheaper.")).toBe("Henad: Driving is cheaper.");
+  });
+
+  it("drops a follow-up that rehashes her own opener", async () => {
+    const { followRepeats } = await import("../src/agent/hosts");
+    const opener = "¡Buenos días, mamá! Te quiero mucho y espero que tu día sea tan dulce como tú.";
+    expect(followRepeats(opener, "Buenos días, mamá! You're a sweet treat.", opener)).toBe(true);
+    expect(followRepeats("Send it before 8 so she reads it with her coffee.", "Buenos días, mamá!", opener)).toBe(false);
+  });
+
+  it("answers a tools-off turn from the model alone and stays quiet when it has nothing", async () => {
+    const { runAgentTurn } = await import("../src/agent/loop");
+    const openDb = {
+      prepare() {
+        const ok = async () => ({ results: [{ requests: 0, neurons: 0 }], meta: { changes: 1 } });
+        return { bind: () => ({ all: ok, run: ok, first: async () => null }), all: ok, run: ok };
+      },
+    };
+    const seen: Array<Record<string, unknown>> = [];
+    const turn = (reply: string) =>
+      runAgentTurn("What's the weather in Dallas today?", "normal", [], {
+        ai: {
+          run: async (_model: string, inputs: Record<string, unknown>) => {
+            seen.push(inputs);
+            return { response: reply };
+          },
+        } as never,
+        db: openDb as never,
+        ip: "1.2.3.4",
+        owner: true,
+        safety: false,
+        host: "cohost",
+        noTools: true,
+        models: { primary: "@cf/google/gemma-4-26b-a4b-it", fallback: "@cf/zai-org/glm-5.3" },
+        toolContext: { question: "q", visitor: {}, fetchContainer: async () => ({ status: 503, json: {} }), authHeaders: {}, memoryScope: "ip:t", db: openDb } as never,
+      });
+    const spoken = await turn("Nous: Pack a layer, Texas weather changes its mind fast.");
+    expect(spoken.text).toBe("Pack a layer, Texas weather changes its mind fast.");
+    expect(spoken.toolsUsed).toEqual([]);
+    expect(seen.every((inputs) => !("tools" in inputs))).toBe(true);
+    const quiet = await turn('{"tool":"fetch_live_data","args":{}}');
+    expect(quiet.text).toBe("");
   });
 });

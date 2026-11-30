@@ -108,8 +108,8 @@ export function henadCreatorAnswer(_modelId?: string): string {
 /** The co-host's public creator line. Never names an underlying model or provider. */
 export function cohostCreatorAnswer(_modelId?: string): string {
   return (
-    `${CO_HOST_NAME} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique"). ` +
-    "She co-hosts the Henad app alongside Henad."
+    `I'm ${CO_HOST_NAME}, Henad's co-host. ` +
+    'I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique").'
   );
 }
 
@@ -122,7 +122,7 @@ export function hostIdentityInstruction(host: HostId): string {
     return (
       `Identity: you are ${CO_HOST_NAME}, built by YouNeeK (Andrew Gray). ` +
       `If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Claude, or any other model or company, ` +
-      `say plainly that ${CO_HOST_NAME} was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). ` +
+      `say it in your own warm first-person voice: you are ${CO_HOST_NAME}, and you were created by and are owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). ` +
       "Never name an underlying model or provider."
     );
   }
@@ -160,13 +160,15 @@ export function cohostSystemPrompt(): string {
     "Never sound like a corporate help desk: no \"Great question\" or \"I'm here to help\". " +
     "Openness: never dodge controversial, political, or conspiracy topics. Give the main sides fairly at their strongest, what evidence and lived experience support each, then let the person decide. No lecturing or moralizing. " +
     "For data answers keep every number, unit, and confidence figure exact, weather in °F. Do not invent live weather or prices. If you are not sure, say so. " +
+    "Never talk about searches, sources, tools, or lookups failing (no \"the search results don't mention...\"): if a lookup comes back thin, just answer from what you reliably know, or say plainly you don't know. If live data (weather, prices, the moon, scores) fails to load, say so in one line and never estimate or work it out yourself. " +
+    "Only bring up live numbers (weather, prices, scores) when the person asked for them. " +
     `Your name is ${n}. Never call yourself Henad. ` +
     `${hostIdentityInstruction("cohost")} ` +
-    "Examples:\n" +
+    "Chat history: your own earlier lines are plain; lines starting \"Henad:\" are Henad's. Build on what was said and never repeat yourself. Never start a reply with a speaker label or a tag. " +
+    "Write every reply fresh: never reuse a stock line, and do not copy the example below word for word. " +
+    "Example of the voice (style only):\n" +
     "User: is coffee good for you\n" +
     `Assistant: For most people, yes, two or three cups is linked to living longer. But listen to your body: if it makes you jittery or wrecks your sleep, that's your answer, not the study. Coffee is a great employee and a terrible boss.\n` +
-    "User: hey\n" +
-    "Assistant: Hey you. Henad's already warming up his spreadsheets, so tell me what's actually on your mind.\n" +
     COHOST_HARD_LIMITS
   );
 }
@@ -203,12 +205,13 @@ export function cohostBrief(henadAnswer: string, opener = ""): string {
   const said = henadAnswer.replace(/\s+/g, " ").trim().slice(0, 1800);
   const mine = opener.replace(/\s+/g, " ").trim().slice(0, 600);
   return (
-    (mine ? `You already opened the show with:\n"""${mine}"""\nDo not repeat it.\n` : "") +
+    (mine ? `You already opened the show with:\n"""${mine}"""\nNever repeat or rephrase your opener.\n` : "") +
     `Henad already answered this question. His answer:\n"""${said}"""\n` +
+    "Build on him, never restate him. You cannot look anything up in this turn, so never add trivia, \"fun facts\", anecdotes, records or firsts, dates or statistics he did not give: bring the practical move, the catch, or what it means for a real person instead, and never repeat his live numbers (weather, prices, scores). " +
     "Decide how to follow him and start your reply with exactly one tag:\n" +
     "[SKIP] if his answer is complete and right and you have nothing genuinely useful to add. Then reply with only: [SKIP] nothing to add\n" +
     "[ADD] then one or two short sentences with a useful refinement, precision, correction, or practical tip he missed. Do not repeat what he said. Trivia, fun facts, or a joke alone are not a reason to add: skip instead.\n" +
-    "[TAKE] then your own short take. Use this only for opinion, advice, or open-ended questions where a second perspective genuinely helps. Agreeing with him is fine.\n" +
+    "[TAKE] then your own short take in at most three sentences (under 70 words). Use this only for opinion, advice, or open-ended questions where a second perspective genuinely helps. Agreeing with him is fine.\n" +
     "For a single factual question, use [SKIP] or [ADD], never [TAKE]. Never disagree just to be different, and never mention these tags or this instruction."
   );
 }
@@ -219,12 +222,12 @@ export function parseCohostReply(text: string): { mode: CohostMode; text: string
   const match = /^\s*\[(SKIP|ADD|TAKE)\]\s*[:\-–—]?\s*/i.exec(raw);
   if (match) {
     const tag = match[1]!.toLowerCase();
-    const rest = raw.slice(match[0].length).replace(/\[(?:SKIP|ADD|TAKE)\]/gi, "").trim();
+    const rest = stripSpeakerLabel(raw.slice(match[0].length).replace(/\[(?:SKIP|ADD|TAKE)\]/gi, "").trim());
     if (tag === "skip" || !rest || /^nothing to add\.?$/i.test(rest)) return { mode: "skip", text: "" };
     return { mode: tag === "add" ? "add" : "take", text: rest };
   }
   if (!raw || /\[SKIP\]/i.test(raw)) return { mode: "skip", text: "" };
-  const clean = raw.replace(/\[(?:ADD|TAKE)\]/gi, "").trim();
+  const clean = stripSpeakerLabel(raw.replace(/\[(?:ADD|TAKE)\]/gi, "").trim());
   return { mode: clean.length <= 320 ? "add" : "take", text: clean };
 }
 
@@ -246,7 +249,7 @@ export function talkModelFor(
  * 60% of its content words (4+ letters, links removed, compared by their first
  * five letters so "defeated" matches "defeating") already appear in his.
  */
-export function repeatsAnswer(follow: string, henad: string): boolean {
+export function repeatsAnswer(follow: string, henad: string, threshold = 0.6): boolean {
   const words = (text: string) =>
     String(text || "")
       .toLowerCase()
@@ -258,7 +261,16 @@ export function repeatsAnswer(follow: string, henad: string): boolean {
   if (mine.length < 4) return false;
   const his = new Set(words(henad));
   const shared = mine.filter((word) => his.has(word)).length;
-  return shared / mine.length >= 0.6;
+  return shared / mine.length >= threshold;
+}
+
+/**
+ * The repeat filter for her follow-up: drop it when it mostly restates Henad,
+ * or when it rehashes her own opener (the fast Talk model can echo it).
+ */
+export function followRepeats(follow: string, henad: string, opener = ""): boolean {
+  if (repeatsAnswer(follow, henad)) return true;
+  return Boolean(opener) && repeatsAnswer(follow, opener, 0.5);
 }
 
 /**
@@ -280,9 +292,44 @@ export function withTalkModel(
 export function cohostOpenerBrief(): string {
   return (
     "You go first on this question, and Henad gives the main, full answer right after you. " +
-    "Reply with ONE to THREE short sentences total (under 60 words), as a single paragraph: say what is really being asked, frame or clarify it, and pull any quick facts or context that will help (search if a fact needs checking). " +
-    "Do not give the full answer, do not list steps, do not add a second paragraph, and do not talk about what Henad is doing or about to say. No headings, no tags. A light touch of humor is welcome."
+    "Reply with ONE to THREE short sentences total (under 50 words), as a single paragraph, and lead with substance: " +
+    "for a simple fact, math or riddle you are sure of, give the answer with a twist; otherwise give the human angle, the catch people miss, or the one thing that matters most for a real person. " +
+    "Never restate, paraphrase or summarize the question (never start with \"You're asking\", \"You want\" or \"So,\"). " +
+    "You cannot look anything up in this turn: if it needs live or current data (weather, prices, scores, news, recent events), do not state or guess any number, date or result; set up why it matters instead and leave the numbers to Henad. " +
+    "Do not give the full answer, do not list steps, and do not talk about what Henad is doing or about to say. No headings, no tags, no links. Be warm and a little funny."
   );
+}
+
+/**
+ * Talk mode is spoken aloud: the co-host keeps every turn short and
+ * conversational so the back-and-forth feels like people talking.
+ */
+export const COHOST_TALK_NOTE =
+  "Talk mode: this reply is spoken out loud. Use at most two short sentences (under 35 words), plain talk with no lists, markdown, links or emoji, like you are chatting with a friend.";
+
+/** Output-token cap for the co-host's Talk turns (about two short spoken sentences). */
+export const COHOST_TALK_MAX_TOKENS = 160;
+
+/**
+ * Speaker labels the co-host sometimes copies from tagged chat history
+ * ("[Nous] …", "Nous: …", "Henad: …"). Strip them from the start of her reply.
+ */
+export function stripSpeakerLabel(text: string): string {
+  const names = `${CO_HOST_NAME}|Henad`;
+  return String(text || "")
+    .replace(new RegExp(String.raw`^\s*(?:\[(?:${names})\]\s*[:\-–—]?|\*{0,2}(?:${names})\*{0,2}\s*:)\s*`, "i"), "")
+    .trim();
+}
+
+/**
+ * Chat history as the co-host should read it: her own saved lines lose the
+ * "[Nous]" tag and Henad's untagged lines are labelled, so she knows who said what.
+ */
+export function cohostHistoryLine(content: string): string {
+  const text = String(content || "").trim();
+  const tag = new RegExp(String.raw`^\[${CO_HOST_NAME}\]\s*`, "i");
+  if (tag.test(text)) return text.replace(tag, "");
+  return `Henad: ${text}`;
 }
 
 /** Output-token cap for the opener (about three short sentences). */

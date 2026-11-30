@@ -35,6 +35,8 @@ import {
   CO_HOST_NAME,
   COHOST_TOOL_VOICE,
   cohostCreatorAnswer,
+  cohostHistoryLine,
+  stripSpeakerLabel,
   promptForModel,
   cohostSystemPrompt,
   cohostUnhingedPrompt,
@@ -125,6 +127,12 @@ export type AgentLoopDeps = {
   extraSystem?: string;
   /** Hard cap on output tokens for every model call this turn (the co-host's short opener). */
   maxAnswerTokens?: number;
+  /**
+   * Answer from the model alone, with no tool calls (the co-host's opener and
+   * follow-up note: Henad fetches the live data, so she does not re-fetch it).
+   * Safety checks still run.
+   */
+  noTools?: boolean;
 };
 
 const JSON_PROTOCOL =
@@ -276,7 +284,13 @@ function historyForModel(history: HistoryMessage[], host: HostId = "henad"): His
     .map((item) => ({
       role: item.role,
       // Old replies saved under the old name must not teach the model to use it.
-      content: host === "cohost" ? item.content.trim().slice(0, 500) : sayHenad(item.content.trim().slice(0, 500)),
+      // The co-host sees her own lines untagged and Henad's labelled "Henad:".
+      content:
+        host === "cohost"
+          ? item.role === "assistant"
+            ? cohostHistoryLine(item.content.trim().slice(0, 500))
+            : item.content.trim().slice(0, 500)
+          : sayHenad(item.content.trim().slice(0, 500)),
     }));
 }
 
@@ -930,7 +944,8 @@ export async function runAgentTurn(
     primary: deps.models?.primary?.trim() || resolveChatModels({}).primary,
     fallback: deps.models?.fallback?.trim() || resolveChatModels({}).fallback,
   };
-  const allowTools = !isSmallTalk(clean);
+  const smallTalk = isSmallTalk(clean);
+  const allowTools = !smallTalk && !deps.noTools;
   const plan = allowTools ? planRequest(clean) : { steps: [clean], deliverables: [], multiStep: false };
   const multiStep = allowTools && plan.multiStep;
   const host: HostId = deps.host ?? "henad";
@@ -974,7 +989,7 @@ export async function runAgentTurn(
       capped: true,
       reason: firstReserve.reason,
       mode: chatMode(mode),
-      small_talk: !allowTools,
+      small_talk: smallTalk,
     });
     return {
       text: firstReserve.message,
@@ -989,7 +1004,7 @@ export async function runAgentTurn(
   }
   voiceResting = firstReserve.voiceResting;
 
-  if (deps.safety !== false && allowTools) {
+  if (deps.safety !== false && !smallTalk) {
     const verdict = await checkInput(deps.ai, clean);
     if (verdict.blocked) {
       logAgentTurn({
@@ -1159,6 +1174,12 @@ export async function runAgentTurn(
 
     if (!allowTools) {
       answer = finalText(step.raw) || (step.text ? sanitize(step.text) : null);
+      if (deps.noTools && (!answer || isDegenerateAnswer(answer) || collectToolCalls(null, answer).length)) {
+        // A tools-off co-host turn with nothing usable stays quiet.
+        answer = "";
+        stopReason = "no_answer";
+        break;
+      }
       if (!answer || isDegenerateAnswer(answer) || collectToolCalls(null, answer).length) {
         answer =
           mode === "unhinged"
@@ -1339,7 +1360,9 @@ export async function runAgentTurn(
     }
   }
 
-  if (!answer || isDegenerateAnswer(answer)) {
+  if (deps.noTools) {
+    // No tool rescue for a tools-off turn: an empty answer means "say nothing".
+  } else if (!answer || isDegenerateAnswer(answer)) {
     const fromTools = factualFallback(toolResults);
     if (fromTools) {
       answer = fromTools;
@@ -1366,14 +1389,15 @@ export async function runAgentTurn(
   answer = guardExplainAnswer(answer, toolResults);
   answer = answer ? sanitize(answer) : answer;
   if (answer) answer = trimDanglingFragment(answer, lastStepTruncated);
-  if (isDegenerateAnswer(answer)) {
+  if (answer && host === "cohost") answer = stripSpeakerLabel(answer);
+  if (isDegenerateAnswer(answer) && !(deps.noTools && !answer)) {
     const fromTools = factualFallback(toolResults);
     answer = fromTools || "I could not produce an answer right now.";
   }
 
   answer = enforceCreatorAnswer(clean, answer, host, modelId);
   let safetyCategory: string | undefined;
-  if (deps.safety !== false && answer && allowTools) {
+  if (deps.safety !== false && answer && !smallTalk) {
     const verdict = await checkOutput(deps.ai, clean, answer);
     if (verdict.blocked) {
       answer = verdict.reply;
@@ -1424,7 +1448,7 @@ export async function runAgentTurn(
     model_id: modelId,
     success: Boolean(answer) && !isDegenerateAnswer(answer),
     mode: chatMode(mode),
-    small_talk: !allowTools,
+    small_talk: smallTalk,
     intent_routed: intentRouted,
     strict_retry: strictRetryUsed,
     model_steps: modelSteps,
@@ -1437,7 +1461,7 @@ export async function runAgentTurn(
   });
 
   return {
-    text: answer || "I could not produce an answer right now.",
+    text: answer || (deps.noTools ? "" : "I could not produce an answer right now."),
     modelId,
     neurons: totalNeurons,
     toolsUsed: [...new Set(toolsUsed)],

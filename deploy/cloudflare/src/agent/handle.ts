@@ -35,7 +35,9 @@ import {
   COHOST_OPENER_MAX_TOKENS,
   trimOpener,
   withTalkModel,
-  repeatsAnswer,
+  followRepeats,
+  COHOST_TALK_MAX_TOKENS,
+  COHOST_TALK_NOTE,
   henadOpenerNote,
   parseCohostReply,
   resolveCohostOpenerModels,
@@ -320,8 +322,15 @@ async function answerAgentChat(
     extraSystem?: string,
     chat?: { primary: string; fallback: string },
     maxAnswerTokens?: number,
-  ): Promise<AgentTurnResult> =>
-    runAgentTurn(clean, mode, modelHistory, {
+    noTools = false,
+  ): Promise<AgentTurnResult> => {
+    // Talk is spoken aloud: the co-host keeps every turn to two short sentences.
+    const talkCohost = talkTurn && host === "cohost";
+    if (talkCohost) {
+      extraSystem = extraSystem ? `${extraSystem}\n\n${COHOST_TALK_NOTE}` : COHOST_TALK_NOTE;
+      maxAnswerTokens = Math.min(maxAnswerTokens ?? COHOST_TALK_MAX_TOKENS, COHOST_TALK_MAX_TOKENS);
+    }
+    return runAgentTurn(clean, mode, modelHistory, {
       ai: env.AI!,
       db: env.WORKSPACES_DB!,
       ip,
@@ -332,6 +341,7 @@ async function answerAgentChat(
       host,
       extraSystem,
       maxAnswerTokens,
+      noTools,
       toolContext: {
         question: clean,
         visitor: visitorFromRequest(request),
@@ -344,6 +354,7 @@ async function answerAgentChat(
         memoryOff: !memoryOn,
       },
     });
+  };
 
   type Stage = "opener" | "main" | "follow" | "single";
   type HostAnswer = { host: HostId; result: AgentTurnResult; stage: Stage; cohostMode?: CohostMode };
@@ -409,7 +420,9 @@ async function answerAgentChat(
     const creatorAsk = asksAboutCreator(clean);
     let opener = "";
     try {
-      const first = await runFor("cohost", cohostOpenerBrief(), openerModels, COHOST_OPENER_MAX_TOKENS);
+      // The opener answers from the model alone: Henad fetches any live data
+      // next, so she never re-fetches it (or fetches the wrong place).
+      const first = await runFor("cohost", cohostOpenerBrief(), openerModels, COHOST_OPENER_MAX_TOKENS, true);
       if (first.capped) {
         await push({ host: "henad", result: first, stage: "main" });
         return out;
@@ -424,11 +437,11 @@ async function answerAgentChat(
     await push({ host: "henad", result: henad, stage: "main" });
     if (creatorAsk || !henad.text || henad.capped || henad.safety) return out;
     try {
-      const follow = await runFor("cohost", cohostBrief(henad.text, opener));
+      const follow = await runFor("cohost", cohostBrief(henad.text, opener), undefined, undefined, true);
       if (!follow.capped) {
         const parsed = parseCohostReply(follow.text);
-        // A note that mostly repeats Henad (the fast Talk model can) is dropped.
-        if (parsed.mode !== "skip" && repeatsAnswer(parsed.text, henad.text)) parsed.mode = "skip";
+        // A note that mostly repeats Henad or her own opener (the fast Talk model can) is dropped.
+        if (parsed.mode !== "skip" && followRepeats(parsed.text, henad.text, opener)) parsed.mode = "skip";
         if (parsed.mode !== "skip") {
           await push({ host: "cohost", result: { ...follow, text: parsed.text }, stage: "follow", cohostMode: parsed.mode });
         } else {
