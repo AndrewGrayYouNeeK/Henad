@@ -155,12 +155,14 @@ describe("AI quota", () => {
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("answer first");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("answer exactly what was asked");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("lead with the answer");
-    expect(SYSTEM_PROMPT.toLowerCase()).toContain("funniest");
+    expect(SYSTEM_PROMPT.toLowerCase()).toContain("never tell a random or unprompted joke");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("cussing is fine");
     const unhinged = UNHINGED_PROMPT.toLowerCase();
     expect(unhinged).toContain("foul-mouthed comedian");
     expect(unhinged).toContain("cuss a lot");
-    expect(unhinged).toContain("funny joke in every reply");
+    expect(unhinged).toContain("never tell a random or unprompted joke");
+    expect(unhinged).not.toContain("funny joke in every reply");
+    expect(UNHINGED_PROMPT).not.toMatch(/Assistant:.*Joke:/);
     expect(unhinged).toContain("every reply must cuss a lot");
     for (const word of ["fuck", "shit", "damn", "ass", "hell"]) {
       expect(unhinged).toContain(word);
@@ -174,7 +176,7 @@ describe("AI quota", () => {
     expect(unhinged).toContain("forecast numbers");
     expect(unhinged).toContain("confidence");
     expect(unhinged).toContain("user-facing answer");
-    expect(unhinged).toContain("i told my calendar to fuck off");
+    expect(unhinged).toContain("your luck is worse than this forecast");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("user-facing answer");
   });
 
@@ -216,7 +218,7 @@ describe("AI quota", () => {
     expect(prompts[0]).toContain("80%");
     expect(prompts[0]).toContain("exactly as written");
     expect(prompts[0]).toContain("fuck");
-    expect(prompts[0].toLowerCase()).toContain("joke");
+    expect(prompts[0].toLowerCase()).toContain("joke label");
     expect(temperatures).toEqual([undefined]);
     expect(userContent("hey", "   ")).toBe("hey");
     expect(sanitizeFacts(123)).toBe("");
@@ -274,7 +276,8 @@ describe("AI quota", () => {
     expect(UNHINGED_PROMPT).toContain("foul-mouthed comedian");
     expect(UNHINGED_PROMPT).toContain("cuss a lot");
     expect(UNHINGED_PROMPT).toContain("User: hey");
-    expect(UNHINGED_PROMPT).toContain("I told my calendar to fuck off");
+    expect(UNHINGED_PROMPT).toContain("Your luck is worse than this forecast");
+    expect(UNHINGED_PROMPT).not.toMatch(/Assistant:.*Joke:/);
     expect(SAFETY_DAILY_NEURONS).toBe(25000);
     expect(FREE_DAILY_NEURONS).toBe(10000);
     expect(GLOBAL_DAILY_NEURONS).toBe(SAFETY_DAILY_NEURONS);

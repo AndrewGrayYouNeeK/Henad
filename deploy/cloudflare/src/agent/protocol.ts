@@ -10,6 +10,7 @@
 
 import type { HostId } from "./hosts";
 import { extractModelText, stripLeadingPlanning } from "../live/ai";
+import { stripJokeLabels } from "../live/humor";
 
 export const AGENT_TOOL_NAMES = [
   "forecast",
@@ -402,6 +403,7 @@ export function sanitizeAgentAnswer(text: string, host: HostId = "henad"): strin
   value = value.replace(/\bforecast\s+failed\s*:\s*[^\n]*/gi, "");
   // The co-host keeps her own name; only Henad's answers get the old-name rewrite.
   value = host === "cohost" ? value.replace(/\b(?:Real\s+)?Neural\s+Forge\b/gi, "Henad") : sayHenad(value);
+  value = stripJokeLabels(value);
   return stripLeadingPlanning(tidyAnswerWhitespace(value));
 }
 

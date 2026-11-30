@@ -175,7 +175,7 @@ export function isSmallTalk(question: string): boolean {
  * actually understand, then go deeper only when asked.
  */
 export const UNDERSTANDING_STYLE =
-  "Understanding first: when someone asks what, why, or how, give the plain-language explanation first, in words a curious 12-year-old could follow, with one funny everyday analogy or concrete example, and land one real joke before you stop. " +
+  "Understanding first: when someone asks what, why, or how, give the plain-language explanation first, in words a curious 12-year-old could follow, with one everyday analogy or concrete example when it helps. " +
   "Stop there and let them pull for more. When they say 'why?', 'go deeper', 'explain more', or 'how does that work', go exactly one layer deeper than your last answer (the mechanism, then the evidence, then the math or edge cases) without repeating what you already said. " +
   "When numbers would make it clearer, use a data tool so a chart is attached. " +
   "Openness: never dodge or refuse mainstream, controversial, political, or conspiracy topics. Answer directly in this shape: the mainstream view; the alternative or conspiracy claims stated fairly at their strongest; what evidence supports or contradicts each side, with sources; then let the person decide. " +
@@ -216,7 +216,7 @@ export function agentSystemPrompt(
     return (
       `${base}\n\n` +
       "Directness: answer exactly what was asked. Lead with the answer. Keep it short. " +
-      "No rambling, tangents, or unasked extras, but keep the funny: land at least one real joke, playful roast, or funny analogy unless the topic is serious. " +
+      "No rambling, tangents, unasked extras, or unprompted jokes. Never label humor as a joke. " +
       "Do not call tools and do not emit tool JSON. " +
       style +
       memory
@@ -228,7 +228,7 @@ export function agentSystemPrompt(
   return (
     `${base}\n\n` +
     "Directness: answer exactly what was asked. Lead with the answer. Keep it short. " +
-    "No rambling, tangents, or unasked extras, but keep the funny: land at least one real joke, playful roast, or funny analogy unless the topic is serious.\n\n" +
+    "No rambling, tangents, unasked extras, or unprompted jokes. Never label humor as a joke.\n\n" +
     style +
     "\n\n" +
     JSON_PROTOCOL +
@@ -358,7 +358,7 @@ export function buildAgentInputs(options: {
 
 /** Default-mode voice reminder appended to tool results (Unhinged keeps its own prompt). */
 export const NORMAL_TOOL_VOICE =
-  " Keep your usual voice: country smooth nerd, plain-spoken and funny, the facts first, then one good joke or playful roast.";
+  " Keep your usual voice: country smooth nerd, plain-spoken, the facts first. Humor only if it lands naturally inside the answer; never a random joke or a joke label.";
 
 function toolNote(
   call: ParsedToolCall,
@@ -904,7 +904,7 @@ const FINISH_THE_JOB_NOTE =
   "You stopped before finishing the user's request. Do not answer yet and do not promise to do it later. Reply with ONLY the tool JSON for the next missing step now.";
 
 const NO_TOOL_NEEDED_NOTE =
-  "That question does not need live data or a tool. Answer it directly from what you know, in your usual funny voice. Do not call a tool.";
+  "That question does not need live data or a tool. Answer it directly from what you know, in your usual voice. Do not call a tool.";
 
 /** Live space/moon/solar data only when the question is about those things. */
 const SPACE_DATA_ASK =
@@ -921,7 +921,7 @@ export function toolFitsQuestion(call: ParsedToolCall, question: string): boolea
 }
 
 const LONG_ANSWER_NOTE =
-  "Your last reply ran out of room and was cut off. Write the whole answer now, finished, in your usual funny voice. Do not call a tool.";
+  "Your last reply ran out of room and was cut off. Write the whole answer now, finished, in your usual voice. Do not call a tool.";
 
 const WRITE_FULL_ANSWER_NOTE =
   "Every data step is done. Write the complete final answer now, covering every step the user asked for, including a short plain-words explanation. Do not promise further work.";
