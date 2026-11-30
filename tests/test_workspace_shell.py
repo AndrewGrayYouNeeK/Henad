@@ -21,6 +21,7 @@ def test_nous_wordmark_is_real_text_not_images_for_letters() -> None:
     # Every lockup on the main page, including the greeting, is accessible text.
     assert html.count('<span class="sr-only">Nous</span>') >= 6
     assert 'class="duo-lockup greeting-wordmark"' in html
+    assert html.count('<span class="lockup-space"> </span>') >= 12
 
 
 def test_wordmark_letters_are_css_content_not_dom_text() -> None:
