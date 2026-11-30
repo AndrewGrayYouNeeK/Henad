@@ -155,20 +155,25 @@ def test_typed_answers_auto_speak_after_the_send_gesture() -> None:
     source = APP_JS.read_text(encoding="utf-8")
     section = _talk_section(source)
     # First tap/send unlocks the same audio element Talk uses, including iPhone.
-    assert "Unlock autoplay inside the send tap/Enter gesture so typed answers can speak." in source
+    assert (
+        "Unlock autoplay inside the send tap/Enter gesture so typed answers can speak."
+        in source
+    )
     assert "chat-form" in source
-    assert 'chatSendBtn.addEventListener("pointerdown", () => unlockTalkAudio())' in source
+    assert (
+        'chatSendBtn.addEventListener("pointerdown", () => unlockTalkAudio())' in source
+    )
     # Hosts speak typed answers even when Talk mode is off.
     assert "function beginReplySpeech" in source
     assert "function speechIsLive" in source
     assert "const playlist = createTalkPlaylist();" in source
     assert "talk.active ? createTalkPlaylist() : null" not in source
-    assert "if (replyText && (!talk.active || talk.state === \"listening\"))" in source
+    assert 'if (replyText && (!talk.active || talk.state === "listening"))' in source
     # Speak helpers no longer bail out just because Talk is off.
-    assert "if (!speechIsLive(mine)) return \"stale\";" in section
-    assert "if (!talk.active || mine !== talk.turn) return \"stale\";" not in section
+    assert 'if (!speechIsLive(mine)) return "stale";' in section
+    assert 'if (!talk.active || mine !== talk.turn) return "stale";' not in section
     # Owner / ordinary voice budget still goes through /voice/speak, not the AI cap.
-    assert "The Workers AI \"rest\" line never mutes it." in section
+    assert 'The Workers AI "rest" line never mutes it.' in section
 
 
 def test_talk_mode_hears_through_the_mic_not_only_browser_recognition() -> None:
