@@ -48,4 +48,3 @@ def test_compact_header_reserves_space_after_trademark() -> None:
     idx = css.find(needle)
     assert idx != -1
     assert "padding-right: 0.65em" in css[idx : idx + 220]
-
