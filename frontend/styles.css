@@ -2019,6 +2019,15 @@ body:not(.has-chat) #chat-log {
   align-items: baseline;
 }
 
+.duo-lockup > .lockup-space {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  font-size: 0;
+  line-height: 0;
+}
+
 .duo-lockup .hw-tm {
   align-self: flex-start;
   margin-left: 0.04em;
