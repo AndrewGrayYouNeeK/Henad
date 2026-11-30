@@ -941,7 +941,9 @@ class TestForecastDashboard:
         assert 'data-tool-view="about"' in html
         assert client.get("/app").status_code == 200
         assert client.get("/manifest.webmanifest").json()["name"] == "Henad™ and Nous"
-        assert client.get("/manifest.webmanifest").json()["short_name"] == "Henad and Nous"
+        assert (
+            client.get("/manifest.webmanifest").json()["short_name"] == "Henad and Nous"
+        )
         for size in (16, 32, 180, 192, 512):
             icon = client.get(f"/assets/brand/icon-{size}.png")
             assert icon.status_code == 200
