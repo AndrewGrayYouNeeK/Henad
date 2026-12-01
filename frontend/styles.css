@@ -128,6 +128,10 @@ body.sidebar-collapsed .sidebar-toggle {
   display: inline-flex;
 }
 
+body.sidebar-collapsed .hn-chrome {
+  display: block;
+}
+
 .sidebar-top {
   display: flex;
   flex-direction: column;
@@ -1453,6 +1457,14 @@ select {
     display: inline-flex;
   }
 
+  .hn-chrome {
+    display: block;
+  }
+
+  body.sidebar-open .hn-chrome {
+    display: none;
+  }
+
   .sidebar {
     position: fixed;
     inset: 0 auto 0 0;
@@ -1614,6 +1626,8 @@ body.auth-pending #talk-start-overlay {
 
 .brand-center {
   justify-content: center;
+  flex-direction: column;
+  gap: 10px;
 }
 
 /* Landing */
@@ -1714,9 +1728,9 @@ body.auth-pending #talk-start-overlay {
 
 .brand-with-tag {
   display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
 }
 
 .landing-cta {
@@ -2106,9 +2120,55 @@ body:not(.has-chat) #chat-log {
   border-radius: 14px;
 }
 
+/* HN monogram: visible brand mark beside compact lockups,
+   stacked above large wordmarks, and in the iPhone top bar. */
+.hn-mark {
+  display: block;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+.hn-mark-md {
+  width: 48px;
+  height: 48px;
+}
+.hn-mark-lg {
+  width: clamp(56px, 11vw, 80px);
+  height: clamp(56px, 11vw, 80px);
+}
+
+.hn-chrome {
+  display: none;
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top, 0px));
+  right: max(14px, env(safe-area-inset-right, 0px));
+  z-index: 12;
+  width: 40px;
+  height: 40px;
+  line-height: 0;
+  text-decoration: none;
+}
+.hn-chrome .hn-mark {
+  width: 40px;
+  height: 40px;
+}
+
+.brand-with-tag-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
 .landing-wordmark {
   margin: 0;
   font-weight: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.28em;
 }
 
 .landing-wordmark .duo-lockup {
