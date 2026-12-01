@@ -24,6 +24,13 @@ describe("live data kind routing", () => {
     expect(isWeatherAsk("forecast the high for Chicago tomorrow")).toBe(true);
     expect(isWeatherAsk("what's bitcoin at right now")).toBe(false);
     expect(isWeatherAsk("AAPL price")).toBe(false);
+    expect(isWeatherAsk("that's a high bar")).toBe(false);
+    expect(isWeatherAsk("hot take")).toBe(false);
+    expect(isWeatherAsk("cold truth")).toBe(false);
+    expect(isWeatherAsk("I'm feeling low")).toBe(false);
+    expect(isWeatherAsk("tell me about yourself")).toBe(false);
+    expect(isWeatherAsk("what's up")).toBe(false);
+    expect(isWeatherAsk("it's hot today")).toBe(true);
   });
 
   it("overrides mistaken weather kind for market questions", () => {

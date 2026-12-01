@@ -27,6 +27,7 @@ import {
   runAgentTurn,
   trimDanglingFragment,
   toolFitsQuestion,
+  friendlyToolFailure,
 } from "../src/agent/loop";
 import {
   collectToolCalls,
@@ -36,7 +37,6 @@ import {
   extractNativeToolCalls,
   tryParseToolJson,
 } from "../src/agent/protocol";
-import { factualFallback, friendlyToolFailure } from "../src/agent/loop";
 import {
   CONTAINER_TOOL_BUDGET_MS,
   FORECAST_TOOL_TIMEOUT_MS,
@@ -950,6 +950,12 @@ describe("agent turn caps and fallback", () => {
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("answer exactly what was asked");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("lead with the answer");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("never tell a random or unprompted joke");
+    expect(SYSTEM_PROMPT.toLowerCase()).toContain("only look up or mention live weather");
+    expect(SYSTEM_PROMPT.toLowerCase()).toContain("never bring them up unprompted");
+    expect(SYSTEM_PROMPT).not.toContain("sharp forecaster too");
+    expect(agentSystemPrompt("normal", true)).toContain("Never call weather, market, moon, space, or forecast tools unless the person actually asked");
+    expect(agentSystemPrompt("normal", true)).not.toContain("use the weather sample");
+    expect(agentSystemPrompt("normal", true, undefined, "cohost")).toContain("Only bring up live numbers (weather, prices, scores) when the person asked for them.");
     expect(agentSystemPrompt("normal", true)).toContain("forecast");
     expect(agentSystemPrompt("normal", true)).toContain(SYSTEM_PROMPT);
     expect(agentSystemPrompt("unhinged", true).startsWith(UNHINGED_PROMPT)).toBe(true);
@@ -1136,6 +1142,10 @@ describe("agent turn caps and fallback", () => {
     expect(toolFitsQuestion({ id: "1", name: "fetch_live_data", args: { kind: "space" } }, "any asteroids near earth today?")).toBe(true);
     expect(toolFitsQuestion({ id: "1", name: "forecast", args: { series: "near-earth" } }, "write me a poem")).toBe(false);
     expect(toolFitsQuestion({ id: "1", name: "fetch_live_data", args: { kind: "weather" } }, "weather in Paris")).toBe(true);
+    expect(toolFitsQuestion({ id: "1", name: "fetch_live_data", args: { kind: "weather" } }, "tell me about yourself")).toBe(false);
+    expect(toolFitsQuestion({ id: "1", name: "fetch_live_data", args: { kind: "weather" } }, "what's up")).toBe(false);
+    expect(toolFitsQuestion({ id: "1", name: "weather_history", args: { days: 30 } }, "what's up")).toBe(false);
+    expect(toolFitsQuestion({ id: "1", name: "forecast", args: { series: "weather" } }, "tell me about yourself")).toBe(false);
     const db = new MemoryD1();
     let calls = 0;
     const ai = {
@@ -1222,7 +1232,11 @@ describe("agent turn caps and fallback", () => {
 
   it("does not call tools for small talk like hey", async () => {
     expect(isSmallTalk("hey")).toBe(true);
+    expect(isSmallTalk("what's up")).toBe(true);
+    expect(isSmallTalk("tell me about yourself")).toBe(true);
+    expect(isSmallTalk("how's it going")).toBe(true);
     expect(isSmallTalk("How accurate is the weather sample?")).toBe(false);
+    expect(isSmallTalk("hey, what's the weather?")).toBe(false);
     const db = new MemoryD1();
     let fetched = false;
     const ai = {

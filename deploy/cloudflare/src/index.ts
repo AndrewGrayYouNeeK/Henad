@@ -5,6 +5,7 @@ import { handleAuthRoute } from "./auth/routes";
 import { resolveSession } from "./auth/session";
 import type { EmailBinding } from "./auth/email";
 import { handleOwnerRoute } from "./owner/usage";
+import { handleModelLabRoute } from "./owner/modelLab";
 import { handleTrainingRoute } from "./owner/training";
 
 import { BINDINGS_HOST, containerEnv } from "./containerEnv";
@@ -88,6 +89,8 @@ interface Env {
   /** Read-only bearer token for the weekly training-example backup (export only). */
   HENAD_TRAINING_EXPORT_TOKEN?: string;
   NOUS_TRAINING_EXPORT_TOKEN?: string;
+  /** Secret key for the private /internal/model-lab page. Never commit a value. */
+  NEURAL_FORGE_MODEL_LAB_KEY?: string;
 }
 
 // Binding uploads stop here even if a limit env var is set higher.
@@ -426,6 +429,8 @@ export default {
     if (trainingResponse) return trainingResponse;
     const ownerResponse = await handleOwnerRoute(request, env);
     if (ownerResponse) return ownerResponse;
+    const modelLabResponse = await handleModelLabRoute(request, env);
+    if (modelLabResponse) return modelLabResponse;
     if (!isPublicPath(request.method, url.pathname)) {
       const session = await resolveSession(request, env.WORKSPACES_DB);
       if (!session) return authRequired();
