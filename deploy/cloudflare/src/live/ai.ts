@@ -19,6 +19,9 @@
  * 30-day month. Past that cap every account, including the owner, gets
  * "Daily limit reached, back tomorrow."
  *
+ * Past an account's daily allowance, agent chat keeps answering in text on
+ * the lite lane (see LITE_MODEL below) instead of repeating a limit line.
+ *
  * `@cf/meta/llama-3.1-8b-instruct-fp8-fast` runs only when the 120B call
  * itself errors. Caps are env-overridable; see `resolveAiCaps`.
  */
@@ -48,8 +51,28 @@ export const DEEPSEEK_OUTPUT_NEURONS_PER_M = 109091;
 /** Qwen 3.8 27B (Henad's main model). Official Workers AI neuron rates. */
 export const QWEN38_INPUT_NEURONS_PER_M = 40909;
 export const QWEN38_OUTPUT_NEURONS_PER_M = 290909;
+/** GLM 4.7 Flash ($0.06 / $0.40 per M tokens at $0.011 per 1,000 neurons). */
+export const GLM47_FLASH_INPUT_NEURONS_PER_M = 5455;
+export const GLM47_FLASH_OUTPUT_NEURONS_PER_M = 36364;
 export const INPUT_NEURONS_PER_M = PRIMARY_INPUT_NEURONS_PER_M;
 export const OUTPUT_NEURONS_PER_M = PRIMARY_OUTPUT_NEURONS_PER_M;
+
+/**
+ * Lite lane: after an account uses its daily allowance, Henad keeps answering
+ * in text on a small, cheap model instead of repeating a canned limit line.
+ * The lane has its own per-account cap and still counts toward the global
+ * safety cap, so the monthly ceiling (~$5) does not change. Voice stays off
+ * for the account until the UTC day rolls over.
+ */
+export const LITE_MODEL = "@cf/zai-org/glm-4.7-flash";
+export const LITE_FALLBACK_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+export const LITE_PER_ACCOUNT_DAILY_REQUESTS = 60;
+export const LITE_PER_ACCOUNT_DAILY_NEURONS = 1500;
+export const LITE_RESERVE_NEURONS = 20;
+
+/** Shown once per day as a UI notice (never as a host's reply). No model names. */
+export const LIMIT_NOTICE =
+  "You've used today's full chat allowance. Henad will keep answering in text with shorter, quicker replies, and voice is off until the daily reset.";
 
 const CAP_MESSAGE =
   "Daily limit reached, back tomorrow. I can still help with live weather, market prices, the moon, near-Earth space, and training.";
@@ -62,6 +85,9 @@ export type AiCaps = {
   perIpNeurons: number;
   perIpRequests: number;
   reserve: number;
+  liteRequests?: number;
+  liteNeurons?: number;
+  liteReserve?: number;
 };
 
 export type AiQuotaEnv = {
@@ -70,6 +96,8 @@ export type AiQuotaEnv = {
   NEURAL_FORGE_AI_PER_IP_DAILY_NEURONS?: string;
   NEURAL_FORGE_AI_PER_IP_DAILY_REQUESTS?: string;
   NEURAL_FORGE_AI_RESERVE_NEURONS?: string;
+  NEURAL_FORGE_AI_LITE_DAILY_REQUESTS?: string;
+  NEURAL_FORGE_AI_LITE_DAILY_NEURONS?: string;
 };
 
 function positiveInt(value: string | undefined, fallback: number): number {
@@ -87,7 +115,27 @@ export function resolveAiCaps(env: AiQuotaEnv = {}): AiCaps {
     perIpNeurons: positiveInt(env.NEURAL_FORGE_AI_PER_IP_DAILY_NEURONS, PER_IP_DAILY_NEURONS),
     perIpRequests: positiveInt(env.NEURAL_FORGE_AI_PER_IP_DAILY_REQUESTS, PER_IP_DAILY_REQUESTS),
     reserve: positiveInt(env.NEURAL_FORGE_AI_RESERVE_NEURONS, PRIMARY_RESERVE_NEURONS),
+    liteRequests: positiveInt(env.NEURAL_FORGE_AI_LITE_DAILY_REQUESTS, LITE_PER_ACCOUNT_DAILY_REQUESTS),
+    liteNeurons: positiveInt(env.NEURAL_FORGE_AI_LITE_DAILY_NEURONS, LITE_PER_ACCOUNT_DAILY_NEURONS),
+    liteReserve: LITE_RESERVE_NEURONS,
   };
+}
+
+/** Models for the lite lane (after the daily allowance). Env-overridable. */
+export function resolveLiteModels(env: {
+  NEURAL_FORGE_LITE_MODEL?: string;
+  NEURAL_FORGE_LITE_FALLBACK_MODEL?: string;
+}): { primary: string; fallback: string } {
+  return {
+    primary: env.NEURAL_FORGE_LITE_MODEL?.trim() || LITE_MODEL,
+    fallback: env.NEURAL_FORGE_LITE_FALLBACK_MODEL?.trim() || LITE_FALLBACK_MODEL,
+  };
+}
+
+/** Next 00:00 UTC, when every daily cap resets (6 PM Central in winter, 7 PM in summer). */
+export function limitResetsAt(at = new Date()): string {
+  const next = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1));
+  return next.toISOString();
 }
 
 export function resolveChatModels(env: {
@@ -119,7 +167,7 @@ export type AiLike = {
 };
 
 export type QuotaDecision =
-  | { ok: true; voiceResting: boolean }
+  | { ok: true; voiceResting: boolean; lite?: boolean; firstLite?: boolean }
   | { ok: false; reason: "global" | "ip" | "unavailable"; message: string };
 
 export function utcDay(at = new Date()): string {
@@ -127,6 +175,9 @@ export function utcDay(at = new Date()): string {
 }
 
 export function neuronRates(model: string): { input: number; output: number } {
+  if (model.includes("glm-4.7-flash")) {
+    return { input: GLM47_FLASH_INPUT_NEURONS_PER_M, output: GLM47_FLASH_OUTPUT_NEURONS_PER_M };
+  }
   if (model === FALLBACK_MODEL) {
     return { input: FALLBACK_INPUT_NEURONS_PER_M, output: FALLBACK_OUTPUT_NEURONS_PER_M };
   }
@@ -209,8 +260,28 @@ async function reserve(
   return (updated.meta?.changes || 0) > 0;
 }
 
-const VISITOR_CAP_MESSAGE =
-  "You have reached today's per-visitor AI limit. I can still help with live weather, market prices, the moon, near-Earth space, and training. The cap resets at midnight UTC.";
+/** "6 PM Central" in winter, "7 PM Central" in summer: when midnight UTC lands in Central time. */
+export function resetLabel(at = new Date()): string {
+  try {
+    const hour = new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      hour12: true,
+      timeZone: "America/Chicago",
+    }).format(new Date(limitResetsAt(at)));
+    return `${hour.replace(/\s+/g, " ").trim()} Central`;
+  } catch {
+    return "midnight UTC";
+  }
+}
+
+export function visitorCapMessage(at = new Date()): string {
+  return `That's all the chat for today. It resets at ${resetLabel(at)}. Live weather, market prices, the moon, near-Earth space, and training still work.`;
+}
+
+/** D1 scope for an account's lite-lane usage (after its daily allowance). */
+export function liteScope(scope: string): string {
+  return `${scope}:lite`;
+}
 
 export async function voiceBudget(options: {
   db: D1Like;
@@ -232,10 +303,32 @@ export async function tryReserve(options: {
   reserveNeurons?: number;
   caps?: AiCaps;
   now?: Date;
+  /**
+   * When the account's daily allowance is used, reserve in the lite lane
+   * instead of refusing (agent chat only). `lite: true` in the result means
+   * the caller must answer on the lite models with voice off.
+   */
+  allowLite?: boolean;
 }): Promise<QuotaDecision> {
   const day = utcDay(options.now);
   const caps = options.caps ?? resolveAiCaps();
   const reserveNeurons = options.reserveNeurons ?? caps.reserve;
+  const liteReserve = caps.liteReserve ?? LITE_RESERVE_NEURONS;
+  const liteRequests = caps.liteRequests ?? LITE_PER_ACCOUNT_DAILY_REQUESTS;
+  const liteNeurons = caps.liteNeurons ?? LITE_PER_ACCOUNT_DAILY_NEURONS;
+  const tryLite = async (scope: string): Promise<QuotaDecision> => {
+    const lane = liteScope(scope);
+    const global = await currentRow(options.db, day, "global");
+    if (global.neurons + liteReserve > caps.safety) {
+      return { ok: false, reason: "global", message: CAP_MESSAGE };
+    }
+    const liteOk = await reserve(options.db, day, lane, 1, liteReserve, liteNeurons, liteRequests);
+    if (!liteOk) return { ok: false, reason: "ip", message: visitorCapMessage(options.now) };
+    const globalOk = await reserve(options.db, day, "global", 1, liteReserve, caps.safety, null);
+    if (!globalOk) return { ok: false, reason: "global", message: CAP_MESSAGE };
+    const after = await currentRow(options.db, day, lane);
+    return { ok: true, voiceResting: true, lite: true, firstLite: after.requests === 1 };
+  };
   try {
     const global = await currentRow(options.db, day, "global");
     if (global.neurons + reserveNeurons > caps.safety) {
@@ -248,7 +341,8 @@ export async function tryReserve(options: {
         ipRow.requests + 1 > caps.perIpRequests ||
         ipRow.neurons + reserveNeurons > caps.perIpNeurons
       ) {
-        return { ok: false, reason: "ip", message: VISITOR_CAP_MESSAGE };
+        if (options.allowLite) return await tryLite(scope);
+        return { ok: false, reason: "ip", message: visitorCapMessage(options.now) };
       }
       const ipOk = await reserve(
         options.db,
@@ -259,7 +353,10 @@ export async function tryReserve(options: {
         caps.perIpNeurons,
         caps.perIpRequests,
       );
-      if (!ipOk) return { ok: false, reason: "ip", message: VISITOR_CAP_MESSAGE };
+      if (!ipOk) {
+        if (options.allowLite) return await tryLite(scope);
+        return { ok: false, reason: "ip", message: visitorCapMessage(options.now) };
+      }
     }
     const globalOk = await reserve(
       options.db,

@@ -265,6 +265,70 @@ function showHint(message, text, buttons) {
 
 function rememberVoiceBudget(result) {
   if (result && result.voice_resting) state.voiceResting = true;
+  rememberChatLimit(result);
+}
+
+/*
+ * Past the daily chat allowance the server keeps answering in text (lite
+ * lane) and flags `limited`. Voice stays off until `limit_resets_at`, and the
+ * one-time `limit_notice` shows as a small UI notice, never as a host reply.
+ */
+const LIMIT_UNTIL_KEY = "henad-limit-until";
+const LIMIT_NOTICE_KEY = "henad-limit-notice-shown";
+
+function storageGet(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(key, value) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Private mode: the in-memory flag below still mutes voice this visit.
+  }
+}
+
+let limitUntil = 0;
+
+function voiceLimitedNow() {
+  const until = Math.max(limitUntil, Number(storageGet(LIMIT_UNTIL_KEY) || 0));
+  return until > Date.now();
+}
+
+function rememberChatLimit(result) {
+  if (!result || !result.limited) return;
+  const until = Date.parse(String(result.limit_resets_at || ""));
+  if (Number.isFinite(until)) {
+    limitUntil = until;
+    storageSet(LIMIT_UNTIL_KEY, String(until));
+  }
+  state.voiceResting = true;
+  const notice = typeof result.limit_notice === "string" ? result.limit_notice.trim() : "";
+  if (notice) showLimitNotice(notice, until);
+}
+
+function showLimitNotice(text, until) {
+  const stamp = Number.isFinite(until) ? String(until) : "today";
+  if (storageGet(LIMIT_NOTICE_KEY) === stamp) return;
+  storageSet(LIMIT_NOTICE_KEY, stamp);
+  const note = document.createElement("div");
+  note.className = "limit-notice";
+  note.setAttribute("role", "status");
+  let when = "";
+  if (Number.isFinite(until)) {
+    try {
+      when = new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    } catch {
+      when = "";
+    }
+  }
+  note.textContent = when ? `${text} Resets at ${when}.` : text;
+  chatLog().append(note);
+  scrollToBottom();
 }
 
 /* --------------------------------------------------------- topic replies */
@@ -3095,7 +3159,7 @@ async function speakTalkSegmentNow(text, voice, last) {
   const mine = talk.active ? talk.turn : speechGen;
   const spoken = speechPlainText(text).slice(0, MAX_VOICE_CHARS);
   if (!speechIsLive(mine)) return "stale";
-  if (!spoken || talk.voiceOff) {
+  if (!spoken || talk.voiceOff || voiceLimitedNow()) {
     if (last && talk.active) startListening();
     return "skipped";
   }

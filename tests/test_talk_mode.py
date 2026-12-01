@@ -236,3 +236,15 @@ def test_audio_unlocks_only_on_real_activation_taps_for_iphone() -> None:
     )
     # The silent clip has a real sample (a zero-sample WAV is not playable on WebKit).
     assert "UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==" in section
+
+
+def test_daily_limit_notice_shows_once_and_mutes_voice() -> None:
+    source = APP_JS.read_text(encoding="utf-8")
+    # The lite-lane notice is a UI notice, shown once per reset, not a host reply.
+    notice = source[source.index("function showLimitNotice") :]
+    assert "limit-notice" in notice[:900]
+    assert "LIMIT_NOTICE_KEY" in notice[:900]
+    assert 'addMessage("assistant"' not in notice[:900]
+    # Voice stays off for a limited account until the daily reset.
+    section = _talk_section(source)
+    assert "talk.voiceOff || voiceLimitedNow()" in section
