@@ -174,3 +174,12 @@
 .dt-play { margin: 6px 0 10px; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.04); color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
 .dt-play:hover { background: rgba(255,255,255,.09); }
 @media (max-width: 720px) { .dt-hl-row { grid-template-columns: 1fr; gap: 2px; } }
+
+/* Selected state for How they think + Modes (host-pick only colours host buttons). */
+.dual-picker .host-pick[aria-checked="true"],
+.dual-presets .host-pick[aria-checked="true"] {
+  background: linear-gradient(90deg, var(--henad-accent), var(--cohost-accent));
+  color: #0b0b0f;
+}
+.dual-presets .host-pick { border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; }
+.dual-presets .host-pick[aria-checked="true"] { border-color: transparent; }
