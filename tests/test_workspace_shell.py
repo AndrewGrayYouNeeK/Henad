@@ -54,9 +54,9 @@ def test_workspace_has_four_accessible_tabs_and_keeps_tool_ids() -> None:
     assert 'role="tablist"' in html
     for tab in ("forecast", "simulate", "analyze", "train"):
         assert f'id="ws-tab-{tab}"' in html
-        assert f'role="tab"' in html
+        assert 'role="tab"' in html
         assert f'id="ws-panel-{tab}"' in html
-        assert f'role="tabpanel"' in html
+        assert 'role="tabpanel"' in html
     for view in (
         "forecast",
         "diffusion",
