@@ -7,9 +7,9 @@ import {
   parseEmbeddings,
   wordDivergence,
 } from "../src/clash/divergence";
-import { callDualModel, clampRounds, runDual, type DualDeps, type DualEvent, type ModelCall } from "../src/dual/orchestrator";
+import { callDualModel, clampRounds, runDual, trimDangling, type DualDeps, type DualEvent, type ModelCall } from "../src/dual/orchestrator";
 import { dualModeFrom, parseTail, publicMessage, scrubModelNames } from "../src/dual/protocol";
-import { consensusScore, fallbackSynthesis, parseSynthesis } from "../src/dual/synthesis";
+import { consensusScore, fallbackSynthesis, parseSynthesis, parseLooseJson } from "../src/dual/synthesis";
 import {
   DUAL_MEMBER_DAILY_RUNS,
   DUAL_POOL_DAILY_NEURONS,
@@ -215,6 +215,29 @@ describe("runDual", () => {
     expect(run.rounds).toBe(1);
     expect(run.stoppedBecause).toBe("nothing_to_challenge");
     expect(run.synthesis?.source).toBe("fallback");
+  });
+
+  it("keeps going when a challenge came back without its tail", async () => {
+    const h = harness("debate", {
+      divergences: [0.2, 0.2, 0.1],
+      rounds: { 1: { henad: "You skipped the match.", cohost: "Taxes eat that edge." }, 2: { henad: REBUT_H, cohost: REBUT_N } },
+    });
+    const run = await runDual(h.deps);
+    expect(run.rounds).toBe(2);
+  });
+
+  it("parses synthesis JSON with bad escapes, fences or a cut-off tail", () => {
+    expect(parseLooseJson('{"answer":"if \\$400 hurts, pay it"}')?.answer).toBe("if $400 hurts, pay it");
+    expect(parseLooseJson('```json\n{"a":1}\n```')).toEqual({ a: 1 });
+    const cut = parseLooseJson('{"outcome":"partial","answer":"Depends.","agree":["one","tw');
+    expect(cut?.answer).toBe("Depends.");
+    expect(cut?.agree).toEqual(["one"]);
+  });
+
+  it("trims a sentence cut off by the token cap", () => {
+    expect(trimDangling("The loan wins. The fund is a g")).toBe("The loan wins.");
+    expect(trimDangling("All good.")).toBe("All good.");
+    expect(trimDangling("short cut")).toBe("short cut…");
   });
 
   it("collaborative skips the round when the first takes already match", async () => {

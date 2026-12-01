@@ -106,11 +106,11 @@ const TAIL_NOTE =
 export function challengeBrief(host: HostId, ctx: RoundContext, close: boolean): string {
   const other = hostLabel(otherHost(host));
   const angle = close
-    ? `Your takes are close. Instead of inventing a fight, stress-test the assumption you both share, or point out what ${other} left out. If there is genuinely nothing worth challenging, say that in one sentence and use an empty targets list.`
+    ? `Your takes are close. Instead of inventing a fight, stress-test one assumption ${other}'s take rests on (even one you share), or point out what ${other} left out. If there is genuinely nothing worth challenging, say that in one sentence and use an empty targets list.`
     : `Cross-examine ${other}'s take: pick at most two specific claims you think are wrong, weak or missing something, quote each one briefly, say why in plain words, and ask one direct question.`;
   return (
     `${frame(host, ctx)}\n\n` +
-    `Now: ${angle} Under 110 words. Speak to ${other} directly.\n` +
+    `Now: ${angle} Under 110 words. It's just the two of you: speak to ${other} as \"you\".\n` +
     `${TAIL_NOTE} Format: @@{"severity":"major|minor","targets":[{"quote":"…","why":"…"}],"confidence":"low|medium|high"}`
   );
 }
@@ -160,6 +160,7 @@ export function synthesisBrief(input: {
     '"disagree":[{"point":"what they disagree on","a":"A\'s view","b":"B\'s view","assumption_a":"what A assumes","assumption_b":"what B assumes"}],' +
     '"evidence":[{"claim":"a supporting fact or argument","side":"A|B|both","support":"strong|some|weak"}],' +
     '"confidence":"low|medium|high","confidence_why":"one short line","open_questions":["what would settle it"]}\n' +
-    "Max 4 items per list. Use outcome agreement only if nothing important is still disputed."
+    "Keep it short: answer under 80 words, at most 3 items per list, each item under 20 words. " +
+    "Compact JSON on one line, no markdown, no code fences. Use outcome agreement only if nothing important is still disputed."
   );
 }

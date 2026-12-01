@@ -45,12 +45,13 @@ import {
 import { fallbackSynthesis, parseSynthesis, type Synthesis } from "./synthesis";
 import { DUAL_HARD_CAP_ROUNDS } from "./limits";
 
-export const ROUND_MAX_TOKENS = { CHALLENGE: 220, REBUTTAL: 260, REVISION: 240 } as const;
-export const SYNTHESIS_MAX_TOKENS = 520;
+export const ROUND_MAX_TOKENS = { CHALLENGE: 320, REBUTTAL: 380, REVISION: 360 } as const;
+export const SYNTHESIS_MAX_TOKENS = 750;
 /** Output-token budget per host across the discussion rounds. */
-export const HOST_ROUND_TOKEN_BUDGET = 1000;
-export const SOFT_WALL_MS = 25_000;
-export const HARD_WALL_MS = 45_000;
+export const HOST_ROUND_TOKEN_BUDGET = 1200;
+// Real runs: first takes 9-25 s, each round 4-6 s, synthesis 10-15 s (streamed).
+export const SOFT_WALL_MS = 40_000;
+export const HARD_WALL_MS = 70_000;
 
 export type ModelCall = {
   text: string;
@@ -176,8 +177,17 @@ function other(host: HostId): HostId {
   return host === "henad" ? "cohost" : "henad";
 }
 
+/** Drop a sentence the model was cut off in the middle of (hit its token cap). */
+export function trimDangling(text: string): string {
+  const value = String(text || "").trim();
+  if (!value || /[.!?…"”')\]]$/.test(value)) return value;
+  const cut = Math.max(value.lastIndexOf(". "), value.lastIndexOf("! "), value.lastIndexOf("? "), value.lastIndexOf(".\n"));
+  if (cut >= value.length * 0.4) return value.slice(0, cut + 1).trim();
+  return `${value}…`;
+}
+
 function cleanProse(text: string, host: HostId, question: string): string {
-  return scrubModelNames(sanitizeAgentAnswer(text, host), question).trim();
+  return trimDangling(scrubModelNames(sanitizeAgentAnswer(text, host), question));
 }
 
 type Turn = { host: HostId; message: DualMessage; tail: Tail };
@@ -429,11 +439,15 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
 
     const stances = ok.map((t) => t.tail.stance);
     const majors = ok.filter((t) => t.message.type === "CHALLENGE" && t.message.severity === "major" && (t.tail.targets?.length ?? 0) > 0);
-    if (type === "CHALLENGE") unconcededMajor = majors.length > 0;
+    if (type === "CHALLENGE") unconcededMajor = majors.length > 0 || ok.some((t) => t.tail.severity === undefined && t.tail.targets === undefined);
     else if (stances.some((s) => s === "revised" || s === "conceded")) unconcededMajor = stances.some((s) => s === "holding");
 
     if (round >= deps.maxRounds) stop = "max_rounds";
-    else if (type === "CHALLENGE" && majors.length === 0) stop = "nothing_to_challenge";
+    // Only stop for "nothing to challenge" when both explicitly listed no targets;
+    // a missing tail or a minor point still earns a rebuttal.
+    else if (type === "CHALLENGE" && majors.length === 0 && ok.every((t) => Array.isArray(t.tail.targets) && t.tail.targets.length === 0)) {
+      stop = "nothing_to_challenge";
+    }
     else if (type !== "CHALLENGE" && stances.every((s) => s === "revised" || s === "conceded") && d.score < DIVERGENCE_THRESHOLD) stop = "converged";
     else if (type !== "CHALLENGE" && Math.abs(d.score - prevD) < STABLE_DELTA && stances.every((s) => s !== "revised" && s !== "conceded")) stop = "stable";
     else if (deps.mode === "collaborative" && d.score < DIVERGENCE_THRESHOLD) stop = "converged";

@@ -47,6 +47,75 @@ function outcomeFor(dFinal: number): Outcome {
   return "unresolved";
 }
 
+/** Turn `\\$` style escapes JSON doesn't allow into the plain character. */
+function fixEscapes(text: string): string {
+  return text.replace(/\\(?!["\\/bfnrtu])/g, "");
+}
+
+/** Close a JSON object that was cut off mid-way (token cap). Best effort. */
+export function closeTruncatedJson(text: string): string {
+  const stack: string[] = [];
+  let inString = false;
+  let escaped = false;
+  let lastSafe = -1;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{" || ch === "[") stack.push(ch === "{" ? "}" : "]");
+    else if (ch === "}" || ch === "]") {
+      stack.pop();
+      lastSafe = i;
+    } else if (ch === ",") lastSafe = i - 1;
+  }
+  if (!stack.length && !inString) return text;
+  // Cut back to the last complete value, then close what is still open.
+  let head = lastSafe >= 0 ? text.slice(0, lastSafe + 1) : text;
+  head = head.replace(/[,:\s]+$/, "");
+  const reopen: string[] = [];
+  inString = false;
+  escaped = false;
+  for (const ch of head) {
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{" || ch === "[") reopen.push(ch === "{" ? "}" : "]");
+    else if (ch === "}" || ch === "]") reopen.pop();
+  }
+  return head + reopen.reverse().join("");
+}
+
+/** Parse the first JSON object in a model reply, tolerating fences, bad escapes and truncation. */
+export function parseLooseJson(raw: string): Record<string, unknown> | null {
+  const text = raw.replace(/```(?:json)?/gi, "");
+  const start = text.indexOf("{");
+  if (start < 0) return null;
+  const end = text.lastIndexOf("}");
+  const tries: string[] = [];
+  if (end > start) tries.push(text.slice(start, end + 1));
+  tries.push(closeTruncatedJson(text.slice(start).trim()));
+  for (const candidate of tries) {
+    for (const value of [candidate, fixEscapes(candidate)]) {
+      try {
+        const data = JSON.parse(value);
+        if (data && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
+      } catch {
+        // try the next repair
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Parse the synthesizer's JSON. `aIs` says which host was shown as "A".
  * Returns null when the reply is not usable.
@@ -58,16 +127,8 @@ export function parseSynthesis(
   question: string,
   unconcededMajor: boolean,
 ): Synthesis | null {
-  const text = String(raw || "");
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  let data: Record<string, unknown>;
-  try {
-    data = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
+  const data = parseLooseJson(String(raw || ""));
+  if (!data) return null;
   const clean = (value: unknown, max = 600) => scrubModelNames(str(value, max), question);
   const answer = clean(data.answer, 1200);
   if (!answer) return null;
