@@ -120,13 +120,14 @@ describe("model lab access", () => {
     const html = await res!.text();
     expect(html).toContain("Henad model lab");
     expect(html).toContain("Flash (current Henad)");
+    expect(html).toContain("GLM 4.7 Flash (Nous)");
     expect(html).not.toContain(KEY);
     expect(html).toContain('name="robots" content="noindex,nofollow"');
   });
 });
 
 describe("model lab compare", () => {
-  it("uses the fixed Henad persona with tools off and returns all four models", async () => {
+  it("uses the fixed Henad persona with tools off and returns every lab model", async () => {
     const seen: string[] = [];
     const systems: string[] = [];
     const ai: AiLike = {
@@ -150,7 +151,7 @@ describe("model lab compare", () => {
     );
     expect(res?.status).toBe(200);
     const body = (await res!.json()) as { results: Array<{ label: string; model: string; text: string; ms: number }> };
-    expect(body.results).toHaveLength(4);
+    expect(body.results).toHaveLength(LAB_MODELS.length);
     expect(body.results.map((item) => item.label)).toEqual(LAB_MODELS.map((item) => item.label));
     expect(seen.sort()).toEqual(LAB_MODELS.map((item) => item.id).sort());
     expect(systems[0]).toContain(SYSTEM_PROMPT);

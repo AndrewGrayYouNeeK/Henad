@@ -3,7 +3,7 @@
  * different model so they genuinely think differently:
  *
  * - Henad (he/him, "HEN-add"): DeepSeek V4.1 Flash. Big picture, logic, systems.
- * - Nous (she/her): GLM-5.3 (Zhipu / Z.ai), backup Gemma 4 26B (Google). Intuitive, human, creative, practical,
+ * - Nous (she/her): GLM-4.7 Flash (Zhipu / Z.ai), backup Gemma 4 26B (Google). Intuitive, human, creative, practical,
  *   empathetic. She adds to Henad when she has something useful, never contrarian.
  *
  * The co-host's name lives ONLY in CO_HOST_NAME (and the frontend's mirror in
@@ -25,18 +25,18 @@ export type HostChoice = HostId | "both";
  */
 export const HENAD_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 /**
- * Co-host model: GLM-5.3 from Zhipu (Z.ai), a different family from both of
- * Henad's models (DeepSeek main, GPT-OSS backup). 8.5/10 in research/model-compare,
- * about 40 neurons (~$0.0004) an answer, native tool calls work.
+ * Co-host model: GLM-4.7 Flash from Zhipu (Z.ai), a fast dialogue model in a
+ * different family from both of Henad's models (DeepSeek main, GPT-OSS backup).
+ * Native tool calls work. Gemma 4 stays the opener and the backup.
  */
-export const COHOST_MODEL = "@cf/zai-org/glm-5.3";
+export const COHOST_MODEL = "@cf/zai-org/glm-4.7-flash";
 /** Co-host backup when GLM errors: Google's Gemma 4 26B (fast, ~3 neurons an answer). */
 export const COHOST_FALLBACK_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
 /** The co-host's quick opener model (she speaks first while Henad works). */
 export const COHOST_OPENER_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
-/** Opener: Gemma 4 first (fast), GLM-5.3 if Gemma errors. */
+/** Opener: Gemma 4 first (fast), GLM-4.7 Flash if Gemma errors. */
 export function resolveCohostOpenerModels(env: {
   NEURAL_FORGE_COHOST_OPENER_MODEL?: string;
   NEURAL_FORGE_COHOST_MODEL?: string;
@@ -97,6 +97,7 @@ export function modelCredit(modelId: string | undefined | null): ModelCredit | n
   if (id.includes("llama-3.3-70b")) return { name: "Llama 3.3 70B", releasedBy: "Meta", maker: "Meta" };
   if (id.includes("llama")) return { name: "Llama", releasedBy: "Meta", maker: "Meta" };
   if (id.includes("gemma-4")) return { name: "Gemma 4", releasedBy: "Google", maker: "Google" };
+  if (id.includes("glm-4.7")) return { name: "GLM-4.7 Flash", releasedBy: "Zhipu (Z.ai)", maker: "Zhipu" };
   if (id.includes("glm-5.3")) return { name: "GLM-5.3", releasedBy: "Zhipu (Z.ai)", maker: "Zhipu" };
   if (id.includes("glm")) return { name: "GLM", releasedBy: "Zhipu (Z.ai)", maker: "Zhipu" };
   return null;

@@ -423,8 +423,15 @@ export function isPlanningSentence(sentence: string): boolean {
  * six planning sentences/lines. When nothing but planning is left, returns ""
  * so callers treat it as "no answer" (retry / fallback) instead of showing it.
  */
+/** Drop leaked chain-of-thought tags some reasoning models wrap around hidden text. */
+export function stripThinkTags(text: string): string {
+  let value = String(text || "").replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, " ");
+  value = value.replace(/<\/?think\b[^>]*>/gi, " ");
+  return value.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/[ \t]{2,}/g, " ").trim();
+}
+
 export function stripLeadingPlanning(text: string): string {
-  let rest = text.trim();
+  let rest = stripThinkTags(text);
   let stripped = false;
   for (let pass = 0; pass < 6 && rest; pass += 1) {
     const { head, rest: next } = firstSentence(rest);
@@ -432,7 +439,7 @@ export function stripLeadingPlanning(text: string): string {
     stripped = true;
     rest = next;
   }
-  return stripped ? rest : text.trim();
+  return rest;
 }
 
 function visibleAnswer(text: string, reasoning: string[]): string {
@@ -569,7 +576,14 @@ export function chatInputs(
  */
 export function chatModelExtras(model: string): Record<string, unknown> {
   if (model.includes("deepseek")) return { chat_template_kwargs: { thinking: false } };
-  // GLM-5.3 (the co-host) keeps reasoning low so the answer fits the budget.
+  // GLM models can spend the token budget on hidden thinking. Keep reasoning
+  // low, and turn thinking off on GLM-4.7 Flash so it does not leak into the reply.
+  if (model.includes("glm-4.7")) {
+    return {
+      reasoning_effort: "low",
+      chat_template_kwargs: { enable_thinking: false, thinking: false },
+    };
+  }
   if (model.includes("glm-")) return { reasoning_effort: "low" };
   // Gemma 4 (the co-host's backup) thinks unless told not to.
   if (model.includes("gemma-4")) return { chat_template_kwargs: { enable_thinking: false } };
