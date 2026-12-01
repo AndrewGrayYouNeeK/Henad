@@ -425,13 +425,17 @@ export function isPlanningSentence(sentence: string): boolean {
  */
 /** Drop leaked chain-of-thought tags some reasoning models wrap around hidden text. */
 export function stripThinkTags(text: string): string {
-  let value = String(text || "").replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, " ");
-  value = value.replace(/<\/?think\b[^>]*>/gi, " ");
-  return value.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/[ \t]{2,}/g, " ").trim();
+  const raw = String(text || "");
+  const value = raw
+    .replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, "\n")
+    .replace(/<\/?think\b[^>]*>/gi, "");
+  if (value === raw) return raw;
+  return value.replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export function stripLeadingPlanning(text: string): string {
-  let rest = stripThinkTags(text);
+  const cleaned = stripThinkTags(text);
+  let rest = cleaned.trim();
   let stripped = false;
   for (let pass = 0; pass < 6 && rest; pass += 1) {
     const { head, rest: next } = firstSentence(rest);
@@ -439,7 +443,8 @@ export function stripLeadingPlanning(text: string): string {
     stripped = true;
     rest = next;
   }
-  return rest;
+  if (stripped) return rest;
+  return cleaned === String(text || "") ? text.trim() : cleaned.trim();
 }
 
 function visibleAnswer(text: string, reasoning: string[]): string {
