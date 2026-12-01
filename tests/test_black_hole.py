@@ -48,3 +48,25 @@ def test_compact_header_reserves_space_after_trademark() -> None:
     idx = css.find(needle)
     assert idx != -1
     assert "padding-right: 0.65em" in css[idx : idx + 220]
+
+
+def test_nous_uses_old_logo_black_hole_for_small_icons() -> None:
+    """Nous's name avatar uses the old-logo black hole, not a CSS blob."""
+    client = TestClient(app)
+    html = client.get("/assets/index.html").text
+    assert "/assets/brand/nous-symbol-256.webp" in html
+    assert "nebula-core" not in html
+    # Henad's coil / wordmark logo is not part of this change.
+    assert "/assets/brand/henad-symbol-256.webp" not in html
+    assert "henad-wordmark" not in html
+    app_js = client.get("/assets/app.js").text
+    assert "/assets/brand/nous-symbol-256.webp" in app_js
+    assert "nebula-core" not in app_js
+    assert "/assets/brand/henad-o.webp" in app_js
+    assert "/assets/brand/henad-symbol-256.webp" not in app_js
+    for size in (256, 512):
+        png = client.get(f"/assets/brand/nous-symbol-{size}.png")
+        webp = client.get(f"/assets/brand/nous-symbol-{size}.webp")
+        assert png.status_code == 200
+        assert webp.status_code == 200
+        assert png.headers["content-type"].startswith("image/")
