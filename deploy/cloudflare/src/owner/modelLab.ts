@@ -26,13 +26,15 @@ export const MODEL_LAB_COOKIE = "henad_model_lab";
 export const MODEL_LAB_DAILY_IP = 12;
 export const MODEL_LAB_DAILY_GLOBAL = 20;
 export const MODEL_LAB_MAX_TOKENS = 400;
-export const MODEL_LAB_RESERVE_NEURONS = 400;
+export const MODEL_LAB_RESERVE_NEURONS = 700;
 export const MODEL_LAB_MODEL_TIMEOUT_MS = 25_000;
 
 export const LAB_MODELS: Array<{ id: string; label: string }> = [
-  { id: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", label: "Flash (current Henad)" },
+  { id: "@cf/qwen/qwen3.8-27b", label: "Qwen 3.8 27B (Henad)" },
+  { id: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", label: "Flash (previous Henad)" },
   { id: "@cf/openai/gpt-oss-120b", label: "GPT-OSS 120B" },
   { id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", label: "Llama 3.3 70B" },
+  { id: "@cf/zai-org/glm-4.7-flash", label: "GLM 4.7 Flash (Nous)" },
   { id: "@cf/zai-org/glm-5.3", label: "GLM 5.3" },
 ];
 
@@ -234,7 +236,7 @@ function labPage(): Response {
     button { padding: 10px 16px; border: 0; border-radius: 10px; background: #e8c872; color: #1a1406; font-weight: 700; cursor: pointer; }
     button:disabled { opacity: 0.6; cursor: wait; }
     .err { color: #ff8d8d; margin: 0 0 16px; }
-    .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
     article { background: #16161c; border: 1px solid #2a2a33; border-radius: 12px; padding: 12px 14px; min-height: 8rem; display: flex; flex-direction: column; gap: 8px; }
     article h2 { font-size: 0.95rem; margin: 0; color: #e8c872; }
     article .meta { font-size: 0.8rem; color: #8e8a82; }
@@ -246,17 +248,19 @@ function labPage(): Response {
 <body>
   <main>
     <h1>Henad model lab</h1>
-    <p class="note">Private page for you only. Type one question and compare four answers, each using Henad's current persona. Tools are off so you can hear the voice, not a data dump. Model names are shown only here, never on the public site. Limited to 12 comparisons a day so it stays inside the monthly budget.</p>
+    <p class="note">Private page for you only. Type one question and compare answers, each using Henad's current persona. GLM 4.7 Flash is also Nous's new model. Tools are off so you can hear the voice, not a data dump. Model names are shown only here, never on the public site. Limited to 12 comparisons a day so it stays inside the monthly budget. Six models run per compare.</p>
     <form id="f">
       <textarea id="q" required maxlength="500" placeholder="what's up"></textarea>
       <button type="submit" id="go">Compare</button>
     </form>
     <p class="err" id="err" hidden></p>
     <div class="grid" id="grid">
-      <article><h2>Flash (current Henad)</h2><div class="meta">current</div><div class="body"></div></article>
+      <article><h2>Qwen 3.8 27B (Henad)</h2><div class="meta">Henad's new model</div><div class="body"></div></article>
+      <article><h2>Flash (previous Henad)</h2><div class="meta">previous</div><div class="body"></div></article>
       <article><h2>GPT-OSS 120B</h2><div class="meta">candidate</div><div class="body"></div></article>
       <article><h2>Llama 3.3 70B</h2><div class="meta">candidate</div><div class="body"></div></article>
-      <article><h2>GLM 5.3</h2><div class="meta">Nous's model, for Henad's voice</div><div class="body"></div></article>
+      <article><h2>GLM 4.7 Flash (Nous)</h2><div class="meta">Nous's new model</div><div class="body"></div></article>
+      <article><h2>GLM 5.3</h2><div class="meta">Nous's previous model</div><div class="body"></div></article>
     </div>
   </main>
   <script>

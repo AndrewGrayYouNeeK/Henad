@@ -2,8 +2,8 @@
  * Henad's co-host. Two AI hosts answer every question side by side, each on a
  * different model so they genuinely think differently:
  *
- * - Henad (he/him, "HEN-add"): DeepSeek V4.1 Flash. Big picture, logic, systems.
- * - Nous (she/her): GLM-5.3 (Zhipu / Z.ai), backup Gemma 4 26B (Google). Intuitive, human, creative, practical,
+ * - Henad (he/him, "HEN-add"): Qwen 3.8 27B. Big picture, logic, systems.
+ * - Nous (she/her): GLM-4.7 Flash (Zhipu / Z.ai), backup Gemma 4 26B (Google). Intuitive, human, creative, practical,
  *   empathetic. She adds to Henad when she has something useful, never contrarian.
  *
  * The co-host's name lives ONLY in CO_HOST_NAME (and the frontend's mirror in
@@ -20,23 +20,23 @@ export type HostId = "henad" | "cohost";
 export type HostChoice = HostId | "both";
 
 /**
- * Henad's model: DeepSeek V4.1 Flash, the top scorer in research/model-compare
- * (9.1/10). Production sets it through NEURAL_FORGE_AI_MODEL in wrangler.jsonc.
+ * Henad's model: Qwen 3.8 27B. Production sets it through NEURAL_FORGE_AI_MODEL
+ * in wrangler.jsonc. GPT-OSS 120B stays the backup.
  */
-export const HENAD_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
+export const HENAD_MODEL = "@cf/qwen/qwen3.8-27b";
 /**
- * Co-host model: GLM-5.3 from Zhipu (Z.ai), a different family from both of
- * Henad's models (DeepSeek main, GPT-OSS backup). 8.5/10 in research/model-compare,
- * about 40 neurons (~$0.0004) an answer, native tool calls work.
+ * Co-host model: GLM-4.7 Flash from Zhipu (Z.ai), a fast dialogue model in a
+ * different family from both of Henad's models (Qwen 3.8 27B main, GPT-OSS backup).
+ * Native tool calls work. Gemma 4 stays the opener and the backup.
  */
-export const COHOST_MODEL = "@cf/zai-org/glm-5.3";
+export const COHOST_MODEL = "@cf/zai-org/glm-4.7-flash";
 /** Co-host backup when GLM errors: Google's Gemma 4 26B (fast, ~3 neurons an answer). */
 export const COHOST_FALLBACK_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
 /** The co-host's quick opener model (she speaks first while Henad works). */
 export const COHOST_OPENER_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
-/** Opener: Gemma 4 first (fast), GLM-5.3 if Gemma errors. */
+/** Opener: Gemma 4 first (fast), GLM-4.7 Flash if Gemma errors. */
 export function resolveCohostOpenerModels(env: {
   NEURAL_FORGE_COHOST_OPENER_MODEL?: string;
   NEURAL_FORGE_COHOST_MODEL?: string;
@@ -89,6 +89,9 @@ export type ModelCredit = { name: string; releasedBy: string; maker: string };
 export function modelCredit(modelId: string | undefined | null): ModelCredit | null {
   const id = String(modelId || "").toLowerCase();
   if (!id) return null;
+  if (id.includes("qwen3.8") || id.includes("qwen3-8-27b") || id.includes("qwen3.8-27b")) {
+    return { name: "Qwen 3.8 27B", releasedBy: "Qwen", maker: "Alibaba" };
+  }
   if (id.includes("deepseek-v4.1-flash")) return { name: "DeepSeek V4.1 Flash", releasedBy: "DeepSeek", maker: "DeepSeek" };
   if (id.includes("deepseek")) return { name: "DeepSeek", releasedBy: "DeepSeek", maker: "DeepSeek" };
   if (id.includes("gpt-oss-120b")) return { name: "GPT-OSS 120B", releasedBy: "OpenAI", maker: "OpenAI" };
@@ -97,6 +100,7 @@ export function modelCredit(modelId: string | undefined | null): ModelCredit | n
   if (id.includes("llama-3.3-70b")) return { name: "Llama 3.3 70B", releasedBy: "Meta", maker: "Meta" };
   if (id.includes("llama")) return { name: "Llama", releasedBy: "Meta", maker: "Meta" };
   if (id.includes("gemma-4")) return { name: "Gemma 4", releasedBy: "Google", maker: "Google" };
+  if (id.includes("glm-4.7")) return { name: "GLM-4.7 Flash", releasedBy: "Zhipu (Z.ai)", maker: "Zhipu" };
   if (id.includes("glm-5.3")) return { name: "GLM-5.3", releasedBy: "Zhipu (Z.ai)", maker: "Zhipu" };
   if (id.includes("glm")) return { name: "GLM", releasedBy: "Zhipu (Z.ai)", maker: "Zhipu" };
   return null;
@@ -123,14 +127,14 @@ export function hostIdentityInstruction(host: HostId): string {
   if (host === "cohost") {
     return (
       `Identity: you are ${CO_HOST_NAME}, built by YouNeeK (Andrew Gray). ` +
-      `If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Claude, or any other model or company, ` +
+      `If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Qwen, Claude, or any other model or company, ` +
       `say it in your own warm first-person voice: you are ${CO_HOST_NAME}, and you were created by and are owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). ` +
       "Never name an underlying model or provider."
     );
   }
   return (
     "Identity: you are Henad™, built by YouNeeK (Andrew Gray). " +
-    "If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Claude, or any other model or company, " +
+    "If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Qwen, Claude, or any other model or company, " +
     "say plainly that Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). " +
     "Never name an underlying model or provider."
   );

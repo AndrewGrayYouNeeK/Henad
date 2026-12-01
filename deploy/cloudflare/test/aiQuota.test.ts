@@ -15,6 +15,7 @@ import {
   chatMode,
   estimateNeurons,
   extractModelText,
+  stripThinkTags,
   runChatModel,
   sanitizeFacts,
   sanitizeQuestion,
@@ -136,6 +137,10 @@ describe("AI quota", () => {
     expect(
       extractModelText({ response: "Need to respond.\nThe high is 72°F." }),
     ).toBe("The high is 72°F.");
+    expect(stripThinkTags("<think>hidden plan</think>Hey, I am Nous.")).toBe("Hey, I am Nous.");
+    expect(extractModelText({ response: "<think>step one\nstep two</think>Short and sweet." })).toBe(
+      "Short and sweet.",
+    );
   });
 
   it("allows casual profanity and still forbids harm and secrets", () => {

@@ -47,7 +47,7 @@ describe("two hosts", () => {
   });
 
   it("puts the co-host on a different model from Henad, with her own voice", () => {
-    expect(HENAD_MODEL).toContain("deepseek-v4.1-flash");
+    expect(HENAD_MODEL).toBe("@cf/qwen/qwen3.8-27b");
     expect(COHOST_MODEL).not.toBe(HENAD_MODEL);
     expect(COHOST_MODEL).not.toBe(PRIMARY_MODEL);
     expect(resolveCohostModels({}).primary).toBe(COHOST_MODEL);
@@ -68,7 +68,7 @@ describe("two hosts", () => {
     expect(agentSystemPrompt("unhinged", false, undefined, "cohost")).toContain(`You are ${CO_HOST_NAME} in unhinged mode`);
   });
 
-  it("turns DeepSeek hidden thinking off and prices it from its own rates", () => {
+  it("turns Qwen 3.8 thinking off, keeps DeepSeek thinking off, and prices Qwen from its own rates", () => {
     const inputs = buildAgentInputs({
       model: HENAD_MODEL,
       system: "s",
@@ -79,10 +79,17 @@ describe("two hosts", () => {
       allowTools: false,
       host: "cohost",
     });
-    expect(inputs.chat_template_kwargs).toEqual({ thinking: false });
+    expect(inputs.reasoning_effort).toBe("low");
+    expect(inputs.chat_template_kwargs).toEqual({ enable_thinking: false, thinking: false });
     // Her own saved lines reach her untagged; Henad's untagged lines are labelled.
     expect(JSON.stringify(inputs)).toContain('"content":"hi"');
-    expect(chatInputs(HENAD_MODEL, "s", "q", "normal").chat_template_kwargs).toEqual({ thinking: false });
+    expect(chatInputs(HENAD_MODEL, "s", "q", "normal")).toMatchObject({
+      reasoning_effort: "low",
+      chat_template_kwargs: { enable_thinking: false, thinking: false },
+    });
+    expect(chatInputs("@cf/deepseek-ai/deepseek-v4.1-flash-1017", "s", "q", "normal").chat_template_kwargs).toEqual({
+      thinking: false,
+    });
     expect(neuronRates(HENAD_MODEL).output).toBeGreaterThan(neuronRates(PRIMARY_MODEL).output);
   });
 
@@ -128,11 +135,15 @@ describe("two hosts", () => {
 });
 
 describe("co-host models and today's date", () => {
-  it("uses GLM-5.3 with low reasoning and Gemma 4 without thinking", async () => {
+  it("uses GLM-4.7 Flash with thinking off and Gemma 4 without thinking", async () => {
     const { chatModelExtras } = await import("../src/live/ai");
-    expect(COHOST_MODEL).toBe("@cf/zai-org/glm-5.3");
+    expect(COHOST_MODEL).toBe("@cf/zai-org/glm-4.7-flash");
     expect(resolveCohostModels({}).fallback).toBe("@cf/google/gemma-4-26b-a4b-it");
-    expect(chatModelExtras(COHOST_MODEL)).toEqual({ reasoning_effort: "low" });
+    expect(chatModelExtras(COHOST_MODEL)).toEqual({
+      reasoning_effort: "low",
+      chat_template_kwargs: { enable_thinking: false, thinking: false },
+    });
+    expect(chatModelExtras("@cf/zai-org/glm-5.3")).toEqual({ reasoning_effort: "low" });
     expect(chatModelExtras("@cf/google/gemma-4-26b-a4b-it")).toEqual({ chat_template_kwargs: { enable_thinking: false } });
     expect(cohostCreatorAnswer()).toContain("Andrew Gray");
     expect(cohostCreatorAnswer()).not.toMatch(/GLM|Gemma|DeepSeek|Llama/i);
@@ -174,7 +185,7 @@ describe("co-host opener", () => {
     const { resolveCohostOpenerModels, cohostOpenerBrief, henadOpenerNote, cohostBrief } = await import("../src/agent/hosts");
     expect(resolveCohostOpenerModels({})).toEqual({
       primary: "@cf/google/gemma-4-26b-a4b-it",
-      fallback: "@cf/zai-org/glm-5.3",
+      fallback: "@cf/zai-org/glm-4.7-flash",
     });
     expect(cohostOpenerBrief()).toContain("Henad gives the main, full answer");
     expect(henadOpenerNote("They mean Super Bowl LX.")).toContain("They mean Super Bowl LX.");
@@ -222,19 +233,19 @@ describe("fast Talk models", () => {
       NEURAL_FORGE_TALK_MODEL_HENAD: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
       NEURAL_FORGE_TALK_MODEL_COHOST: "@cf/google/gemma-4-26b-a4b-it",
     };
-    const henad = { primary: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", fallback: "@cf/openai/gpt-oss-120b" };
+    const henad = { primary: "@cf/qwen/qwen3.8-27b", fallback: "@cf/openai/gpt-oss-120b" };
     expect(withTalkModel(henad, talkModelFor("henad", env))).toEqual({
       primary: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
-      fallback: "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+      fallback: "@cf/qwen/qwen3.8-27b",
     });
     // Her opener already runs on Gemma: the fallback stays GLM, not Gemma twice.
     expect(withTalkModel(resolveCohostOpenerModels({}), talkModelFor("cohost", env))).toEqual({
       primary: "@cf/google/gemma-4-26b-a4b-it",
-      fallback: "@cf/zai-org/glm-5.3",
+      fallback: "@cf/zai-org/glm-4.7-flash",
     });
     expect(withTalkModel(resolveCohostModels({}), talkModelFor("cohost", env))).toEqual({
       primary: "@cf/google/gemma-4-26b-a4b-it",
-      fallback: "@cf/zai-org/glm-5.3",
+      fallback: "@cf/zai-org/glm-4.7-flash",
     });
     expect(withTalkModel(henad, null)).toBe(henad);
   });
@@ -301,7 +312,7 @@ describe("creator line never names the underlying model", () => {
         owner: true,
         safety: false,
         host: "cohost",
-        models: { primary: "@cf/google/gemma-4-26b-a4b-it", fallback: "@cf/zai-org/glm-5.3" },
+        models: { primary: "@cf/google/gemma-4-26b-a4b-it", fallback: "@cf/zai-org/glm-4.7-flash" },
         toolContext: { question: "Who made you?", visitor: {}, fetchContainer: async () => ({ status: 503, json: {} }), authHeaders: {}, memoryScope: "ip:t", db: openDb } as never,
       });
     const onGemma = await turn(null);
@@ -309,7 +320,7 @@ describe("creator line never names the underlying model", () => {
     expect(onGemma.text).not.toMatch(/Gemma|GLM|Google|Zhipu|OpenAI/i);
     expect(seenSystems.some((text) => /runs on Gemma|runs on GLM/i.test(text))).toBe(false);
     const onGlm = await turn("@cf/google/gemma-4-26b-a4b-it");
-    expect(onGlm.modelId).toBe("@cf/zai-org/glm-5.3");
+    expect(onGlm.modelId).toBe("@cf/zai-org/glm-4.7-flash");
     expect(onGlm.text).toContain("I was created by and am owned by Andrew Gray");
     expect(onGlm.text).not.toMatch(/Gemma|GLM-5|Google|Zhipu/i);
   });
@@ -363,7 +374,7 @@ describe("co-host quality", () => {
         safety: false,
         host: "cohost",
         noTools: true,
-        models: { primary: "@cf/google/gemma-4-26b-a4b-it", fallback: "@cf/zai-org/glm-5.3" },
+        models: { primary: "@cf/google/gemma-4-26b-a4b-it", fallback: "@cf/zai-org/glm-4.7-flash" },
         toolContext: { question: "q", visitor: {}, fetchContainer: async () => ({ status: 503, json: {} }), authHeaders: {}, memoryScope: "ip:t", db: openDb } as never,
       });
     const spoken = await turn("Nous: Pack a layer, Texas weather changes its mind fast.");

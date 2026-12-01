@@ -1,7 +1,7 @@
 /**
- * Henad's chat model comes from NEURAL_FORGE_AI_MODEL (production: DeepSeek V4.1
- * Flash, see agent/hosts.ts); PRIMARY_MODEL below is the code default and the
- * co-host's model. The pricing notes below were written for GPT-OSS 120B.
+ * Henad's chat model comes from NEURAL_FORGE_AI_MODEL (production: Qwen 3.8 27B,
+ * see agent/hosts.ts); PRIMARY_MODEL below is the code default and his
+ * backup (GPT-OSS 120B). The pricing notes below were written for GPT-OSS 120B.
  *
  * Workers Paid is $5/month and includes 10,000 neurons per day. Neurons past
  * that cost $0.011 per 1,000. GPT-OSS 120B is 31,818 neurons per million
@@ -42,9 +42,12 @@ export const PRIMARY_INPUT_NEURONS_PER_M = 31818;
 export const PRIMARY_OUTPUT_NEURONS_PER_M = 68182;
 export const FALLBACK_INPUT_NEURONS_PER_M = 4119;
 export const FALLBACK_OUTPUT_NEURONS_PER_M = 34868;
-/** DeepSeek V4.1 Flash (the co-host), measured from live `usage.neurons`. */
+/** DeepSeek V4.1 Flash, measured from live `usage.neurons`. */
 export const DEEPSEEK_INPUT_NEURONS_PER_M = 27273;
 export const DEEPSEEK_OUTPUT_NEURONS_PER_M = 109091;
+/** Qwen 3.8 27B (Henad's main model). Official Workers AI neuron rates. */
+export const QWEN38_INPUT_NEURONS_PER_M = 40909;
+export const QWEN38_OUTPUT_NEURONS_PER_M = 290909;
 export const INPUT_NEURONS_PER_M = PRIMARY_INPUT_NEURONS_PER_M;
 export const OUTPUT_NEURONS_PER_M = PRIMARY_OUTPUT_NEURONS_PER_M;
 
@@ -126,6 +129,9 @@ export function utcDay(at = new Date()): string {
 export function neuronRates(model: string): { input: number; output: number } {
   if (model === FALLBACK_MODEL) {
     return { input: FALLBACK_INPUT_NEURONS_PER_M, output: FALLBACK_OUTPUT_NEURONS_PER_M };
+  }
+  if (model.includes("qwen3.8") || model.includes("qwen3.8-27b")) {
+    return { input: QWEN38_INPUT_NEURONS_PER_M, output: QWEN38_OUTPUT_NEURONS_PER_M };
   }
   if (model.includes("deepseek")) {
     return { input: DEEPSEEK_INPUT_NEURONS_PER_M, output: DEEPSEEK_OUTPUT_NEURONS_PER_M };
@@ -340,7 +346,7 @@ export const SYSTEM_PROMPT =
   "If you are not sure, say so. Do not invent live weather or prices. " +
   "Only look up or mention live weather, market prices, the moon, space, or forecasts when the person actually asked about those. Never bring them up unprompted. " +
   "Never read raw data, a tool result, or a report aloud. Talk like a real, natural person: short, plain, funny only when it lands. If they asked for a number, weave it into ordinary speech. " +
-  "Identity: you are Henad™, built by YouNeeK (Andrew Gray). If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Claude, or any other model or company, say plainly that Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). Never name an underlying model or provider. " +
+  "Identity: you are Henad™, built by YouNeeK (Andrew Gray). If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Qwen, Claude, or any other model or company, say plainly that Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). Never name an underlying model or provider. " +
   "Examples:\n" +
   "User: tell me about black holes\n" +
   "Assistant: A black hole is a spot in space where gravity is so strong that nothing, not even light, gets back out. Picture a bathtub drain for the universe: stars that run out of fuel collapse and squeeze down until they make one. Past the edge, called the event horizon, there's no going back, kind of like replying all. Nobody has ever gotten their keys back from one.\n" +
@@ -423,8 +429,19 @@ export function isPlanningSentence(sentence: string): boolean {
  * six planning sentences/lines. When nothing but planning is left, returns ""
  * so callers treat it as "no answer" (retry / fallback) instead of showing it.
  */
+/** Drop leaked chain-of-thought tags some reasoning models wrap around hidden text. */
+export function stripThinkTags(text: string): string {
+  const raw = String(text || "");
+  const value = raw
+    .replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, "\n")
+    .replace(/<\/?think\b[^>]*>/gi, "");
+  if (value === raw) return raw;
+  return value.replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export function stripLeadingPlanning(text: string): string {
-  let rest = text.trim();
+  const cleaned = stripThinkTags(text);
+  let rest = cleaned.trim();
   let stripped = false;
   for (let pass = 0; pass < 6 && rest; pass += 1) {
     const { head, rest: next } = firstSentence(rest);
@@ -432,7 +449,8 @@ export function stripLeadingPlanning(text: string): string {
     stripped = true;
     rest = next;
   }
-  return stripped ? rest : text.trim();
+  if (stripped) return rest;
+  return cleaned === String(text || "") ? text.trim() : cleaned.trim();
 }
 
 function visibleAnswer(text: string, reasoning: string[]): string {
@@ -568,8 +586,22 @@ export function chatInputs(
  * default and spends the whole token budget on hidden reasoning, so turn it off.
  */
 export function chatModelExtras(model: string): Record<string, unknown> {
+  // Qwen 3.8 27B (Henad) defaults to xhigh reasoning; turn thinking off and keep it low.
+  if (model.includes("qwen3.8") || model.includes("qwen3.8-27b")) {
+    return {
+      reasoning_effort: "low",
+      chat_template_kwargs: { enable_thinking: false, thinking: false },
+    };
+  }
   if (model.includes("deepseek")) return { chat_template_kwargs: { thinking: false } };
-  // GLM-5.3 (the co-host) keeps reasoning low so the answer fits the budget.
+  // GLM models can spend the token budget on hidden thinking. Keep reasoning
+  // low, and turn thinking off on GLM-4.7 Flash so it does not leak into the reply.
+  if (model.includes("glm-4.7")) {
+    return {
+      reasoning_effort: "low",
+      chat_template_kwargs: { enable_thinking: false, thinking: false },
+    };
+  }
   if (model.includes("glm-")) return { reasoning_effort: "low" };
   // Gemma 4 (the co-host's backup) thinks unless told not to.
   if (model.includes("gemma-4")) return { chat_template_kwargs: { enable_thinking: false } };
