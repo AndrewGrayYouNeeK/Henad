@@ -62,10 +62,16 @@ def test_nous_uses_old_logo_black_hole_for_small_icons() -> None:
     assert "/assets/brand/henad-symbol-256.webp" not in html
     assert "henad-wordmark" not in html
     app_js = client.get("/assets/app.js").text
-    assert "/assets/brand/nous-symbol-256.webp" in app_js
     assert "nebula-core" not in app_js
-    assert "/assets/brand/henad-o.webp" in app_js
+    # Small name glyphs are the host SVGs, not the photo avatars.
+    css = client.get("/assets/duo.css").text
+    assert "henad-host.svg" in css
+    assert "nous-host.svg" in css
+    assert "/assets/brand/henad-o.webp" not in app_js
+    assert "/assets/brand/nous-symbol-256.webp" not in app_js
     assert "/assets/brand/henad-symbol-256.webp" not in app_js
+    assert client.get("/assets/brand/henad-host.svg").status_code == 200
+    assert client.get("/assets/brand/nous-host.svg").status_code == 200
     for size in (256, 512):
         png = client.get(f"/assets/brand/nous-symbol-{size}.png")
         webp = client.get(f"/assets/brand/nous-symbol-{size}.webp")

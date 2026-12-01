@@ -1528,7 +1528,15 @@ function renderHostPicker() {
     button.className = `host-pick host-pick-${choice.key}`;
     button.setAttribute("role", "radio");
     button.setAttribute("aria-checked", choice.key === current ? "true" : "false");
-    button.textContent = choice.label;
+    if (choice.key === "both") {
+      const marks = document.createElement("span");
+      marks.className = "host-pick-marks";
+      marks.append(hostPickMark("henad"), hostPickMark("cohost"));
+      button.append(marks);
+    } else {
+      button.append(hostPickMark(choice.key === "cohost" ? "cohost" : "henad"));
+    }
+    button.append(document.createTextNode(choice.label));
     button.title =
       choice.key === "both"
         ? `Henad™ and ${CO_HOST_NAME} both answer`
@@ -1565,17 +1573,17 @@ function hostVoiceKey(hostId) {
   return hostId === "cohost" ? "female" : "gq";
 }
 
+function hostPickMark(hostId) {
+  const mark = document.createElement("span");
+  mark.className = `host-pick-mark host-pick-mark-${hostId === "cohost" ? "cohost" : "henad"}`;
+  mark.setAttribute("aria-hidden", "true");
+  return mark;
+}
+
 function hostAvatar(hostId) {
   const avatar = document.createElement("span");
   avatar.className = `host-avatar host-avatar-${hostId}`;
   avatar.setAttribute("aria-hidden", "true");
-  const img = document.createElement("img");
-  img.src =
-    hostId === "henad"
-      ? "/assets/brand/henad-o.webp"
-      : "/assets/brand/nous-symbol-256.webp";
-  img.alt = "";
-  avatar.append(img);
   return avatar;
 }
 
