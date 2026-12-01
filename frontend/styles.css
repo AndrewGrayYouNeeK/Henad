@@ -2110,23 +2110,29 @@ body:not(.has-chat) #chat-log {
   border-radius: 14px;
 }
 
-/* HN monogram: visible brand mark beside compact lockups,
-   stacked above large wordmarks, and in the iPhone top bar. */
+/* HN monogram: compact in the header / top bar, hero-sized
+   on the landing, greeting, and sign-in gate. */
 .hn-mark {
   display: block;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   object-fit: contain;
   flex: 0 0 auto;
   pointer-events: none;
 }
 .hn-mark-md {
-  width: 48px;
-  height: 48px;
+  width: 96px;
+  height: 96px;
 }
-.hn-mark-lg {
-  width: clamp(56px, 11vw, 80px);
-  height: clamp(56px, 11vw, 80px);
+.hn-mark-hero {
+  width: clamp(200px, 20vw, 280px);
+  height: clamp(200px, 20vw, 280px);
+}
+@media (max-width: 900px) {
+  .hn-mark-hero {
+    width: clamp(160px, 48vw, 200px);
+    height: clamp(160px, 48vw, 200px);
+  }
 }
 
 .hn-chrome {

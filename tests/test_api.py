@@ -932,12 +932,13 @@ class TestForecastDashboard:
             "The architecture of understanding."
         )
         assert 'rel="manifest"' in html
-        assert "/assets/brand/nous-o.webp" in html
-        assert "/assets/brand/nous-s.webp" in html
-        assert '<span class="sr-only">Nous</span>' in html
+        assert "/assets/brand/hn-monogram.webp" in html
+        assert "/assets/brand/henad-o.webp" in html
+        assert "/assets/brand/nous-symbol-256.webp" in html
+        assert 'alt="Henad"' in html
         assert 'role="img"' not in html
         assert "henad-a-legs" not in html
-        assert 'class="duo-lockup"' in html
+        assert 'class="duo-lockup"' not in html
         assert 'id="workspace-board"' in html
         assert 'id="chat-mode-btn"' in html
         assert "andrewgray@youneek.xyz" in html

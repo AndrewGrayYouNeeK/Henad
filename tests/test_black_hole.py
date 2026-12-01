@@ -12,10 +12,12 @@ def test_one_wordmark_black_hole_and_no_second_hole() -> None:
     # The extra standalone hole above the wordmark is gone.
     assert 'class="bh"' not in html
     assert "bh-disk" not in html
-    # Every lockup, including the app greeting, uses the layered black hole in the O.
-    assert html.count("nous-o-core") >= 6
-    assert html.count("nous-o-wrap") == html.count("nous-o-core")
-    assert 'class="duo-lockup greeting-wordmark"' in html
+    # The wordmark lockup is gone; the monogram is the on-page mark.
+    # Nous's small icon is still the old-logo black hole, not a second hole.
+    assert "nous-o-core" not in html
+    assert 'class="duo-lockup"' not in html
+    assert "/assets/brand/hn-monogram.webp" in html
+    assert "/assets/brand/nous-symbol-256.webp" in html
     assert "henad-a-legs" not in html
 
 

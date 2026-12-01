@@ -9,19 +9,18 @@ from src.api import app
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 
 
-def test_nous_wordmark_is_real_text_not_images_for_letters() -> None:
+def test_hn_monogram_is_the_visible_brand_mark() -> None:
     html = (FRONTEND / "index.html").read_text(encoding="utf-8")
     docs = (FRONTEND / "docs.html").read_text(encoding="utf-8")
     for page in (html, docs):
-        assert page.count('<span class="sr-only">Nous</span>') >= 1
-        assert 'role="img"' not in page
-        assert 'class="nous-wordmark-visual" aria-hidden="true"' in page
-        assert "nou-n" in page and "nou-u" in page
-        assert "nous-o-core" in page and "nous-s.webp" in page
-    # Every lockup on the main page, including the greeting, is accessible text.
-    assert html.count('<span class="sr-only">Nous</span>') >= 6
-    assert 'class="duo-lockup greeting-wordmark"' in html
-    assert html.count('<span class="lockup-space"> </span>') >= 12
+        assert "/assets/brand/hn-monogram.webp" in page
+        assert 'alt="Henad"' in page
+        assert 'class="duo-lockup"' not in page
+        assert 'class="nous-wordmark-visual"' not in page
+        assert '<span class="sr-only">Nous</span>' not in page
+    assert html.count('class="hn-mark hn-mark-hero"') == 3
+    assert 'id="landing-title"' in html
+    assert 'id="empty-greeting"' in html
 
 
 def test_wordmark_letters_are_css_content_not_dom_text() -> None:
@@ -93,7 +92,8 @@ def test_workspace_shell_is_served() -> None:
     client = TestClient(app)
     html = client.get("/assets/index.html").text
     assert 'id="workspace-board"' in html
-    assert '<span class="sr-only">Nous</span>' in html
+    assert 'alt="Henad"' in html
+    assert "/assets/brand/hn-monogram.webp" in html
     css = client.get("/assets/styles.css").text
     assert ".workspace-tablist" in css
     assert ".chat-mode-menu" in css
