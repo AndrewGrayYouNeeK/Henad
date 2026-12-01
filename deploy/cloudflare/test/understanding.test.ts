@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UNHINGED_PROMPT, type D1Like } from "../src/live/ai";
-import { UNDERSTANDING_STYLE, agentSystemPrompt, runAgentTurn } from "../src/agent/loop";
+import { UNDERSTANDING_STYLE, agentSystemPrompt, understandingStyleFor, runAgentTurn } from "../src/agent/loop";
 import { clearKnowledgeMemoryCache } from "../src/agent/knowledge";
 import { GUARD_MODEL } from "../src/agent/safety";
 import type { ToolContext } from "../src/agent/tools";
@@ -43,7 +43,11 @@ afterEach(() => {
 describe("default prompt: understanding, openness, creator", () => {
   it("adds understanding-first, openness and creator rules to the default mode only", () => {
     const normal = agentSystemPrompt("normal", true);
-    expect(normal).toContain(UNDERSTANDING_STYLE);
+    expect(normal).toContain(understandingStyleFor("henad"));
+    expect(normal).toContain("Never fetch or mention live data they did not ask for");
+    expect(agentSystemPrompt("normal", true, undefined, "cohost")).toContain(
+      "When numbers would make it clearer, use a data tool so a chart is attached.",
+    );
     expect(normal).toContain("go exactly one layer deeper");
     expect(normal).toContain("never dodge or refuse mainstream, controversial, political, or conspiracy topics");
     expect(normal).toContain("Andrew Gray, founder, owner and CEO of YouNeeK");

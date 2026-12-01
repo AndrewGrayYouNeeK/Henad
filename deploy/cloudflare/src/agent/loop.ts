@@ -30,6 +30,7 @@ import {
   type ChatMode,
   type D1Like,
 } from "../live/ai";
+import { detectMarketKind, isWeatherAsk } from "../live/kind";
 import { routeClearIntent } from "./intent";
 import {
   CO_HOST_NAME,
@@ -148,11 +149,12 @@ const JSON_PROTOCOL =
   "Never stop after the first step, and never say you will do something later: do it now with a tool, or say plainly that it cannot be done. " +
   "For simulate / scenario / cold snap / heat wave asks, use simulate_world with a named scenario (it rolls many days and compares against the baseline) rather than a one-step what_if. " +
   "If they ask for the JEPA / self-supervised world model, or which encoder works best, pass encoder: \"auto\" to simulate_world and report the PCA vs JEPA backtest numbers it returns. " +
-  "Do not stall on missing details: with no place given, weather tools use the visitor's location; with no series given, use the weather sample. " +
+  "Never call weather, market, moon, space, or forecast tools unless the person actually asked about those things. " +
+  "Do not stall on missing details for a question they did ask: if they asked about weather and gave no place, use the visitor's location; if they asked to forecast a series and named none, ask which series — never default to the weather sample just because no series was named. " +
   "Charts and CSV downloads are attached to your reply automatically from the tool data, so never claim you cannot draw a chart or make a file; just make sure the data tool ran. " +
   "Facts: for current events, news, recent changes, specific people, places, dates, numbers, or anything obscure you are not sure of, call web_search (or wiki_summary for 'what is / who was') BEFORE answering, then answer with short inline source links. " +
-  "Do not search for greetings, opinions, math, coding help, or explanations of well-known ideas you already know well. " +
-  "\nAfter tool results are provided, answer the user in plain language. " +
+  "Do not search for greetings, opinions, math, coding help, explanations of well-known ideas you already know well, or casual questions about you or the person. " +
+  "\nAfter tool results are provided, talk like a person in plain language. Use only the facts they asked for. Never read a raw dump, a table, or a report aloud. " +
   "Never invent live weather or prices. Never show tool JSON, planning, checklists, or hidden reasoning to the user.";
 
 const STRICT_TOOL_RETRY =
@@ -165,8 +167,22 @@ const STRICT_TOOL_RETRY =
 export function isSmallTalk(question: string): boolean {
   const text = question.replace(/\s+/g, " ").trim().toLowerCase();
   if (!text || text.length > 80) return false;
-  return /^(hey+|hi+|hello+|yo+|sup+|howdy+)([!.? ]|$)|^(good\s+(morning|afternoon|evening)|thanks|thank you|thx|ty|ok|okay|cool|bye|goodbye|see ya|what's up|whats up|how are you)([!.? ]|$)/i.test(
-    text,
+  // A casual opener must not hide a live-data ask ("hey, what's the weather?").
+  if (isWeatherAsk(text) || detectMarketKind(text)) return false;
+  if (
+    /\b(weather|forecast|temperature|price|stock|bitcoin|moon|asteroid)\b/i.test(text)
+  ) {
+    return false;
+  }
+  return (
+    /^(hey+|hi+|hello+|yo+|sup+|howdy+)\b/i.test(text) ||
+    /^(good\s+(morning|afternoon|evening)|thanks|thank you|thx|ty|ok|okay|cool|bye|goodbye|see ya)\b/i.test(
+      text,
+    ) ||
+    /^(what'?s\s+up|whats\s+up|what\s+up|how\s+are\s+you|how'?s\s+it\s+going|how\s+goes\s+it|what'?s\s+going\s+on|what\s+are\s+you\s+up\s+to)\b/i.test(
+      text,
+    ) ||
+    /^(tell me about yourself|who are you|what are you|what can you do|what do you do)\b/i.test(text)
   );
 }
 
@@ -185,8 +201,14 @@ export const UNDERSTANDING_STYLE =
 const HENAD_CREATOR_STYLE = UNDERSTANDING_STYLE.slice(UNDERSTANDING_STYLE.indexOf("Identity: "));
 
 /** The answer style for a host: the co-host gets her own creator line. */
+const HENAD_CHART_STYLE =
+  "When they ask for a chart, a forecast, or specific live numbers, use a data tool so a chart can be attached. Never fetch or mention live data they did not ask for. ";
+const DEFAULT_CHART_STYLE = "When numbers would make it clearer, use a data tool so a chart is attached. ";
+
 export function understandingStyleFor(host: HostId = "henad"): string {
-  if (host !== "cohost") return UNDERSTANDING_STYLE;
+  if (host !== "cohost") {
+    return UNDERSTANDING_STYLE.replace(DEFAULT_CHART_STYLE, HENAD_CHART_STYLE);
+  }
   return UNDERSTANDING_STYLE.replace(
     HENAD_CREATOR_STYLE,
     `Identity: you are ${CO_HOST_NAME}, built by YouNeeK (Andrew Gray). If asked who made you or what model you are, say exactly: ${cohostCreatorAnswer()} Never name an underlying model or provider.`,
@@ -248,7 +270,7 @@ export function todayNote(now: Date = new Date()): string {
     day: "numeric",
     timeZone: "UTC",
   });
-  return `Today's date is ${day} (UTC). Anything dated before today has already happened; use web_search for recent results instead of guessing.`;
+  return `Today's date is ${day} (UTC). Anything dated before today has already happened. If they asked for recent news or current results, use web_search instead of guessing; otherwise do not search or bring up current events or weather.`;
 }
 
 /** Budget for the tool-picking / small-talk step. */
@@ -358,7 +380,7 @@ export function buildAgentInputs(options: {
 
 /** Default-mode voice reminder appended to tool results (Unhinged keeps its own prompt). */
 export const NORMAL_TOOL_VOICE =
-  " Keep your usual voice: country smooth nerd, plain-spoken, the facts first. Humor only if it lands naturally inside the answer; never a random joke or a joke label.";
+  " Keep your usual voice: country smooth nerd, plain-spoken, like a real person. Weave in only the numbers they asked for; never read a raw dump or a report. Humor only if it lands naturally inside the answer; never a random joke or a joke label.";
 
 function toolNote(
   call: ParsedToolCall,
@@ -389,7 +411,7 @@ function toolNote(
     // The checklist note that follows says whether to call the next tool or answer.
     return `Tool result for ${call.name}:\n${JSON.stringify(payload).slice(0, 3500)}\nUse only these facts. Do not invent values. Never mention tool names or raw errors.${voice}`;
   }
-  return `Tool result for ${call.name}:\n${JSON.stringify(payload).slice(0, 3500)}\nUsing only these facts, answer the user directly. Lead with the key number or condition. Do not call another tool unless you still lack a required fact. Do not invent values. Never mention tool names or raw errors.${voice}`;
+  return `Tool result for ${call.name}:\n${JSON.stringify(payload).slice(0, 3500)}\nUsing only these facts, answer the user directly like a person talking, not a report. Use only the numbers they asked for, in plain speech. Do not call another tool unless you still lack a required fact. Do not invent values. Never mention tool names or raw errors.${voice}`;
 }
 
 async function reserveOrFail(
@@ -910,13 +932,35 @@ const NO_TOOL_NEEDED_NOTE =
 const SPACE_DATA_ASK =
   /\b(moon|lunar|space|asteroids?|near-?earth|neos?|solar|sun|flares?|geomagnetic|aurora|kp|cosmic|meteors?|comets?|satellites?|iss|orbit\w*)\b/i;
 
+const DATA_TOOL_ASK =
+  /\b(forecast|predict|prediction|accuracy|backtest|starter|series|sample model|horizon|mae|rmse|simulate|scenario|what[- ]?if|heat wave|cold snap)\b/i;
+
 export function toolFitsQuestion(call: ParsedToolCall, question: string): boolean {
   const args = (call.args || {}) as Record<string, unknown>;
   const series = String(args.series ?? args.model_id ?? args.starter ?? "").toLowerCase();
   if (series === "near-earth" && !/\b(near-?earth|asteroids?|neos?)\b/i.test(question)) return false;
-  if (call.name !== "fetch_live_data") return true;
-  const kind = String(args.kind ?? "").toLowerCase();
-  if (kind === "moon" || kind === "space" || kind === "solar") return SPACE_DATA_ASK.test(question);
+  if (call.name === "fetch_live_data") {
+    const kind = String(args.kind ?? "").toLowerCase();
+    if (kind === "moon" || kind === "space" || kind === "solar") return SPACE_DATA_ASK.test(question);
+    if (kind === "stock" || kind === "crypto") return detectMarketKind(question) != null;
+    if (kind === "weather" || !kind) return isWeatherAsk(question);
+    return false;
+  }
+  if (
+    call.name === "weather_history" ||
+    call.name === "forecast" ||
+    call.name === "get_evaluation_metrics" ||
+    call.name === "compare_horizons" ||
+    call.name === "simulate_world" ||
+    call.name === "what_if"
+  ) {
+    return (
+      isWeatherAsk(question) ||
+      detectMarketKind(question) != null ||
+      SPACE_DATA_ASK.test(question) ||
+      DATA_TOOL_ASK.test(question)
+    );
+  }
   return true;
 }
 

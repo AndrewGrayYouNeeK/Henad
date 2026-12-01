@@ -70,6 +70,9 @@ describe("recency + query helpers", () => {
     expect(wantsRecent("what happened in 2026 with SpaceX", now)).toBe(true);
     expect(wantsRecent("why is the sky blue", now)).toBe(false);
     expect(wantsRecent("who was Ada Lovelace", now)).toBe(false);
+    expect(wantsRecent("what are you up to today", now)).toBe(false);
+    expect(wantsRecent("what's going on right now", now)).toBe(false);
+    expect(wantsRecent("any news today", now)).toBe(true);
   });
 
   it("drops filler words from queries", () => {

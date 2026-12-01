@@ -142,7 +142,7 @@ export function queryTerms(query: string): string[] {
 export function wantsRecent(text: string, now: Date = new Date()): boolean {
   const q = text.toLowerCase();
   if (
-    /\b(latest|newest|news|headlines?|today|tonight|yesterday|this (?:week|month|morning|year)|last (?:night|week)|recent(?:ly)?|currently|right now|just (?:happened|announced|released)|breaking|so far|upcoming|who won|won the|election results?|score|update on|what happened|still going on)\b/.test(
+    /\b(latest|newest|news|headlines?|yesterday|this (?:week|month)|last (?:night|week)|recent(?:ly)?|just (?:happened|announced|released)|breaking|who won|won the|election results?|update on|what happened|still going on)\b/.test(
       q,
     )
   ) {

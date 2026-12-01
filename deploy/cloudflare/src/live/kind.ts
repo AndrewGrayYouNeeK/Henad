@@ -12,7 +12,11 @@ const STOCK_WORD =
   /\b(stock|stocks|markets?|share\s+price|ticker|aapl|tsla|nvda|msft|googl?|amzn|meta|nflx)\b/i;
 const PRICE_CUE = /\b(price|pricing|quote|trading\s+at|trades?\s+at|worth|valued\s+at)\b/i;
 const WEATHER_WORD =
-  /\b(weather|temperature|temps?|rain|raining|snow|snowing|humidity|humid|hot|cold|windy|degrees|°|umbrella|high|lows?|precip)\b/i;
+  /\b(weather|temperature|temps?|rain|raining|snow|snowing|humidity|humid|windy|degrees|°|umbrella|precip)\b/i;
+/** Ambiguous words that are only weather when the rest of the ask is too. */
+const WEATHER_AMBIGUOUS = /\b(hot|cold|high|lows?)\b/i;
+const WEATHER_CONTEXT =
+  /\b(weather|forecast|temp(?:erature)?s?|degrees|°|today|tonight|tomorrow|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|outside|umbrella|rain|snow)\b/i;
 const FORECAST_PLACE =
   /\bforecast\b.+\b(in|for|at|near)\b.+\b[A-Za-z]{2,}/i;
 const HIGH_LOW =
@@ -50,6 +54,7 @@ export function isWeatherAsk(question: string): boolean {
   if (!text) return false;
   if (detectMarketKind(text)) return false;
   if (WEATHER_WORD.test(text) || HIGH_LOW.test(text)) return true;
+  if (WEATHER_AMBIGUOUS.test(text) && WEATHER_CONTEXT.test(text)) return true;
   // "Forecast tomorrow's high and low in New York" / "forecast for Dallas tomorrow"
   if (FORECAST_PLACE.test(text) && !/\b(starter|series|sample|model|horizon|values?)\b/i.test(text)) {
     return true;
