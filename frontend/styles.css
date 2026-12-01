@@ -1669,8 +1669,8 @@ body.auth-pending #talk-start-overlay {
   margin: 0;
   font-family: var(--display);
   font-weight: 400;
-  font-size: clamp(3rem, 10vw, 5.5rem);
-  letter-spacing: -0.03em;
+  font-size: 1rem; /* names line uses .hn-names; the mark is sized by .hn-mark-hero */
+  letter-spacing: normal;
   line-height: 1;
 }
 
@@ -2110,28 +2110,29 @@ body:not(.has-chat) #chat-log {
   border-radius: 14px;
 }
 
-/* HN monogram: compact in the header / top bar, hero-sized
-   on the landing, greeting, and sign-in gate. */
+/* Fire HN lockup: wide mark, black background. Compact in the
+   header / top bar, hero-sized on the landing, greeting, and gate. */
 .hn-mark {
   display: block;
-  width: 32px;
+  width: auto;
   height: 32px;
   object-fit: contain;
   flex: 0 0 auto;
   pointer-events: none;
 }
 .hn-mark-md {
-  width: 96px;
+  width: auto;
   height: 96px;
 }
 .hn-mark-hero {
-  width: clamp(200px, 20vw, 280px);
-  height: clamp(200px, 20vw, 280px);
+  width: clamp(260px, 38vw, 420px);
+  max-width: 100%;
+  height: auto;
 }
 @media (max-width: 900px) {
   .hn-mark-hero {
-    width: clamp(160px, 48vw, 200px);
-    height: clamp(160px, 48vw, 200px);
+    width: clamp(230px, 86vw, 360px);
+    height: auto;
   }
 }
 
@@ -2143,14 +2144,48 @@ body:not(.has-chat) #chat-log {
   margin-top: env(safe-area-inset-top, 0px);
   margin-right: env(safe-area-inset-right, 0px);
   z-index: 12;
-  width: 40px;
+  width: auto;
   height: 40px;
   line-height: 0;
   text-decoration: none;
 }
 .hn-chrome .hn-mark {
-  width: 40px;
+  width: auto;
   height: 40px;
+}
+
+.hn-names {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 400;
+  font-style: italic;
+  font-size: clamp(1.1rem, 2.2vw, 1.4rem);
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-align: center;
+}
+.hn-names-henad {
+  color: #ffb054;
+}
+.hn-names-amp {
+  color: var(--muted);
+  font-style: normal;
+  padding: 0 0.18em;
+  opacity: 0.85;
+}
+.hn-names-nous {
+  color: #c9a6ff;
+}
+.hn-names-header {
+  font-size: 0.98rem;
+  letter-spacing: 0.05em;
+  text-align: left;
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  header.landing-top .hn-names-header {
+    display: none;
+  }
 }
 
 /* These must come after the base display:none so they win in source order. */
@@ -2185,7 +2220,7 @@ body.sidebar-collapsed.sidebar-open .hn-chrome {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.28em;
+  gap: 10px;
 }
 
 .landing-wordmark .duo-lockup {

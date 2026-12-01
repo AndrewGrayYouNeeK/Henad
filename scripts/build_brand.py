@@ -9,7 +9,9 @@ the black hole that sits in the A's counter is cut from the artwork.
 Outputs in frontend/brand/:
   henad-o.png / henad-o.webp       the black hole, black keyed to transparency
   nous-symbol-256/512.png+webp   square centered black-hole mark (transparent corners)
-  icon-16/32/180/192/512.png     app icons: the black hole O on black
+  hn-monogram.png / .webp        tight crop of the fire-and-lightning HN lockup (hero)
+  hn-monogram-header.png / .webp tighter compact crop for the header and top bar
+  icon-16/32/180/192/512.png     app icons: square crop centered on the vortex
   icon-512.webp, apple-touch-icon.png
   ../favicon.ico                 16/32/48
 henad-og.png (1200x630) is a browser screenshot of the HTML wordmark + tagline.
@@ -19,6 +21,7 @@ Run with any Python that has Pillow: python3 scripts/build_brand.py
 from __future__ import annotations
 
 import math
+from collections import deque
 from pathlib import Path
 
 from PIL import Image
@@ -98,11 +101,121 @@ def build_nous_symbol() -> None:
         im.save(BRAND / f"nous-symbol-{size}.webp", quality=90, method=6)
 
 
+# Andrew's fire-and-lightning HN lockup, 1408x768 source.
+# Tight boxes were measured from a brightness threshold (max channel > 8,
+# at least 8 bright pixels in the row/column) plus padding. The vortex
+# centre is the darkest hole with the brightest surrounding ring.
+# Outer padding is flood-filled to transparency; the vortex core stays
+# opaque black so it is not punched out.
+FIRE_SOURCE = "hn-fire-lockup.jpg"
+FIRE_HERO_BOX = (294, 58, 1116, 709)      # ~40px pad around the letters
+FIRE_HEADER_BOX = (318, 78, 1092, 689)    # tighter ~16px pad for small UI
+FIRE_ICON_CENTER, FIRE_ICON_SIDE = (740, 385), 766
+
+
+def _crop_box(art: Image.Image, box: tuple[int, int, int, int]) -> Image.Image:
+    x0, y0, x1, y1 = box
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(art.width, x1), min(art.height, y1)
+    return art.crop((x0, y0, x1, y1))
+
+
+def key_outer_black(image: Image.Image, thresh: int = 16) -> Image.Image:
+    """Make the page-adjacent black padding transparent.
+
+    Floods from the crop edges through dark pixels so the black vortex in
+    the middle stays opaque. A short feather softens the cut.
+    """
+    rgb = image.convert("RGB")
+    width, height = rgb.size
+    src = rgb.load()
+    mx = bytearray(width * height)
+    for y in range(height):
+        row = y * width
+        for x in range(width):
+            r, g, b = src[x, y]
+            mx[row + x] = r if r >= g and r >= b else (g if g >= b else b)
+
+    outer = bytearray(width * height)
+    queue: deque[int] = deque()
+
+    def try_add(x: int, y: int) -> None:
+        if 0 <= x < width and 0 <= y < height:
+            i = y * width + x
+            if mx[i] <= thresh and not outer[i]:
+                outer[i] = 1
+                queue.append(i)
+
+    for x in range(width):
+        try_add(x, 0)
+        try_add(x, height - 1)
+    for y in range(height):
+        try_add(0, y)
+        try_add(width - 1, y)
+    while queue:
+        i = queue.popleft()
+        x, y = i % width, i // width
+        try_add(x - 1, y)
+        try_add(x + 1, y)
+        try_add(x, y - 1)
+        try_add(x, y + 1)
+        try_add(x - 1, y - 1)
+        try_add(x - 1, y + 1)
+        try_add(x + 1, y - 1)
+        try_add(x + 1, y + 1)
+
+    rgba = Image.new("RGBA", (width, height))
+    dst = rgba.load()
+    neighbors = (
+        (-1, 0), (1, 0), (0, -1), (0, 1),
+        (-2, 0), (2, 0), (0, -2), (0, 2),
+        (-1, -1), (1, 1), (-1, 1), (1, -1),
+    )
+    for y in range(height):
+        row = y * width
+        for x in range(width):
+            r, g, b = src[x, y]
+            i = row + x
+            if outer[i]:
+                dst[x, y] = (r, g, b, 0)
+                continue
+            alpha = 255
+            for dx, dy in neighbors:
+                nx, ny = x + dx, y + dy
+                if 0 <= nx < width and 0 <= ny < height and outer[ny * width + nx]:
+                    m = mx[i]
+                    alpha = 0 if m <= 8 else min(255, (m - 8) * 255 // 28)
+                    break
+            dst[x, y] = (r, g, b, alpha)
+    return rgba
+
+
+def build_hn_lockup() -> None:
+    """Hero and compact header crops of the fire HN lockup.
+
+    Outer black padding is keyed to transparency so the mark blends into
+    the page. The vortex core stays opaque black.
+    """
+    art = Image.open(SOURCE / FIRE_SOURCE).convert("RGB")
+    for name, box in (
+        ("hn-monogram", FIRE_HERO_BOX),
+        ("hn-monogram-header", FIRE_HEADER_BOX),
+    ):
+        crop = key_outer_black(_crop_box(art, box))
+        crop.save(BRAND / f"{name}.png", optimize=True)
+        crop.save(BRAND / f"{name}.webp", quality=90, method=6)
+
+
 def build_icons() -> None:
-    art = Image.open(SOURCE / SOURCE_FILE).convert("RGB")
-    cx, cy = ICON_CENTER
-    half = ICON_SIDE // 2
-    mark = art.crop((cx - half, cy - half, cx + half, cy + half))
+    """App icons and favicon: square crop centered on the fire lockup vortex.
+
+    The full wide lockup turns to mush at 16 and 32 px. This square keeps the
+    swirl and almost all of both letters without squeezing them.
+    """
+    art = Image.open(SOURCE / FIRE_SOURCE).convert("RGB")
+    cx, cy = FIRE_ICON_CENTER
+    half = FIRE_ICON_SIDE // 2
+    mark = _crop_box(art, (cx - half, cy - half, cx + half, cy + half))
     for size in (16, 32, 180, 192, 512):
         mark.resize((size, size), Image.LANCZOS).save(
             BRAND / f"icon-{size}.png", optimize=True
@@ -119,7 +232,9 @@ def build_icons() -> None:
 
 if __name__ == "__main__":
     BRAND.mkdir(parents=True, exist_ok=True)
-    build_letters()
+    # Do not rebuild henad-o here: that file is the Flower of Life ring
+    # avatar, not the old black-hole crop from build_letters(). The Nous
+    # symbol is also left alone.
+    build_hn_lockup()
     build_icons()
-    build_nous_symbol()
     print("Built Henad brand assets in", BRAND)

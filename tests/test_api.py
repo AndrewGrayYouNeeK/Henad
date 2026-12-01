@@ -933,9 +933,11 @@ class TestForecastDashboard:
         )
         assert 'rel="manifest"' in html
         assert "/assets/brand/hn-monogram.webp" in html
+        assert "/assets/brand/hn-monogram-header.webp" in html
         assert "/assets/brand/henad-o.webp" in html
         assert "/assets/brand/nous-symbol-256.webp" in html
-        assert 'alt="Henad"' in html
+        assert 'class="hn-names' in html
+        assert "Henad™" in html
         assert 'role="img"' not in html
         assert "henad-a-legs" not in html
         assert 'class="duo-lockup"' not in html
