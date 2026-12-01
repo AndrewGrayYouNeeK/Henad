@@ -49,6 +49,7 @@ def test_compact_header_reserves_space_after_trademark() -> None:
     assert idx != -1
     assert "padding-right: 0.65em" in css[idx : idx + 220]
 
+
 def test_nous_uses_old_logo_black_hole_for_small_icons() -> None:
     """Nous's name avatar uses the old-logo black hole, not a CSS blob."""
     client = TestClient(app)

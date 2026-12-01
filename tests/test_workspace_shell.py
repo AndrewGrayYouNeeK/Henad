@@ -26,8 +26,8 @@ def test_nous_wordmark_is_real_text_not_images_for_letters() -> None:
 
 def test_wordmark_letters_are_css_content_not_dom_text() -> None:
     css = (FRONTEND / "styles.css").read_text(encoding="utf-8")
-    assert ".nous-wordmark .nou-n::before { content: \"N\"; }" in css
-    assert ".nous-wordmark .nou-u::before { content: \"U\"; }" in css
+    assert '.nous-wordmark .nou-n::before { content: "N"; }' in css
+    assert '.nous-wordmark .nou-u::before { content: "U"; }' in css
     assert ".visually-hidden,\n.sr-only" in css
 
 
@@ -38,7 +38,7 @@ def test_unhinged_and_host_picker_live_in_chat_mode_menu() -> None:
     start = html.find('id="chat-mode-menu"')
     toggle = html.find('id="unhinged-toggle"', start)
     assert start != -1 and toggle != -1
-    menu = html[start:toggle + 200]
+    menu = html[start : toggle + 200]
     assert 'id="host-picker"' in menu
     assert 'id="unhinged-toggle"' in menu
     assert html.find('id="host-picker"') > start
@@ -95,4 +95,4 @@ def test_workspace_shell_is_served() -> None:
     css = client.get("/assets/styles.css").text
     assert ".workspace-tablist" in css
     assert ".chat-mode-menu" in css
-    assert "#main-stage[data-view=\"chat\"] .workspace-board .tool-view" in css
+    assert '#main-stage[data-view="chat"] .workspace-board .tool-view' in css
