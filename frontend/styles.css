@@ -2132,8 +2132,10 @@ body:not(.has-chat) #chat-log {
 .hn-chrome {
   display: none;
   position: fixed;
-  top: max(14px, env(safe-area-inset-top, 0px));
-  right: max(14px, env(safe-area-inset-right, 0px));
+  top: 14px;
+  right: 14px;
+  margin-top: env(safe-area-inset-top, 0px);
+  margin-right: env(safe-area-inset-right, 0px);
   z-index: 12;
   width: 40px;
   height: 40px;
