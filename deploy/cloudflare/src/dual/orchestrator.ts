@@ -44,6 +44,7 @@ import {
 } from "./prompts";
 import { fallbackSynthesis, parseSynthesis, type Synthesis } from "./synthesis";
 import { DUAL_HARD_CAP_ROUNDS } from "./limits";
+import type { DualPreset, DualPresetId } from "./presets";
 
 export const ROUND_MAX_TOKENS = { CHALLENGE: 320, REBUTTAL: 380, REVISION: 360 } as const;
 export const SYNTHESIS_MAX_TOKENS = 750;
@@ -86,6 +87,7 @@ export type StopReason =
 export type DualRunResult = {
   conversationId: string;
   mode: DualMode;
+  preset: DualPresetId | null;
   messages: DualMessage[];
   initials: Partial<Record<HostId, AgentTurnResult>>;
   synthesis: Synthesis | null;
@@ -99,6 +101,8 @@ export type DualRunResult = {
 
 export type DualDeps = {
   mode: DualMode;
+  /** One of the ten mode presets, or none for plain Collaborative / Debate. */
+  preset?: DualPreset | null;
   chatMode: ChatMode;
   question: string;
   /** Discussion rounds allowed (mode default, owner may raise to 5). */
@@ -205,6 +209,7 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
   const result: DualRunResult = {
     conversationId,
     mode: deps.mode,
+    preset: deps.preset?.id ?? null,
     messages,
     initials: {},
     synthesis: null,
@@ -363,16 +368,17 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
           exchange,
           ...(latest[opp] ? { against: { text: latest[opp]!.message.text, targets: latest[opp]!.tail.targets } } : {}),
         };
+        const words = deps.preset?.words?.round;
         const brief =
           type === "CHALLENGE"
-            ? challengeBrief(host, ctx, d0.score < DIVERGENCE_THRESHOLD)
+            ? challengeBrief(host, ctx, d0.score < DIVERGENCE_THRESHOLD, words)
             : type === "REVISION"
-              ? revisionBrief(host, ctx)
-              : rebuttalBrief(host, ctx);
+              ? revisionBrief(host, ctx, words)
+              : rebuttalBrief(host, ctx, words);
         const maxTokens = ROUND_MAX_TOKENS[type as keyof typeof ROUND_MAX_TOKENS] ?? 240;
         let call: ModelCall;
         try {
-          call = await deps.call(host, dualSystemPrompt(host, deps.chatMode), brief, maxTokens);
+          call = await deps.call(host, dualSystemPrompt(host, deps.chatMode, deps.preset), brief, maxTokens);
         } catch {
           return null;
         }
@@ -481,6 +487,8 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
         b: pos(other(aIs)),
         exchange: exchange.map(anon),
         mode: deps.mode,
+        preset: deps.preset ?? null,
+        ...(deps.preset ? { roles: { a: deps.preset.roleNames[aIs], b: deps.preset.roleNames[other(aIs)] } } : {}),
       }),
       SYNTHESIS_MAX_TOKENS,
     );

@@ -161,3 +161,16 @@
   .dt-bar { flex: 1; }
   .dt-synth { padding: 14px 13px; }
 }
+
+/* Mode presets */
+.dual-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.dual-presets .host-pick { font-size: 12px; padding: 6px 8px; white-space: normal; text-align: left; line-height: 1.25; justify-content: flex-start; }
+.dt-role { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+.dt-role-chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: var(--muted); }
+.dt-highlight { margin: 10px 0; }
+.dt-hl-row { display: grid; grid-template-columns: minmax(90px, 28%) 1fr; gap: 10px; padding: 5px 0; border-top: 1px solid rgba(255,255,255,.06); font-size: 13.5px; line-height: 1.45; }
+.dt-hl-row:first-of-type { border-top: 0; }
+.dt-hl-label { color: var(--muted); font-weight: 600; }
+.dt-play { margin: 6px 0 10px; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.04); color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.dt-play:hover { background: rgba(255,255,255,.09); }
+@media (max-width: 720px) { .dt-hl-row { grid-template-columns: 1fr; gap: 2px; } }

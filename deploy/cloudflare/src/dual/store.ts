@@ -21,7 +21,7 @@ export async function saveDualRun(
       run.conversationId,
       threadId,
       scope,
-      run.mode,
+      run.preset ? `${run.mode}:${run.preset}` : run.mode,
       run.dInitial,
       run.dFinal,
       run.rounds,

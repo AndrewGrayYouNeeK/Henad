@@ -109,6 +109,7 @@ import { callDualModel, clampRounds, runDual, type DualEvent } from "../dual/orc
 import { dualRoomFor, recordDualNeurons, reserveDualRun } from "../dual/limits";
 import { initialBrief } from "../dual/prompts";
 import { dualModeFrom, publicMessage, type DualMode } from "../dual/protocol";
+import { presetFrom, type DualPreset } from "../dual/presets";
 import { feedbackPickFrom, saveDualFeedback, saveDualRun } from "../dual/store";
 import {
   authHeadersFromRequest,
@@ -249,6 +250,7 @@ async function answerAgentChat(
   streamReply = false,
   dualMode: DualMode | null = null,
   dualRounds: unknown = null,
+  dualPreset: DualPreset | null = null,
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -501,11 +503,12 @@ async function answerAgentChat(
     const db = env.WORKSPACES_DB!;
     const run = await runDual({
       mode: kind,
+      preset: dualPreset,
       chatMode: mode,
       question: clean,
       maxRounds: clampRounds(kind, dualRounds, ownerAccount),
       primaryModels: { henad: henadModels.primary, cohost: nousModels.primary },
-      initial: (host) => runFor(host, initialBrief(host), undefined, host === "henad" ? 350 : 300),
+      initial: (host) => runFor(host, initialBrief(host, dualPreset), undefined, host === "henad" ? 350 : 300),
       call: (who, system, content, maxTokens) =>
         callDualModel(env.AI!, who === "henad" ? henadModels : nousModels, system, content, maxTokens, mode),
       divergence: (left, right) => measureDivergence(env.AI, left, right),
@@ -523,6 +526,7 @@ async function answerAgentChat(
       JSON.stringify({
         event: "dual.run",
         mode: kind,
+        preset: dualPreset?.id ?? null,
         conversation_id: run.conversationId,
         rounds: run.rounds,
         stopped_because: run.stoppedBecause,
@@ -558,6 +562,7 @@ async function answerAgentChat(
           stage: "dual_synthesis",
           conversation_id: run.conversationId,
           mode: kind,
+          preset: dualPreset?.id ?? null,
           synthesis: run.synthesis,
           rounds: run.rounds,
           stopped_because: run.stoppedBecause,
@@ -590,7 +595,7 @@ async function answerAgentChat(
       const send = (value: unknown) => writer.write(encoder.encode(`${JSON.stringify(value)}\n`));
       const work = (async () => {
         try {
-          await send({ stage: "start", thread_id: activeThreadId, memory_scope: memoryScopeLabel, dual: dualMode });
+          await send({ stage: "start", thread_id: activeThreadId, memory_scope: memoryScopeLabel, dual: dualMode, dual_preset: dualPreset?.id ?? null });
           const { voiceResting } = await runDualTurn(dualMode, send);
           await send({ stage: "done", thread_id: activeThreadId, voice_resting: voiceResting });
         } catch {
@@ -626,6 +631,7 @@ async function answerAgentChat(
           voice_resting: voiceResting,
           dual: {
             mode: dualMode,
+            preset: dualPreset?.id ?? null,
             conversation_id: run.conversationId,
             messages: run.messages.map((m) => publicMessage(m, identity.owner)),
             synthesis: synthesisEvent ? (synthesisEvent as { synthesis: unknown }).synthesis : null,
@@ -1389,8 +1395,9 @@ export async function handleAgent(
       hostChoiceFrom(body?.host ?? url.searchParams.get("host")),
       body?.talk === true,
       body?.stream === true,
-      dualModeFrom(body?.dual),
+      presetFrom(body?.dual_preset ?? body?.dual)?.base ?? dualModeFrom(body?.dual),
       body?.dual_rounds ?? null,
+      presetFrom(body?.dual_preset ?? body?.dual),
     );
   }
   return json({ error: "Not found." }, 404);

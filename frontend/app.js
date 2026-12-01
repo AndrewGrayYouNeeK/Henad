@@ -1342,8 +1342,8 @@ async function askLive(question, options) {
   if (currentThreadId) payload.thread_id = currentThreadId;
   // Dual Thinking (Collaborative / Debate) rides on Both mode; Talk stays on the relay.
   if (payload.host === "both" && !payload.talk && window.henadDual) {
-    const dualMode = window.henadDual.mode();
-    if (dualMode === "collaborative" || dualMode === "debate") payload.dual = dualMode;
+    const dualFields = window.henadDual.payload ? window.henadDual.payload() : null;
+    if (dualFields) Object.assign(payload, dualFields);
   }
   if (payload.host === "both" && window.ReadableStream && window.TextDecoder) {
     // Both hosts stream in: her opener first, then Henad, then her note.
@@ -3182,6 +3182,15 @@ async function speakTalkTurn(textOrSegments) {
   }
   if (talk.active && mine === talk.turn && talk.state !== "listening") startListening();
 }
+
+/** Dual Thinking "Two-Person Conversation": play the turns in each host's voice, on tap only. */
+window.henadSpeakHosts = (lines) =>
+  speakTalkTurn(
+    (Array.isArray(lines) ? lines : []).map((line) => ({
+      text: String((line && line.text) || ""),
+      voice: hostVoiceKey(line && line.host === "cohost" ? "cohost" : "henad"),
+    })),
+  );
 
 function speakTalkSegment(text, voice, last) {
   return talkAudioQueue.run(() => speakTalkSegmentNow(text, voice, last));
