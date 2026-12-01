@@ -80,7 +80,9 @@ def test_workspace_has_four_accessible_tabs_and_keeps_tool_ids() -> None:
     assert 'id="load-sample-csv-btn"' in html
     assert "Load sample CSV" in html
     assert 'id="synthetic-advanced"' in html
-    assert "this Simulate tab can be dropped" in html
+    assert "this Simulate tab can be dropped" not in html
+    assert "Andrew’s request" not in html
+    assert "Preview only:" not in html
     js = (FRONTEND / "app.js").read_text(encoding="utf-8")
     assert "function openWorkspaceTab" in js
     assert "WORKSPACE_TABS" in js
