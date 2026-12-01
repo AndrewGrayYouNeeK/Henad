@@ -128,9 +128,6 @@ body.sidebar-collapsed .sidebar-toggle {
   display: inline-flex;
 }
 
-body.sidebar-collapsed .hn-chrome {
-  display: block;
-}
 
 .sidebar-top {
   display: flex;
@@ -1457,13 +1454,6 @@ select {
     display: inline-flex;
   }
 
-  .hn-chrome {
-    display: block;
-  }
-
-  body.sidebar-open .hn-chrome {
-    display: none;
-  }
 
   .sidebar {
     position: fixed;
@@ -2153,6 +2143,25 @@ body:not(.has-chat) #chat-log {
 .hn-chrome .hn-mark {
   width: 40px;
   height: 40px;
+}
+
+/* These must come after the base display:none so they win in source order. */
+@media (max-width: 900px) {
+  .hn-chrome {
+    display: block;
+  }
+
+  body.sidebar-open .hn-chrome {
+    display: none;
+  }
+}
+
+body.sidebar-collapsed .hn-chrome {
+  display: block;
+}
+
+body.sidebar-collapsed.sidebar-open .hn-chrome {
+  display: none;
 }
 
 .brand-with-tag-text {
