@@ -119,7 +119,8 @@ describe("model lab access", () => {
     expect(res?.status).toBe(200);
     const html = await res!.text();
     expect(html).toContain("Henad model lab");
-    expect(html).toContain("Flash (current Henad)");
+    expect(html).toContain("Qwen 3.8 27B (Henad)");
+    expect(html).toContain("Flash (previous Henad)");
     expect(html).toContain("GLM 4.7 Flash (Nous)");
     expect(html).not.toContain(KEY);
     expect(html).toContain('name="robots" content="noindex,nofollow"');

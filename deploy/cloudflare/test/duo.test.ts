@@ -47,7 +47,7 @@ describe("two hosts", () => {
   });
 
   it("puts the co-host on a different model from Henad, with her own voice", () => {
-    expect(HENAD_MODEL).toContain("deepseek-v4.1-flash");
+    expect(HENAD_MODEL).toBe("@cf/qwen/qwen3.8-27b");
     expect(COHOST_MODEL).not.toBe(HENAD_MODEL);
     expect(COHOST_MODEL).not.toBe(PRIMARY_MODEL);
     expect(resolveCohostModels({}).primary).toBe(COHOST_MODEL);
@@ -68,7 +68,7 @@ describe("two hosts", () => {
     expect(agentSystemPrompt("unhinged", false, undefined, "cohost")).toContain(`You are ${CO_HOST_NAME} in unhinged mode`);
   });
 
-  it("turns DeepSeek hidden thinking off and prices it from its own rates", () => {
+  it("turns Qwen 3.8 thinking off, keeps DeepSeek thinking off, and prices Qwen from its own rates", () => {
     const inputs = buildAgentInputs({
       model: HENAD_MODEL,
       system: "s",
@@ -79,10 +79,17 @@ describe("two hosts", () => {
       allowTools: false,
       host: "cohost",
     });
-    expect(inputs.chat_template_kwargs).toEqual({ thinking: false });
+    expect(inputs.reasoning_effort).toBe("low");
+    expect(inputs.chat_template_kwargs).toEqual({ enable_thinking: false, thinking: false });
     // Her own saved lines reach her untagged; Henad's untagged lines are labelled.
     expect(JSON.stringify(inputs)).toContain('"content":"hi"');
-    expect(chatInputs(HENAD_MODEL, "s", "q", "normal").chat_template_kwargs).toEqual({ thinking: false });
+    expect(chatInputs(HENAD_MODEL, "s", "q", "normal")).toMatchObject({
+      reasoning_effort: "low",
+      chat_template_kwargs: { enable_thinking: false, thinking: false },
+    });
+    expect(chatInputs("@cf/deepseek-ai/deepseek-v4.1-flash-1017", "s", "q", "normal").chat_template_kwargs).toEqual({
+      thinking: false,
+    });
     expect(neuronRates(HENAD_MODEL).output).toBeGreaterThan(neuronRates(PRIMARY_MODEL).output);
   });
 
@@ -226,10 +233,10 @@ describe("fast Talk models", () => {
       NEURAL_FORGE_TALK_MODEL_HENAD: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
       NEURAL_FORGE_TALK_MODEL_COHOST: "@cf/google/gemma-4-26b-a4b-it",
     };
-    const henad = { primary: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", fallback: "@cf/openai/gpt-oss-120b" };
+    const henad = { primary: "@cf/qwen/qwen3.8-27b", fallback: "@cf/openai/gpt-oss-120b" };
     expect(withTalkModel(henad, talkModelFor("henad", env))).toEqual({
       primary: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
-      fallback: "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+      fallback: "@cf/qwen/qwen3.8-27b",
     });
     // Her opener already runs on Gemma: the fallback stays GLM, not Gemma twice.
     expect(withTalkModel(resolveCohostOpenerModels({}), talkModelFor("cohost", env))).toEqual({
