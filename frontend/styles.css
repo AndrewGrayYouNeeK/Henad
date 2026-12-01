@@ -785,6 +785,19 @@ body.has-chat #suggestion-chips {
   font-size: 0.85rem;
 }
 
+/* One-time daily-limit notice: a quiet line in the chat, not a host bubble. */
+.limit-notice {
+  align-self: center;
+  max-width: 34rem;
+  margin: 6px auto;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
 .chip-row {
   display: flex;
   flex-wrap: wrap;

@@ -16,7 +16,12 @@ import {
   chatMode,
   extractModelText,
   ipScope,
+  limitResetsAt,
+  liteScope,
+  LIMIT_NOTICE,
+  LITE_RESERVE_NEURONS,
   resolveAiCaps,
+  resolveLiteModels,
   resolveChatModels,
   sanitizeQuestion,
   systemPromptFor,
@@ -92,6 +97,15 @@ export type AgentTurnResult = {
   reason?: string;
   voiceResting: boolean;
   voiceMessage: string | null;
+  /**
+   * The account used its daily allowance and this answer came from the lite
+   * lane (small model, text only, voice off until the daily reset).
+   */
+  limited?: boolean;
+  /** The one-time UI notice for the first lite answer of the day (else null). */
+  limitNotice?: string | null;
+  /** ISO time when the daily caps reset (00:00 UTC). Set with `limited`. */
+  limitResetsAt?: string;
   /** Chart spec for the frontend line chart (only when the user asked for one). */
   chart?: ChartSpec;
   /** CSV download (only when the user asked for one). */
@@ -108,9 +122,14 @@ export type AgentLoopDeps = {
   ai: AiLike;
   db: D1Like;
   ip: string | null;
+  /** Skips the per-account caps (the owner account). Not owner powers. */
   owner: boolean;
   caps?: AiCaps;
   models?: { primary?: string; fallback?: string };
+  /** Models for the lite lane after the daily allowance (default resolveLiteModels({})). */
+  liteModels?: { primary?: string; fallback?: string };
+  /** Set false to refuse instead of answering on the lite lane after the allowance. */
+  allowLite?: boolean;
   toolContext: ToolContext;
   maxToolCalls?: number;
   toolTimeoutMs?: number;
@@ -417,30 +436,42 @@ function toolNote(
 async function reserveOrFail(
   deps: AgentLoopDeps,
   caps: AiCaps,
-): Promise<{ ok: true; voiceResting: boolean } | { ok: false; message: string; reason: string }> {
+): Promise<
+  | { ok: true; voiceResting: boolean; lite: boolean; firstLite: boolean }
+  | { ok: false; message: string; reason: string }
+> {
   const reserved = await tryReserve({
     db: deps.db,
     ip: deps.ip,
     owner: deps.owner,
     caps,
     now: deps.now,
+    allowLite: !deps.owner && deps.allowLite !== false,
   });
   if (!reserved.ok) {
     return { ok: false, message: reserved.message, reason: reserved.reason };
   }
-  return { ok: true, voiceResting: reserved.voiceResting };
+  return {
+    ok: true,
+    voiceResting: reserved.voiceResting,
+    lite: Boolean(reserved.lite),
+    firstLite: Boolean(reserved.firstLite),
+  };
 }
 
 async function settleExtraNeurons(
   deps: AgentLoopDeps,
   caps: AiCaps,
   neurons: number,
+  lite = false,
 ): Promise<void> {
-  if (neurons <= caps.reserve) return;
-  const extra = neurons - caps.reserve;
+  const reserved = lite ? (caps.liteReserve ?? LITE_RESERVE_NEURONS) : caps.reserve;
+  if (neurons <= reserved) return;
+  const extra = neurons - reserved;
   await addExtraNeurons(deps.db, "global", extra, deps.now);
   if (!deps.owner) {
-    await addExtraNeurons(deps.db, await ipScope(deps.ip), extra, deps.now);
+    const scope = await ipScope(deps.ip);
+    await addExtraNeurons(deps.db, lite ? liteScope(scope) : scope, extra, deps.now);
   }
 }
 
@@ -1017,8 +1048,26 @@ export async function runAgentTurn(
   let plannedRoutes = 0;
   let stopReason = "answered";
   let progressNote: string | null = null;
+  // Lite lane: once a reserve lands there, the rest of the turn runs on the
+  // small models, text only.
+  let lite = false;
+  let liteFirst = false;
+  const reserveStep = async () => {
+    const reserved = await reserveOrFail(deps, caps);
+    if (reserved.ok && reserved.lite) {
+      if (!lite) {
+        const liteModels = resolveLiteModels({});
+        models.primary = deps.liteModels?.primary?.trim() || liteModels.primary;
+        models.fallback = deps.liteModels?.fallback?.trim() || liteModels.fallback;
+        modelId = models.primary;
+        lite = true;
+      }
+      if (reserved.firstLite) liteFirst = true;
+    }
+    return reserved;
+  };
 
-  const firstReserve = await reserveOrFail(deps, caps);
+  const firstReserve = await reserveStep();
   if (!firstReserve.ok) {
     logAgentTurn({
       event: "agent.turn",
@@ -1183,7 +1232,7 @@ export async function runAgentTurn(
     totalNeurons += step.neurons;
     modelId = step.modelId;
     lastStepTruncated = hitTokenCap(step.raw);
-    await settleExtraNeurons(deps, caps, step.neurons);
+    await settleExtraNeurons(deps, caps, step.neurons, lite);
     return step;
   };
 
@@ -1203,7 +1252,7 @@ export async function runAgentTurn(
       break;
     }
     if (modelSteps > 0) {
-      const nextReserve = await reserveOrFail(deps, caps);
+      const nextReserve = await reserveStep();
       if (!nextReserve.ok) {
         answer = factualFallback(toolResults) || nextReserve.message;
         voiceResting = true;
@@ -1258,7 +1307,7 @@ export async function runAgentTurn(
         (!step.text && routeClearIntent(clean)))
     ) {
       strictRetryUsed = true;
-      const retryReserve = await reserveOrFail(deps, caps);
+      const retryReserve = await reserveStep();
       if (retryReserve.ok) {
         voiceResting = retryReserve.voiceResting;
         const retryStep = await modelStep(STRICT_TOOL_RETRY);
@@ -1391,7 +1440,7 @@ export async function runAgentTurn(
     totalNeurons < neuronBudget + caps.reserve * 2 &&
     stopReason !== "cap"
   ) {
-    const wrapReserve = await reserveOrFail(deps, caps);
+    const wrapReserve = await reserveStep();
     if (wrapReserve.ok) {
       voiceResting = wrapReserve.voiceResting;
       try {
@@ -1479,6 +1528,11 @@ export async function runAgentTurn(
   } catch {
     // Keep the reserve-derived voice flag.
   }
+  if (lite) {
+    // Voice is off for this account until the reset; the one-time notice says so.
+    voiceResting = true;
+    voiceMessage = null;
+  }
 
   const userScope = deps.owner ? "owner" : await ipScope(deps.ip);
   logAgentTurn({
@@ -1502,6 +1556,7 @@ export async function runAgentTurn(
     nudges,
     planned_routes: plannedRoutes,
     stop_reason: stopReason,
+    lite,
   });
 
   return {
@@ -1511,6 +1566,9 @@ export async function runAgentTurn(
     toolsUsed: [...new Set(toolsUsed)],
     voiceResting,
     voiceMessage,
+    ...(lite
+      ? { limited: true, limitNotice: liteFirst ? LIMIT_NOTICE : null, limitResetsAt: limitResetsAt(deps.now) }
+      : {}),
     ...(artifacts.chart ? { chart: artifacts.chart } : {}),
     ...(artifacts.csv ? { csv: artifacts.csv } : {}),
     ...(multiStep ? { steps: { planned: plan.deliverables, missing: missingAtEnd } } : {}),

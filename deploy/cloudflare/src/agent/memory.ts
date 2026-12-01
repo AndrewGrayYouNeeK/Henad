@@ -17,6 +17,12 @@ export type MemoryIdentity = {
   scope: string;
   userId: string | null;
   owner: boolean;
+  /**
+   * Signed in as the owner account (role=owner), with or without a fresh
+   * second factor. Used only to skip the per-account daily chat caps, never
+   * for owner powers (those need `owner`).
+   */
+  ownerAccount: boolean;
   signedIn: boolean;
 };
 
@@ -45,11 +51,12 @@ export async function resolveMemoryIdentity(
       scope: `user:${session.userId}`,
       userId: session.userId,
       owner: session.owner,
+      ownerAccount: session.role === "owner",
       signedIn: true,
     };
   }
   const scope = await ipScope(options.ip);
-  return { scope, userId: null, owner: false, signedIn: false };
+  return { scope, userId: null, owner: false, ownerAccount: false, signedIn: false };
 }
 
 export async function listMemory(db: D1Like, scope: string): Promise<MemoryFact[]> {

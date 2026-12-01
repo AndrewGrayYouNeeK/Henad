@@ -528,7 +528,8 @@ Workers Paid includes 10,000 neurons per day. Extra neurons are $0.011 per 1,000
 | --- | --- | --- |
 | Free daily neurons | 10,000 | Chat stays on 120B. Non-owner GQ voice and Talk mode audio rest until midnight UTC. The reply and `GET /live/budget` say “Voice is resting for today, text still works.” |
 | Safety cap | 25,000 | Chat stops for every account, including the owner: “Daily limit reached, back tomorrow.” |
-| Per visitor | 40 requests and 3,200 neurons | That visitor stops. The owner skips this cap and still counts toward the safety cap. |
+| Per account (per IP if signed out) | 40 requests and 3,200 neurons | Agent chat moves to the lite lane below. The owner account (role `owner`, signed in, even before its second factor is fresh) skips this cap and still counts toward the safety cap. |
+| Lite lane (agent chat, after the per-account cap) | 60 requests and 1,500 neurons per account | Henad keeps answering in text on a small model (`NEURAL_FORGE_LITE_MODEL`, default GLM 4.7 Flash; `NEURAL_FORGE_LITE_FALLBACK_MODEL`, default Gemma 4). Co-host turns are skipped and voice stays off until 00:00 UTC (6 PM Central in winter, 7 PM in summer). The first lite reply of the day carries `limit_notice`, shown once as a UI notice, never as a host reply; every lite reply has `limited: true` and `limit_resets_at`. Past the lite cap the reply is the capped notice. Override with `NEURAL_FORGE_AI_LITE_DAILY_REQUESTS` and `NEURAL_FORGE_AI_LITE_DAILY_NEURONS`. |
 
 15,000 neurons past the free allocation is `15 × $0.011 = $0.165` per day, about $4.95 over 30 days. Override the defaults with `NEURAL_FORGE_AI_DAILY_NEURONS`, `NEURAL_FORGE_AI_FREE_DAILY_NEURONS`, `NEURAL_FORGE_AI_PER_IP_DAILY_NEURONS`, `NEURAL_FORGE_AI_PER_IP_DAILY_REQUESTS`, and `NEURAL_FORGE_AI_RESERVE_NEURONS` on the Worker. `NEURAL_FORGE_AI_MODEL` and `NEURAL_FORGE_AI_FALLBACK_MODEL` select the model ids.
 

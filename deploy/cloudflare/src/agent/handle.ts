@@ -6,6 +6,7 @@ import {
   chatMode,
   resolveAiCaps,
   resolveChatModels,
+  resolveLiteModels,
   type AiLike,
   type AiQuotaEnv,
   type ChatMode,
@@ -116,6 +117,10 @@ export type AgentEnv = AiQuotaEnv & VisionEnv & {
   NEURAL_FORGE_API_TOKEN?: string;
   NEURAL_FORGE_AI_MODEL?: string;
   NEURAL_FORGE_AI_FALLBACK_MODEL?: string;
+  NEURAL_FORGE_LITE_MODEL?: string;
+  NEURAL_FORGE_LITE_FALLBACK_MODEL?: string;
+  NEURAL_FORGE_AI_LITE_DAILY_REQUESTS?: string;
+  NEURAL_FORGE_AI_LITE_DAILY_NEURONS?: string;
   NEURAL_FORGE_COHOST_MODEL?: string;
   NEURAL_FORGE_COHOST_FALLBACK_MODEL?: string;
   NEURAL_FORGE_TALK_MODEL_HENAD?: string;
@@ -334,9 +339,13 @@ async function answerAgentChat(
       ai: env.AI!,
       db: env.WORKSPACES_DB!,
       ip,
-      owner: identity.owner,
+      // The owner account skips the daily chat caps even before its second
+      // factor is fresh (the global safety cap still applies). Owner powers
+      // in toolContext stay strict.
+      owner: identity.owner || identity.ownerAccount,
       caps,
       models: modelsFor(host, chat),
+      liteModels: resolveLiteModels(env),
       memoryPrompt,
       host,
       extraSystem,
@@ -375,6 +384,15 @@ async function answerAgentChat(
     tools_used: answer.result.toolsUsed,
     capped: answer.result.capped || false,
     reason: answer.result.reason,
+    // Lite lane after the daily allowance: text only, voice off. The notice is
+    // set on the first lite answer of the day only and is shown as a UI notice.
+    ...(answer.result.limited
+      ? {
+          limited: true,
+          limit_notice: answer.result.limitNotice ?? null,
+          limit_resets_at: answer.result.limitResetsAt,
+        }
+      : {}),
     ...(answer.result.chart ? { chart: answer.result.chart } : {}),
     ...(answer.result.csv ? { csv: answer.result.csv } : {}),
     ...(answer.result.steps ? { steps: answer.result.steps } : {}),
@@ -427,6 +445,13 @@ async function answerAgentChat(
         await push({ host: "henad", result: first, stage: "main" });
         return out;
       }
+      if (first.limited) {
+        // Past the daily allowance: Henad answers alone, in text, on the lite lane.
+        const henadLite = await runFor("henad");
+        if (first.limitNotice && !henadLite.limitNotice) henadLite.limitNotice = first.limitNotice;
+        await push({ host: "henad", result: henadLite, stage: "main" });
+        return out;
+      }
       opener = creatorAsk ? first.text : trimOpener(first.text);
       first.text = opener;
       if (opener) await push({ host: "cohost", result: first, stage: "opener" });
@@ -435,7 +460,7 @@ async function answerAgentChat(
     }
     const henad = await runFor("henad", opener && !creatorAsk ? henadOpenerNote(opener) : undefined);
     await push({ host: "henad", result: henad, stage: "main" });
-    if (creatorAsk || !henad.text || henad.capped || henad.safety) return out;
+    if (creatorAsk || !henad.text || henad.capped || henad.safety || henad.limited) return out;
     try {
       const follow = await runFor("cohost", cohostBrief(henad.text, opener), undefined, undefined, true);
       if (!follow.capped) {
