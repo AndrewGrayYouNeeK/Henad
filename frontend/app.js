@@ -1340,6 +1340,11 @@ async function askLive(question, options) {
   const history = chatHistoryPayload();
   if (history.length) payload.history = history;
   if (currentThreadId) payload.thread_id = currentThreadId;
+  // Dual Thinking (Collaborative / Debate) rides on Both mode; Talk stays on the relay.
+  if (payload.host === "both" && !payload.talk && window.henadDual) {
+    const dualMode = window.henadDual.mode();
+    if (dualMode === "collaborative" || dualMode === "debate") payload.dual = dualMode;
+  }
   if (payload.host === "both" && window.ReadableStream && window.TextDecoder) {
     // Both hosts stream in: her opener first, then Henad, then her note.
     payload.stream = true;
@@ -1373,6 +1378,16 @@ async function askLive(question, options) {
     if (agentResult && typeof agentResult.thread_id === "string" && agentResult.thread_id.trim()) {
       currentThreadId = agentResult.thread_id.trim();
       void refreshRemoteChatHistory();
+    }
+    if (agentResult && agentResult.dual && window.henadDual) {
+      if (removePendingReply) removePendingReply();
+      await window.henadDual.renderAll(agentResult.dual);
+      clearNotice();
+      const synth = agentResult.dual.synthesis;
+      return { streamed: true, text: (synth && synth.answer) || String(agentResult.text || ""), spoken: null };
+    }
+    if (agentResult && agentResult.dual_notice && window.henadDual) {
+      window.henadDual.createView().handle({ stage: "dual_notice", notice: agentResult.dual_notice });
     }
     if (agentResult && Array.isArray(agentResult.hosts) && agentResult.hosts.length) {
       // Both mode: Henad's answer, plus the co-host's addition or own take when
@@ -1541,6 +1556,7 @@ function renderHostPicker() {
         // The pick still applies until the page reloads.
       }
       renderHostPicker();
+      if (window.henadDual) window.henadDual.renderPicker();
       if (typeof setChatMode === "function") setChatMode(chatMode());
     });
     box.append(button);
@@ -1790,6 +1806,7 @@ async function consumeDuoStream(response) {
   let mainText = "";
   let anyText = "";
   let failed = "";
+  let dualView = null;
   const handle = async (line) => {
     let entry;
     try {
@@ -1805,6 +1822,16 @@ async function consumeDuoStream(response) {
     }
     if (entry.stage === "done" || entry.stage === "start") {
       rememberVoiceBudget(entry);
+      return;
+    }
+    if (typeof entry.stage === "string" && entry.stage.startsWith("dual_")) {
+      // Dual Thinking: rounds and synthesis are text only (no voice).
+      if (!window.henadDual) return;
+      if (removePendingReply) removePendingReply();
+      if (!dualView) dualView = window.henadDual.createView();
+      await dualView.handle(entry);
+      if (entry.stage === "dual_synthesis" && entry.synthesis) mainText = String(entry.synthesis.answer || "");
+      if (entry.stage === "dual_message" && entry.message && !anyText) anyText = String(entry.message.text || "");
       return;
     }
     const reply = normalizeAskResult(entry, "");
@@ -1838,7 +1865,7 @@ async function consumeDuoStream(response) {
   } finally {
     if (playlist) playlist.close();
   }
-  if (!view.element) {
+  if (!view.element && !(dualView && dualView.element && dualView.element.querySelector(".dt-takes, .dt-synth"))) {
     if (removePendingReply) removePendingReply();
     addReply(failed || ASK_UNAVAILABLE);
   }
@@ -5432,6 +5459,10 @@ async function openSavedChat(entry) {
         addMessage("user", text);
         saved = null;
         last = "user";
+      } else if (message.role === "assistant" && text.startsWith("[Synthesis] ") && window.henadDual) {
+        window.henadDual.savedSynthesis(text.slice("[Synthesis] ".length));
+        saved = null;
+        last = "synthesis";
       } else if (isCohost && last === "user") {
         saved = duoRow();
         saved.message.classList.add("solo");
