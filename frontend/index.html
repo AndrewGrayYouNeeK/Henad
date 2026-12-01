@@ -46,6 +46,7 @@
     <link rel="stylesheet" href="/assets/training.css?v=header-icon-1" />
     <link rel="stylesheet" href="/assets/black-hole.css?v=header-icon-1" />
     <link rel="stylesheet" href="/assets/duo.css?v=header-icon-1" />
+    <link rel="stylesheet" href="/assets/dual.css?v=dual-1" />
   </head>
   <body class="auth-pending">
     <a class="skip-link" href="#chat-input">Skip to the chat box</a>
@@ -364,6 +365,11 @@
                   <div id="chat-mode-menu" class="chat-mode-menu" hidden role="dialog" aria-label="Chat mode">
                     <p class="chat-mode-title">Chat mode</p>
                     <div id="host-picker" class="host-picker" role="radiogroup" aria-label="Who answers"></div>
+                    <div id="dual-picker-wrap" class="dual-picker-wrap">
+                      <p class="chat-mode-title dual-picker-title">How they think</p>
+                      <div id="dual-picker" class="host-picker dual-picker" role="radiogroup" aria-label="How they think"></div>
+                      <p id="dual-picker-hint" class="dual-picker-hint"></p>
+                    </div>
                     <button
                       id="unhinged-toggle"
                       class="unhinged-switch"
@@ -1379,7 +1385,8 @@
     <script src="/assets/abilities.js?v=header-icon-1"></script>
     <script src="/assets/coderunner.js?v=header-icon-1"></script>
     <script src="/assets/talk-queue.js?v=header-icon-1"></script>
-    <script src="/assets/app.js?v=header-icon-1"></script>
+    <script src="/assets/app.js?v=dual-1"></script>
+    <script src="/assets/dual.js?v=dual-1"></script>
     <script src="/assets/world-encoder.js?v=header-icon-1"></script>
     <script src="/assets/account-extras.js?v=header-icon-1"></script>
     <script src="/assets/training.js?v=header-icon-1"></script>

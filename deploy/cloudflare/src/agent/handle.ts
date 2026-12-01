@@ -104,6 +104,12 @@ import {
   validTimeZone,
 } from "../abilities/reminders";
 import { abilityAllowance, abilityCaps, type R2Like } from "../abilities/limits";
+import { measureDivergence } from "../clash/divergence";
+import { callDualModel, clampRounds, runDual, type DualEvent } from "../dual/orchestrator";
+import { dualRoomFor, recordDualNeurons, reserveDualRun } from "../dual/limits";
+import { initialBrief } from "../dual/prompts";
+import { dualModeFrom, publicMessage, type DualMode } from "../dual/protocol";
+import { feedbackPickFrom, saveDualFeedback, saveDualRun } from "../dual/store";
 import {
   authHeadersFromRequest,
   visitorFromRequest,
@@ -241,6 +247,8 @@ async function answerAgentChat(
   hostChoice: HostChoice = "henad",
   talkTurn = false,
   streamReply = false,
+  dualMode: DualMode | null = null,
+  dualRounds: unknown = null,
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -481,6 +489,162 @@ async function answerAgentChat(
 
   const memoryScopeLabel = identity.signedIn ? (identity.owner ? "owner" : "user") : "visitor";
 
+  /**
+   * Dual Thinking (Collaborative / Debate): blind first takes, discussion
+   * rounds, then one synthesis. Model ids stay in metadata: only the owner's
+   * view carries them. `send` gets each public event as it happens.
+   */
+  const runDualTurn = async (kind: DualMode, send: (value: unknown) => Promise<unknown>) => {
+    const ownerAccount = identity.owner || identity.ownerAccount;
+    const henadModels = modelsFor("henad");
+    const nousModels = modelsFor("cohost");
+    const db = env.WORKSPACES_DB!;
+    const run = await runDual({
+      mode: kind,
+      chatMode: mode,
+      question: clean,
+      maxRounds: clampRounds(kind, dualRounds, ownerAccount),
+      primaryModels: { henad: henadModels.primary, cohost: nousModels.primary },
+      initial: (host) => runFor(host, initialBrief(host), undefined, host === "henad" ? 350 : 300),
+      call: (who, system, content, maxTokens) =>
+        callDualModel(env.AI!, who === "henad" ? henadModels : nousModels, system, content, maxTokens, mode),
+      divergence: (left, right) => measureDivergence(env.AI, left, right),
+      emit: async (event: DualEvent) => {
+        if (event.stage === "message") await send({ stage: "dual_message", message: publicMessage(event.message, identity.owner) });
+        else if (event.stage === "divergence") {
+          await send({ stage: "dual_divergence", round: event.round, score: event.score, will_discuss: event.will_discuss });
+        } else if (event.stage === "round") await send({ stage: "dual_round", round: event.round, label: event.label });
+        else await send({ stage: "dual_notice", notice: event.text });
+      },
+      roomFor: (neurons) => dualRoomFor({ db, owner: ownerAccount, caps, neurons }),
+      spend: (neurons, direct) => recordDualNeurons({ db, owner: ownerAccount, capKey: ip, neurons, direct }),
+    });
+    console.log(
+      JSON.stringify({
+        event: "dual.run",
+        mode: kind,
+        conversation_id: run.conversationId,
+        rounds: run.rounds,
+        stopped_because: run.stoppedBecause,
+        d_initial: run.dInitial,
+        d_final: run.dFinal,
+        outcome: run.synthesis?.outcome ?? null,
+        synthesis_source: run.synthesis?.source ?? null,
+        neurons: run.neurons,
+        models: run.messages.map((m) => ({ type: m.type, host: m.speaker, model_id: m.meta.model_id, fallback: m.meta.fallback_used })),
+        synthesis_model: run.synthesisMeta?.model_id ?? null,
+      }),
+    );
+    // Reopened chats show the two first takes and the synthesis.
+    if (activeThreadId) {
+      try {
+        const first = (host: HostId) => run.messages.find((m) => m.type === "INITIAL_ANALYSIS" && m.speaker === host)?.text;
+        const henadFirst = first("henad");
+        const nousFirst = first("cohost");
+        if (henadFirst) await appendMessage(db, activeThreadId, "assistant", henadFirst);
+        if (nousFirst) await appendMessage(db, activeThreadId, "assistant", `[${CO_HOST_NAME}] ${nousFirst}`);
+        if (run.synthesis) await appendMessage(db, activeThreadId, "assistant", `[Synthesis] ${run.synthesis.answer}`);
+      } catch {
+        // Ignore persistence failures after a successful answer.
+      }
+    }
+    try {
+      await saveDualRun(db, run, identity.scope, activeThreadId);
+    } catch {
+      // The run still happened; feedback just won't find it.
+    }
+    const synthesisEvent = run.synthesis
+      ? {
+          stage: "dual_synthesis",
+          conversation_id: run.conversationId,
+          mode: kind,
+          synthesis: run.synthesis,
+          rounds: run.rounds,
+          stopped_because: run.stoppedBecause,
+          d_initial: run.dInitial,
+          d_final: run.dFinal,
+          ...(identity.owner ? { meta: run.synthesisMeta, neurons: run.neurons } : {}),
+        }
+      : null;
+    if (synthesisEvent) await send(synthesisEvent);
+    const voiceResting = Object.values(run.initials).some((answer) => answer?.voiceResting);
+    return { run, synthesisEvent, voiceResting };
+  };
+
+  let dualNoticeText: string | null = null;
+  if (hostChoice === "both" && dualMode) {
+    const allowance = await reserveDualRun({
+      db: env.WORKSPACES_DB,
+      owner: identity.owner || identity.ownerAccount,
+      signedIn: identity.signedIn,
+      capKey: ip,
+      caps,
+    });
+    if (!allowance.ok) {
+      dualNoticeText = allowance.notice;
+      console.log(JSON.stringify({ event: "dual.fallback", reason: allowance.reason, mode: dualMode }));
+    } else if (streamReply) {
+      const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+      const writer = writable.getWriter();
+      const encoder = new TextEncoder();
+      const send = (value: unknown) => writer.write(encoder.encode(`${JSON.stringify(value)}\n`));
+      const work = (async () => {
+        try {
+          await send({ stage: "start", thread_id: activeThreadId, memory_scope: memoryScopeLabel, dual: dualMode });
+          const { voiceResting } = await runDualTurn(dualMode, send);
+          await send({ stage: "done", thread_id: activeThreadId, voice_resting: voiceResting });
+        } catch {
+          await send({
+            stage: "error",
+            text: "I could not reach the language model right now. Please try again in a moment.",
+          }).catch(() => undefined);
+        } finally {
+          await writer.close().catch(() => undefined);
+        }
+      })();
+      waitUntil?.(work);
+      return new Response(readable, {
+        headers: {
+          "Content-Type": "application/x-ndjson; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
+    } else {
+      try {
+        const events: unknown[] = [];
+        const { run, synthesisEvent, voiceResting } = await runDualTurn(dualMode, async (value) => {
+          events.push(value);
+        });
+        const firstTakes = run.messages.filter((m) => m.type === "INITIAL_ANALYSIS");
+        const lead = run.synthesis?.answer ?? firstTakes.find((m) => m.speaker === "henad")?.text ?? firstTakes[0]?.text ?? "";
+        const notice = events.find((e) => (e as { stage?: string }).stage === "dual_notice") as { notice?: string } | undefined;
+        return json({
+          text: lead,
+          model: true,
+          memory_scope: memoryScopeLabel,
+          thread_id: activeThreadId,
+          voice_resting: voiceResting,
+          dual: {
+            mode: dualMode,
+            conversation_id: run.conversationId,
+            messages: run.messages.map((m) => publicMessage(m, identity.owner)),
+            synthesis: synthesisEvent ? (synthesisEvent as { synthesis: unknown }).synthesis : null,
+            rounds: run.rounds,
+            stopped_because: run.stoppedBecause,
+            d_initial: run.dInitial,
+            d_final: run.dFinal,
+            ...(notice?.notice ? { notice: notice.notice } : {}),
+            ...(identity.owner ? { meta: run.synthesisMeta, neurons: run.neurons } : {}),
+          },
+        });
+      } catch {
+        return json({
+          text: "I could not reach the language model right now. Please try again in a moment.",
+        });
+      }
+    }
+  }
+
   if (hostChoice === "both" && streamReply) {
     // NDJSON: one line per answer the moment it is ready, then a "done" line.
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
@@ -490,6 +654,7 @@ async function answerAgentChat(
     const work = (async () => {
       try {
         await send({ stage: "start", thread_id: activeThreadId, memory_scope: memoryScopeLabel });
+        if (dualNoticeText) await send({ stage: "dual_notice", notice: dualNoticeText });
         const answers = await runDuo((answer) => send(shape(answer)));
         await send({
           stage: "done",
@@ -541,6 +706,7 @@ async function answerAgentChat(
     }
     if (hostChoice === "both") {
       body.hosts = answers.map((answer) => shape(answer));
+      if (dualNoticeText) body.dual_notice = dualNoticeText;
       // Voice rests for the pair if either host's budget says so.
       body.voice_resting = answers.some((answer) => answer.result.voiceResting);
     }
@@ -1202,6 +1368,10 @@ export async function handleAgent(
   if (path.startsWith("/agent/reminders/")) {
     return handleReminders(request, env, path, body);
   }
+  if (path === "/agent/dual/feedback") {
+    if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+    return handleDualFeedback(request, env, body);
+  }
   if (path === "/agent/chat") {
     if (request.method !== "POST" && request.method !== "GET") {
       return json({ error: "Method not allowed." }, 405);
@@ -1219,8 +1389,30 @@ export async function handleAgent(
       hostChoiceFrom(body?.host ?? url.searchParams.get("host")),
       body?.talk === true,
       body?.stream === true,
+      dualModeFrom(body?.dual),
+      body?.dual_rounds ?? null,
     );
   }
   return json({ error: "Not found." }, 404);
 }
 
+
+/** "Which landed?" vote for a Dual Thinking run: henad, cohost (Nous), synthesis or neither. */
+async function handleDualFeedback(
+  request: Request,
+  env: AgentEnv,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB) return json({ error: "Not configured." }, 503);
+  const conversationId = typeof body?.conversation_id === "string" ? body.conversation_id.trim().slice(0, 64) : "";
+  const pick = feedbackPickFrom(body?.pick);
+  if (!conversationId || !pick) return json({ error: "conversation_id and pick are required." }, 400);
+  const identity = await identityFor(request, env);
+  try {
+    const saved = await saveDualFeedback(env.WORKSPACES_DB, conversationId, identity.scope, pick);
+    if (!saved) return json({ error: "Not found." }, 404);
+    return json({ ok: true, pick });
+  } catch {
+    return json({ error: "Could not save that right now." }, 500);
+  }
+}
