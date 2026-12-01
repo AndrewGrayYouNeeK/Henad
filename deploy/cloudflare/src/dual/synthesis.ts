@@ -23,6 +23,8 @@ export type Synthesis = {
   consensus: number;
   /** "model" when the synthesizer answered, "fallback" when it was built from the positions. */
   source: "model" | "fallback";
+  /** Mode presets: a titled block such as a forecast, a risk report or a verdict. */
+  highlight?: { title: string; rows: Array<{ label: string; value: string }> };
 };
 
 function str(value: unknown, max = 600): string {
@@ -94,6 +96,37 @@ export function closeTruncatedJson(text: string): string {
   return head + reopen.reverse().join("");
 }
 
+/** Split "{...} {...}" into its complete top-level objects (string-aware). */
+function topLevelObjects(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let begin = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") {
+      if (depth === 0) begin = i;
+      depth += 1;
+    } else if (ch === "}" && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && begin >= 0) {
+        out.push(text.slice(begin, i + 1));
+        begin = -1;
+      }
+    }
+  }
+  if (depth > 0 && begin >= 0 && out.length) out.push(text.slice(begin));
+  return out;
+}
+
 /** Parse the first JSON object in a model reply, tolerating fences, bad escapes and truncation. */
 export function parseLooseJson(raw: string): Record<string, unknown> | null {
   const text = raw.replace(/```(?:json)?/gi, "");
@@ -103,6 +136,16 @@ export function parseLooseJson(raw: string): Record<string, unknown> | null {
   const tries: string[] = [];
   if (end > start) tries.push(text.slice(start, end + 1));
   tries.push(closeTruncatedJson(text.slice(start).trim()));
+  // Some replies split the answer over two objects ({...}\n{"highlight":...}); merge them.
+  const parts = topLevelObjects(text.slice(start));
+  if (parts.length > 1) {
+    const merged: Record<string, unknown> = {};
+    for (const part of parts) {
+      const data = parseLooseJson(part);
+      if (data) Object.assign(merged, data);
+    }
+    if (Object.keys(merged).length) return merged;
+  }
   for (const candidate of tries) {
     for (const value of [candidate, fixEscapes(candidate)]) {
       try {
@@ -129,7 +172,7 @@ export function parseSynthesis(
 ): Synthesis | null {
   const data = parseLooseJson(String(raw || ""));
   if (!data) return null;
-  const clean = (value: unknown, max = 600) => scrubModelNames(str(value, max), question);
+  const clean = (value: unknown, max = 600) => unAnonymize(scrubModelNames(str(value, max), question), aIs);
   const answer = clean(data.answer, 1200);
   if (!answer) return null;
   const sideOf = (value: unknown): "henad" | "cohost" | "both" => {
@@ -194,7 +237,54 @@ export function parseSynthesis(
     open_questions: list(data.open_questions, 3).map((item) => clean(item, 240)).filter(Boolean),
     consensus: consensusScore(dFinal, agree.length, disagree.length),
     source: "model",
+    ...highlightFrom(data.highlight, aIs, clean),
   };
+}
+
+const VERBS =
+  "sees|says|thinks|argues|focuses|believes|wants|is|was|has|agrees|disagrees|points|warns|insists|prefers|leans|suggests|notes|claims|worries|holds|stresses|emphasizes|sticks|counters|concedes|adds|calls|frames|views|treats|puts|pushes|favors|favours";
+
+/** The synthesizer sometimes says "A sees … while B …" in prose; put the host names back. */
+export function unAnonymize(text: string, aIs: HostId): string {
+  if (!text) return text;
+  const names: Record<string, string> = {
+    A: aIs === "henad" ? "Henad™" : "Nous",
+    B: aIs === "henad" ? "Nous" : "Henad™",
+  };
+  return text
+    .replace(/\b([AB]) and ([AB])\b/g, (_, x: string, y: string) => `${names[x]} and ${names[y]}`)
+    .replace(/\b([AB])'s\b/g, (_, side: string) => `${names[side]}'s`)
+    .replace(new RegExp(`(?<!\\b(?:[Pp]lan|[Oo]ption|[Tt]ype|[Vv]itamin|[Gg]rade|[Cc]lass|[Ss]ection|[Pp]art|[Ss]tep|[Tt]ier|[Ll]evel|[Ss]eries|[Hh]epatitis)\\s)\\b([AB])\\b(?=\\s+(?:${VERBS})\\b)`, "g"), (_, side: string) => names[side]!)
+    .replace(/\b(both|and|while|but|whereas|than|with|from|to) ([AB])\b(?![\w-])/gi, (_, word: string, side: string) => `${word} ${names[side]}`)
+    .replace(/(^|[.!?]\s+)B\b(?![\w-])/g, (_, lead: string) => `${lead}${names.B}`);
+}
+
+/** The preset block: map the anonymous A/B back to the hosts. */
+function highlightFrom(
+  value: unknown,
+  aIs: HostId,
+  clean: (value: unknown, max?: number) => string,
+): { highlight?: Synthesis["highlight"] } {
+  if (!value || typeof value !== "object") return {};
+  const block = value as Record<string, unknown>;
+  const title = clean(block.title, 60);
+  const names: Record<string, string> = {
+    A: aIs === "henad" ? "Henad™" : "Nous",
+    B: aIs === "henad" ? "Nous" : "Henad™",
+  };
+  const swap = (text: string) => text.replace(/\b([AB])'s\b/g, (_, side: string) => `${names[side]}'s`);
+  const rows = list(block.rows, 5)
+    .map((row) => {
+      if (!row || typeof row !== "object") return null;
+      const r = row as Record<string, unknown>;
+      const rawLabel = clean(r.label, 40);
+      const label = names[rawLabel.toUpperCase()] && rawLabel.length === 1 ? names[rawLabel.toUpperCase()]! : swap(rawLabel);
+      const text = swap(clean(r.value, 240)).replace(/[\s,;]+$/, "");
+      return label && text ? { label, value: text } : null;
+    })
+    .filter((row): row is { label: string; value: string } => Boolean(row));
+  if (!title || !rows.length) return {};
+  return { highlight: { title, rows } };
 }
 
 /** Built from the final positions when the synthesizer fails. Low confidence by design. */

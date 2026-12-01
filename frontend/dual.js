@@ -11,6 +11,20 @@
     { key: "collaborative", label: "Collaborative", hint: "They answer blind, then work it out together." },
     { key: "debate", label: "Debate", hint: "They answer blind, challenge each other, then give final positions." },
   ];
+  // Andrew's ten modes: presets over the same engine (mirrors src/dual/presets.ts).
+  const PRESETS = [
+    { key: "debate_room", label: "Debate Room", hint: "Each takes a side and argues it hard.", roles: { henad: "Arguing for", cohost: "Arguing against" } },
+    { key: "investigator", label: "Investigator vs Analyst", hint: "One digs for facts and gaps, one makes sense of them.", roles: { henad: "Investigator", cohost: "Analyst" } },
+    { key: "prediction", label: "Prediction Challenge", hint: "Both commit to odds, then pick each other's apart.", roles: { henad: "Forecaster", cohost: "Forecaster" } },
+    { key: "security", label: "Security Investigator", hint: "One thinks like an attacker, one like a defender.", roles: { henad: "Attacker's view", cohost: "Defender's view" } },
+    { key: "code_review", label: "Developer vs Code Reviewer", hint: "One builds it, one tears it apart, then they fix it.", roles: { henad: "Code reviewer", cohost: "Developer" } },
+    { key: "research", label: "Research Team", hint: "A scout goes wide, an editor checks what holds up.", roles: { henad: "Scout", cohost: "Editor" } },
+    { key: "what_if", label: "What-If Engine", hint: "Play the scenario forward: best, likely, worst.", roles: { henad: "Explorer", cohost: "Realist" } },
+    { key: "early_warning", label: "Early Warning System", hint: "One hunts for warning signs, one separates signal from noise.", roles: { henad: "Lookout", cohost: "Signal check" } },
+    { key: "voice", label: "Two-Person Conversation", hint: "A quick back-and-forth you can play out loud.", roles: { henad: "", cohost: "" }, voice: true },
+    { key: "verdict", label: "The Final Verdict", hint: "They argue it out, then you get a clear ruling.", roles: { henad: "Prosecution", cohost: "Defense" } },
+  ];
+  const presetFor = (key) => PRESETS.find((p) => p.key === key) || null;
   const HN_MARK = "/assets/brand/hn-monogram.webp";
   const OUTCOME_LABEL = { agreement: "Agreement", partial: "Partial agreement", unresolved: "Unresolved" };
   const TYPE_LABEL = {
@@ -26,11 +40,19 @@
   function mode() {
     try {
       const raw = localStorage.getItem(MODE_KEY);
-      if (MODES.some((m) => m.key === raw)) return raw;
+      if (MODES.some((m) => m.key === raw) || presetFor(raw)) return raw;
     } catch {
       // Storage blocked: Independent.
     }
     return "independent";
+  }
+
+  /** Request fields for the current choice, or null for Independent. */
+  function payload() {
+    const current = mode();
+    if (current === "collaborative" || current === "debate") return { dual: current };
+    if (presetFor(current)) return { dual: current, dual_preset: current };
+    return null;
   }
 
   function el(tag, className, text) {
@@ -71,8 +93,38 @@
       });
       box.append(button);
     }
+    let presetsBox = document.getElementById("dual-presets");
+    if (!presetsBox) {
+      const title = el("p", "chat-mode-title dual-picker-title dual-presets-title", "Modes");
+      presetsBox = el("div", "dual-presets");
+      presetsBox.id = "dual-presets";
+      presetsBox.setAttribute("role", "radiogroup");
+      presetsBox.setAttribute("aria-label", "Modes");
+      const hintNode = document.getElementById("dual-picker-hint");
+      if (hintNode) wrap.insertBefore(title, hintNode);
+      else wrap.append(title);
+      wrap.insertBefore(presetsBox, title.nextSibling);
+    }
+    presetsBox.replaceChildren();
+    for (const preset of PRESETS) {
+      const button = el("button", `host-pick dual-preset dual-preset-${preset.key}`, preset.label);
+      button.type = "button";
+      button.setAttribute("role", "radio");
+      button.setAttribute("aria-checked", preset.key === current ? "true" : "false");
+      button.title = preset.hint;
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        try {
+          localStorage.setItem(MODE_KEY, preset.key);
+        } catch {
+          // Applies until reload.
+        }
+        renderPicker();
+      });
+      presetsBox.append(button);
+    }
     const hint = document.getElementById("dual-picker-hint");
-    if (hint) hint.textContent = (MODES.find((m) => m.key === current) || MODES[0]).hint;
+    if (hint) hint.textContent = (MODES.find((m) => m.key === current) || presetFor(current) || MODES[0]).hint;
   }
 
   function linked(node, text) {
@@ -129,6 +181,18 @@
     const answer = el("p", "dt-answer");
     linked(answer, s.answer || "");
     card.append(answer);
+
+    if (s.highlight && Array.isArray(s.highlight.rows) && s.highlight.rows.length) {
+      const box = el("div", "dt-box dt-highlight");
+      box.append(el("h4", "", s.highlight.title || ""));
+      for (const row of s.highlight.rows) {
+        const line = el("div", "dt-hl-row");
+        line.append(el("span", "dt-hl-label", row.label || ""), el("span", "dt-hl-value", row.value || ""));
+        box.append(line);
+      }
+      card.append(box);
+    }
+    if (payload.play) card.append(payload.play);
 
     const grid = el("div", "dt-grid");
     if (Array.isArray(s.agree) && s.agree.length) {
@@ -213,13 +277,16 @@
   }
 
   /** One Dual Thinking answer, built up as stream events arrive. */
-  function createView() {
+  function createView(presetKey) {
+    const preset = presetFor(presetKey === undefined ? mode() : presetKey);
+    const roleOf = (hostId) => (preset && preset.roles[hostId]) || "";
     let root = null;
     let takes = null;
     let exchange = null;
     let exchangeChip = null;
     const rounds = new Map();
     const messageNodes = new Map();
+    const spoken = [];
 
     const ensure = () => {
       if (root) return root;
@@ -231,7 +298,7 @@
     const ensureTakes = () => {
       if (takes) return takes;
       ensure();
-      const label = rowLabel("Blind first takes", "written separately · locked");
+      const label = rowLabel(preset ? `${preset.label} · first takes` : "Blind first takes", "written separately · locked");
       takes = el("div", "dt-takes");
       root.append(label.row, takes);
       return takes;
@@ -265,9 +332,12 @@
       const hostId = m.speaker === "cohost" ? "cohost" : "henad";
       const card = typeof buildHostCard === "function" ? buildHostCard(hostId, "") : el("article", `host-card host-${hostId}`);
       card.classList.add("dt-take");
+      if (roleOf(hostId)) card.prepend(el("div", "dt-role", roleOf(hostId)));
       const bubble = card.querySelector(".bubble") || card.appendChild(el("div", "bubble"));
       linked(bubble, m.text);
       card.dataset.speech = m.text;
+      if (hostId === "henad") spoken.unshift({ host: hostId, text: m.text });
+      else spoken.push({ host: hostId, text: m.text });
       card.append(el("div", "dt-lock", "Locked once written"));
       // Henad on the left, Nous on the right, whichever lands first.
       if (hostId === "henad") box.prepend(card);
@@ -287,11 +357,14 @@
         return;
       }
       const r = roundBox(m.round);
+      spoken.push({ host: hostId, text: m.text });
       const row = el("div", `dt-msg dt-msg-${hostId}`);
       row.append(avatar(hostId));
       const bubble = el("div", "dt-msg-bubble");
       const meta = el("div", "dt-msg-meta");
-      meta.append(el("b", "", hostName(hostId)), el("span", "dt-type", TYPE_LABEL[m.type] || m.type));
+      meta.append(el("b", "", hostName(hostId)));
+      if (roleOf(hostId)) meta.append(el("span", "dt-role-chip", roleOf(hostId)));
+      meta.append(el("span", "dt-type", TYPE_LABEL[m.type] || m.type));
       if (m.type === "CHALLENGE" && m.severity) meta.append(el("span", "dt-sev", m.severity));
       bubble.append(meta);
       for (const t of m.targets || []) bubble.append(el("div", "dt-quote", `“${t.quote}”`));
@@ -339,7 +412,16 @@
         }
         if (entry.stage === "dual_synthesis" && entry.synthesis) {
           ensure();
-          root.append(rowLabel("Synthesis").row, synthesisCard(entry));
+          let play = null;
+          if (preset && preset.voice && typeof window.henadSpeakHosts === "function" && spoken.length) {
+            // Voice only when tapped: uses the same voice allowance as Talk.
+            play = el("button", "dt-play", "▶ Play the conversation");
+            play.type = "button";
+            play.addEventListener("click", () => {
+              window.henadSpeakHosts(spoken.concat([{ host: "henad", text: entry.synthesis.answer || "" }]));
+            });
+          }
+          root.append(rowLabel("Synthesis").row, synthesisCard({ ...entry, play }));
           root.dataset.speech = `[Synthesis] ${entry.synthesis.answer || ""}`;
           if (window.matchMedia && window.matchMedia("(max-width: 720px)").matches) {
             for (const r of rounds.values()) r.details.open = false;
@@ -355,7 +437,7 @@
 
   /** Non-streamed reply (`dual` object in the JSON body). */
   async function renderAll(dual) {
-    const view = createView();
+    const view = createView(dual.preset || undefined);
     if (dual.notice) await view.handle({ stage: "dual_notice", notice: dual.notice });
     let lastRound = 0;
     for (const m of dual.messages || []) {
@@ -390,7 +472,7 @@
     return root;
   }
 
-  window.henadDual = { mode, renderPicker, createView, renderAll, savedSynthesis };
+  window.henadDual = { mode, payload, presets: PRESETS, renderPicker, createView, renderAll, savedSynthesis };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", renderPicker);
   else renderPicker();
 })();
