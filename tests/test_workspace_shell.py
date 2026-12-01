@@ -13,12 +13,16 @@ def test_hn_monogram_is_the_visible_brand_mark() -> None:
     html = (FRONTEND / "index.html").read_text(encoding="utf-8")
     docs = (FRONTEND / "docs.html").read_text(encoding="utf-8")
     for page in (html, docs):
-        assert "/assets/brand/hn-monogram.webp" in page
-        assert 'alt="Henad"' in page
+        assert "/assets/brand/hn-monogram-header.webp" in page
+        assert 'class="hn-names' in page
+        assert "Henad™" in page
+        assert "Nous" in page
         assert 'class="duo-lockup"' not in page
         assert 'class="nous-wordmark-visual"' not in page
         assert '<span class="sr-only">Nous</span>' not in page
+    assert "/assets/brand/hn-monogram.webp" in html
     assert html.count('class="hn-mark hn-mark-hero"') == 3
+    assert html.count('class="hn-names') >= 3
     assert 'id="landing-title"' in html
     assert 'id="empty-greeting"' in html
 
@@ -92,8 +96,10 @@ def test_workspace_shell_is_served() -> None:
     client = TestClient(app)
     html = client.get("/assets/index.html").text
     assert 'id="workspace-board"' in html
-    assert 'alt="Henad"' in html
+    assert 'class="hn-names' in html
+    assert "Henad™" in html
     assert "/assets/brand/hn-monogram.webp" in html
+    assert "/assets/brand/hn-monogram-header.webp" in html
     css = client.get("/assets/styles.css").text
     assert ".workspace-tablist" in css
     assert ".chat-mode-menu" in css
