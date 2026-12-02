@@ -323,7 +323,7 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
   result.dInitial = d0.score;
   result.dFinal = d0.score;
 
-  const willDiscuss = deps.mode === "debate" || d0.score >= SAME_THRESHOLD;
+  const willDiscuss = deps.mode === "debate" || Boolean(deps.preset?.alwaysDiscuss) || d0.score >= SAME_THRESHOLD;
   await deps.emit({ stage: "divergence", round: 0, score: d0.score, method: d0.method, will_discuss: willDiscuss });
 
   // ------------------------------------------------------------- the rounds

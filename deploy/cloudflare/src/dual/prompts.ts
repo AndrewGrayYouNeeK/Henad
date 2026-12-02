@@ -73,10 +73,11 @@ export function dualSystemPrompt(host: HostId, chatMode: ChatMode = "normal", pr
 /** Extra system note for the blind first take (runs through the normal agent turn). */
 export function initialBrief(host: HostId, preset?: DualPreset | null): string {
   const words = preset?.words?.first ?? 150;
+  const lead = preset?.firstMove || "Lead with your actual answer,";
   return (
     "Dual Thinking, first take: answer on your own. You cannot see the other host's answer and you should not mention them. " +
     `${dualRole(host, preset)} ` +
-    `Lead with your actual answer, keep it under about ${words} words, plain talk, then stop.`
+    `${lead} Keep it under about ${words} words, plain talk, then stop.`
   );
 }
 
