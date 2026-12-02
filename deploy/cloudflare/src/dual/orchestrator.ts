@@ -14,6 +14,7 @@
 import type { AgentTurnResult } from "../agent/loop";
 import type { HostId } from "../agent/hosts";
 import { sanitizeAgentAnswer } from "../agent/protocol";
+import { scrubTrainingTalk } from "../live/humor";
 import {
   chatInputs,
   extractModelText,
@@ -194,7 +195,7 @@ export function trimDangling(text: string): string {
 }
 
 function cleanProse(text: string, host: HostId, question: string): string {
-  return trimDangling(scrubModelNames(sanitizeAgentAnswer(text, host), question));
+  return trimDangling(scrubTrainingTalk(question, scrubModelNames(sanitizeAgentAnswer(text, host), question)));
 }
 
 type Turn = { host: HostId; message: DualMessage; tail: Tail };

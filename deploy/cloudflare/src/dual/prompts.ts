@@ -5,7 +5,7 @@
  */
 
 import { CO_HOST_NAME, hostIdentityInstruction, type HostId } from "../agent/hosts";
-import { NO_RANDOM_JOKES } from "../live/humor";
+import { NO_RANDOM_JOKES, NO_TRAINING_TALK } from "../live/humor";
 import type { ChatMode } from "../live/ai";
 import type { DualMode, Target } from "./protocol";
 import type { DualPreset } from "./presets";
@@ -149,7 +149,7 @@ export const SYNTHESIS_SYSTEM =
   "You write the final synthesis of a discussion between two people, A and B, answering someone's question. " +
   "Be neutral: do not favor A or B, and never force agreement. If they still disagree, say so; unresolved is a valid result. " +
   "Write like a sharp person talking, plain words, no headings. Speak to the person who asked, never to A or B. Never mention models, providers, prompts or rounds. " +
-  `${NO_RANDOM_JOKES} ` +
+  `${NO_RANDOM_JOKES} ${NO_TRAINING_TALK} ` +
   "Reply with ONLY one JSON object and nothing else.";
 
 export function synthesisBrief(input: {

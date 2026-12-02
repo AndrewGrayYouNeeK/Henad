@@ -137,6 +137,24 @@ def concat_mp3(parts: list[bytes]) -> bytes:
     return bytes(audio)
 
 
+def upstream_failure(exc: BaseException) -> str:
+    """A short, secret-free reason for a failed synthesis call (status and error code)."""
+    if isinstance(exc, urllib.error.HTTPError):
+        code = ""
+        try:
+            data = json.loads(exc.read(2000).decode("utf-8", "replace"))
+            detail = data.get("detail") if isinstance(data, dict) else None
+            if isinstance(detail, dict):
+                code = str(detail.get("status") or detail.get("code") or "")
+            elif isinstance(detail, str):
+                code = detail
+        except (ValueError, OSError):
+            code = ""
+        safe = "".join(ch for ch in code[:60] if ch.isalnum() or ch in " _-.")
+        return f"http {exc.code} {safe}".strip()
+    return f"{type(exc).__name__}"
+
+
 def synthesize_speech(text: str, cfg: VoiceConfig) -> bytes:
     """Call ElevenLabs text-to-speech. The API key comes only from the environment.
 
@@ -191,10 +209,13 @@ def synthesize_speech(text: str, cfg: VoiceConfig) -> bytes:
             TimeoutError,
             OSError,
         ) as exc:
-            raise WorkspaceError(
+            failure = WorkspaceError(
                 502,
                 "GQ voice is temporarily unavailable. Text on the site is unaffected.",
-            ) from exc
+            )
+            failure.upstream = upstream_failure(exc)
+            logger.warning("voice synthesis failed: %s", failure.upstream)
+            raise failure from exc
         if not audio:
             raise WorkspaceError(
                 502,

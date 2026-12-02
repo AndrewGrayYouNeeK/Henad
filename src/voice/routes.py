@@ -36,7 +36,11 @@ class SyncRequest(BaseModel):
 
 
 def _raise(exc: WorkspaceError) -> NoReturn:
-    headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
+    headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else {}
+    upstream = getattr(exc, "upstream", "")
+    if upstream:
+        headers["X-Voice-Upstream"] = str(upstream)[:80]
+    headers = headers or None
     raise HTTPException(
         status_code=exc.status, detail=exc.detail, headers=headers
     ) from exc
