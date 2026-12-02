@@ -850,11 +850,12 @@ class TestForecastDashboard:
         page = client.get("/")
         assert page.status_code == 200
         html = page.text
-        assert "Train a small model on your numbers." in html
-        assert "Ask what comes next." in html
+        assert "Two minds. Three ways to think. One deeper understanding." in html
+        assert "A free account is required to chat" in html
         assert "Try it free" in html
         assert 'id="hero-signup-btn"' in html
-        assert "Text chat is free" in html
+        assert "Chat is free, and a free account is required" in html
+        assert "Text chat is free" not in html
         assert "Henad Plus" in html
         assert "voice credit" not in html.lower()
         assert 'id="capabilities"' in html

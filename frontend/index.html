@@ -6,7 +6,7 @@
     <title>Henad™ and Nous — The architecture of understanding</title>
     <meta
       name="description"
-      content="The architecture of understanding. Forecasts, live weather and markets, chart reading, and voice. Text chat is free."
+      content="Two minds. Three ways to think. One deeper understanding. Henad™ and Nous — free to chat with a free account."
     />
     <meta name="application-name" content="Henad and Nous" />
     <meta name="apple-mobile-web-app-title" content="Henad and Nous" />
@@ -16,7 +16,7 @@
     <meta property="og:title" content="Henad™ and Nous — The architecture of understanding" />
     <meta
       property="og:description"
-      content="The architecture of understanding."
+      content="Two minds. Three ways to think. One deeper understanding."
     />
     <meta property="og:url" content="https://henad.youneek.dev/" />
     <meta property="og:image" content="https://henad.youneek.dev/assets/brand/nous-og.png" />
@@ -25,7 +25,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://henad.youneek.dev/assets/brand/nous-og.png" />
     <meta name="twitter:title" content="Henad™ and Nous — The architecture of understanding" />
-    <meta name="twitter:description" content="The architecture of understanding." />
+    <meta name="twitter:description" content="Two minds. Three ways to think. One deeper understanding." />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/assets/brand/icon-32.png" sizes="32x32" type="image/png" />
     <link rel="icon" href="/assets/brand/icon-16.png" sizes="16x16" type="image/png" />
@@ -47,6 +47,7 @@
     <link rel="stylesheet" href="/assets/black-hole.css?v=header-icon-1" />
     <link rel="stylesheet" href="/assets/duo.css?v=header-icon-1" />
     <link rel="stylesheet" href="/assets/dual.css?v=modes-3" />
+    <link rel="stylesheet" href="/assets/landing-home.css?v=home-3" />
   </head>
   <body class="auth-pending">
     <a class="skip-link" href="#chat-input">Skip to the chat box</a>
@@ -59,16 +60,22 @@
           <span class="hn-names hn-names-header"><span class="hn-names-henad">Henad™</span> <span class="hn-names-amp">&amp;</span> <span class="hn-names-nous">Nous</span></span>
         </a>
         <nav class="landing-links" aria-label="Site">
+          <a href="#think">How they think</a>
+          <a href="#tools">Tools</a>
+          <a href="#home-pricing">Pricing</a>
+          <a href="/docs">API</a>
           <a href="/app" class="btn secondary btn-small" data-open-gate="login">Log in</a>
+          <a href="/app" class="btn primary btn-small" data-open-gate="signup">Create account</a>
         </nav>
       </header>
-      <div class="landing-hero">
-        <h1 id="landing-title" class="landing-wordmark">
+      <div class="landing-hero" id="try">
+        <div class="landing-wordmark">
           <img class="hn-mark hn-mark-hero" src="/assets/brand/hn-monogram.webp" width="822" height="651" alt="" />
-          <span class="hn-names"><span class="hn-names-henad">Henad™</span> <span class="hn-names-amp">&amp;</span> <span class="hn-names-nous">Nous</span></span>
-        </h1>
-        <p class="landing-tag">The architecture of understanding.</p>
-        <form id="landing-composer" class="landing-composer" action="/app">
+          <p class="hn-names"><span class="hn-names-henad">Henad™</span> <span class="hn-names-amp">&amp;</span> <span class="hn-names-nous">Nous</span></p>
+        </div>
+        <p class="landing-kicker">The architecture of understanding.</p>
+        <h1 id="landing-title" class="landing-headline">Two minds. Three ways to think. <span class="break">One deeper understanding.</span></h1>
+        <form id="landing-composer" class="landing-composer" action="/app" data-anchor="try">
           <label class="visually-hidden" for="landing-input">What do you want to understand?</label>
           <textarea id="landing-input" name="question" rows="1" placeholder="What do you want to understand?"></textarea>
           <button class="send-btn" id="open-app-btn" type="submit" aria-label="Ask" title="Ask">↑</button>
@@ -79,8 +86,192 @@
           <button class="chip" type="button" data-landing-action="image">A chart</button>
           <button class="chip" type="button" data-landing-action="talk">Talk</button>
         </nav>
-        <p class="landing-note" id="landing-more">Text chat is free.</p>
+        <p class="landing-note" id="landing-more"><strong>Free to use. A free account is required to chat.</strong> Signed-out visitors cannot start a conversation.</p>
       </div>
+
+      <div class="landing-body">
+        <section class="home-section" id="think" aria-labelledby="think-heading">
+          <h2 id="think-heading">Three ways to think</h2>
+          <p class="home-lead">You can ask one host, or both. When both answer, it is obvious whether you are reading two independent takes or one combined report.</p>
+          <div class="home-grid">
+            <article class="home-card home-card-independent">
+              <span class="home-badge">Two answers</span>
+              <h3>Independent</h3>
+              <p>Henad™ and Nous each answer on their own. Neither sees the other’s take. You get two separate replies, side by side, and no combined report.</p>
+            </article>
+            <article class="home-card home-card-debate">
+              <span class="home-badge">Two takes, then an exchange</span>
+              <h3>Debate</h3>
+              <p>They still write their first answers blind and those stay locked. Then they challenge each other’s conclusions through controlled rounds, and each gives a final position.</p>
+            </article>
+            <article class="home-card home-card-synthesis">
+              <span class="home-badge">Then one report</span>
+              <h3>Synthesis</h3>
+              <p>After Debate — or Collaborative, or any of the ten mode presets — a comparison report lays out agreements, disagreements, evidence, and what is still open. It does not name a winner. You decide.</p>
+            </article>
+          </div>
+          <div class="home-answers">
+            <article>
+              <h3>One answer</h3>
+              <p>Ask only Henad™ or only Nous, and you get that host’s reply. After a Debate or a preset, you also get one synthesis report on top of the two takes.</p>
+            </article>
+            <article>
+              <h3>Two independent answers</h3>
+              <p>Ask both in Independent mode and you get two unread, uninfluenced replies. In Debate and the presets, the locked first takes are also independent — the exchange comes after.</p>
+            </article>
+          </div>
+          <p class="home-lead" style="margin-top:22px;margin-bottom:0">Ten presets reuse that same engine, with different roles: Debate Room, Investigator vs Analyst, Prediction Challenge, Security Investigator, Developer vs Code Reviewer, Research Team, What-If Engine, Early Warning System, Two-Person Conversation, and The Final Verdict.</p>
+          <ul class="preset-list">
+            <li>Debate Room</li>
+            <li>Investigator vs Analyst</li>
+            <li>Prediction Challenge</li>
+            <li>Security Investigator</li>
+            <li>Developer vs Code Reviewer</li>
+            <li>Research Team</li>
+            <li>What-If Engine</li>
+            <li>Early Warning System</li>
+            <li>Two-Person Conversation</li>
+            <li>The Final Verdict</li>
+          </ul>
+        </section>
+
+        <section class="home-section" id="hosts" aria-labelledby="hosts-heading">
+          <h2 id="hosts-heading">Meet the hosts</h2>
+          <p class="home-lead">Two distinct approaches, not two copies of the same mind. Their disagreements are part of the product. You will never see the name of the engine behind either host.</p>
+          <div class="home-hosts">
+            <article class="home-host home-host-henad">
+              <img src="/assets/brand/henad-o.webp" width="256" height="256" alt="Henad™ mark, a Flower of Life ring" />
+              <h3>Henad™</h3>
+              <p>He questions assumptions, finds the weak spot, and explores alternatives. “Hold on.” “Here’s the catch.” If the other side is right, he says so and moves on.</p>
+              <ul>
+                <li>Names the assumption the obvious answer depends on</li>
+                <li>Asks what would make it wrong</li>
+                <li>Offers at least one other path</li>
+              </ul>
+            </article>
+            <article class="home-host home-host-nous">
+              <img src="/assets/brand/nous-symbol-256.webp" width="256" height="256" alt="Nous mark, a black-hole icon" />
+              <h3>Nous</h3>
+              <p>She analyzes the evidence, tests the logic, and builds the practical move. Warm, quick, and blunt — the friend who tells you the truth.</p>
+              <ul>
+                <li>Sorts what’s known from what’s likely from what’s a guess</li>
+                <li>Checks that the conclusion actually follows</li>
+                <li>Ends on the useful next step</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <section class="home-section" id="tools" aria-labelledby="tools-heading">
+          <h2 id="tools-heading">Intelligence tools</h2>
+          <p class="home-lead">Forecasting, simulations, training, live data, and image analysis stay in the product. They live here, next to the two hosts — not instead of them.</p>
+          <div class="tool-list">
+            <article class="home-card">
+              <h3>Forecasting</h3>
+              <p>Ask what comes next on a sample series, or on numbers you train. Forecasts include a range and a plain-English read of recent accuracy versus simple baselines.</p>
+            </article>
+            <article class="home-card">
+              <h3>Simulations and what-ifs</h3>
+              <p>Roll a series forward under a shock, a drift, or two named scenarios — for example a cold snap versus a warm drift — and compare them to the baseline.</p>
+            </article>
+            <article class="home-card">
+              <h3>CSV training</h3>
+              <p>Upload your own series in a private workspace and train a small capped model on it. Training needs a free account and stays under published caps.</p>
+            </article>
+            <article class="home-card">
+              <h3>Live data</h3>
+              <p>Weather, markets, crypto, the moon, and near-Earth space. The hosts look this up when you ask; they are not allowed to invent a live number.</p>
+            </article>
+            <article class="home-card">
+              <h3>Image and chart analysis</h3>
+              <p>Attach a screenshot, a table, or a photo. Henad™ describes it, can read chart numbers into a series, and can sketch what comes next.</p>
+            </article>
+            <article class="home-card">
+              <h3>Talk</h3>
+              <p>Hands-free conversation, and read-aloud in each host’s voice. Text is always free. Voice uses your allowance, or Henad Plus.</p>
+            </article>
+          </div>
+        </section>
+
+        <section class="home-section" id="examples" aria-labelledby="examples-heading">
+          <h2 id="examples-heading">What you can ask</h2>
+          <p class="home-lead">Concrete questions the two hosts can work through today. These are examples, not results, and not testimonials.</p>
+          <ul class="example-list">
+            <li><strong>“Should I pay off a 6.9% car loan early, or put $400 a month into an index fund?”</strong> <span>A Debate or Final Verdict: two locked first takes, a cross-examination, then one report of where they still split.</span></li>
+            <li><strong>“Review this function: def avg(xs): return sum(xs)/len(xs). Is it ready to ship?”</strong> <span>Developer vs Code Reviewer: one builds, one reviews, then a must-fix list. No claim that the code was run on your machine unless you ask the runner.</span></li>
+            <li><strong>“What if my city banned cars downtown next year?”</strong> <span>What-If Engine: best case, most likely, worst case, and the tipping point, without invented statistics.</span></li>
+            <li><strong>“My WordPress admin uses the same password as my email. How exposed am I?”</strong> <span>Security Investigator: an attacker’s view and a defender’s view, then a fix-first report. Defensive guidance only.</span></li>
+            <li><strong>“What’s the weather in Chicago tonight, and should I take the train?”</strong> <span>Live weather plus a practical read from both hosts. The temperature comes from a live lookup, not a guess.</span></li>
+            <li><strong>“Here’s last year’s weekly sales CSV. What should I plan for next month?”</strong> <span>Train on your file, then forecast with a range. The model is yours and capped; it is not a guarantee.</span></li>
+          </ul>
+        </section>
+
+        <section class="home-section" id="how" aria-labelledby="how-heading">
+          <h2 id="how-heading">How it works</h2>
+          <p class="home-lead">Each host has a primary engine and a backup from a different family. You always see the host’s name, never the engine’s.</p>
+          <ol class="how-steps">
+            <li>
+              <h3>You ask</h3>
+              <p>Type a question, attach a file or a chart, or talk. Choose who answers — Henad™, Nous, or both — and how they should think.</p>
+            </li>
+            <li>
+              <h3>Each host is routed on their own</h3>
+              <p>Independent answers do not pass through the other host. In Debate and the presets, first takes are written blind and then locked, so neither can quietly rewrite history.</p>
+            </li>
+            <li>
+              <h3>If one engine is unavailable</h3>
+              <p>That host’s backup answers instead, in the same host’s voice, still labeled Henad™ or Nous. If a host cannot answer at all, there is no discussion that turn — you are told plainly, and you can try again.</p>
+            </li>
+          </ol>
+        </section>
+
+        <section class="home-section" id="home-pricing" aria-labelledby="home-pricing-heading">
+          <h2 id="home-pricing-heading">Free and Henad Plus</h2>
+          <p class="home-lead">Prices and limits below are the ones in the product today. Chat is free, and it requires an account.</p>
+          <div class="price-grid">
+            <article class="price-card">
+              <h3>Free</h3>
+              <p class="price-amount">$0</p>
+              <ul>
+                <li>A free account is required to chat, including asking both hosts and using Dual Thinking.</li>
+                <li>Text replies stay free, within a daily chat allowance. After that, answers continue in shorter text and voice rests until the daily reset.</li>
+                <li>Members can run Dual Thinking five times a day.</li>
+                <li>Sample models and some live-data API endpoints can be called without signing in.</li>
+                <li>Training on your CSV needs a free account and stays under published caps.</li>
+                <li>A free account starts with 5,000 characters of GQ voice, one time.</li>
+              </ul>
+            </article>
+            <article class="price-card featured">
+              <h3>Henad Plus</h3>
+              <p class="price-amount">$9 a month</p>
+              <ul>
+                <li>Includes GQ voice: 40,000 characters every month, about 45 minutes of listening.</li>
+                <li>Henad™ speaks in GQ; Nous speaks in her own voice. Both share that character allowance.</li>
+                <li>No packs or add-ons. Subscribe on this site and cancel any time.</li>
+                <li>Text chat stays free on Plus, the same as on a free account.</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <section class="home-section home-api" id="developers" aria-labelledby="dev-heading">
+          <h2 id="dev-heading">Developer access</h2>
+          <p class="home-lead">The HTTP API is on the same site. Health checks, sample models, predict, and forecast are documented with copy-paste examples. Training needs a free account. The machine-readable schema is at <a href="/openapi.json">/openapi.json</a>.</p>
+          <div class="home-cta" style="justify-content:flex-start">
+            <a class="btn primary" href="/docs">Read the API docs</a>
+          </div>
+        </section>
+
+        <section class="home-section home-invite" id="invite" aria-labelledby="invite-heading">
+          <h2 id="invite-heading">Ask both of them something that matters.</h2>
+          <p class="home-lead">Create a free account, put both hosts on the question, and read the evidence yourself. No one is declared the winner for you.</p>
+          <div class="home-cta">
+            <a class="btn primary" href="/app" data-open-gate="signup">Create a free account</a>
+            <a class="btn secondary" href="#try">Ask from the top</a>
+          </div>
+        </section>
+      </div>
+
       <footer class="site-legal landing-legal">Henad™ · YouNeeK™ · © 2026 Andrew Gray</footer>
     </section>
 
@@ -1055,12 +1246,13 @@
             </header>
           <section class="hero" id="welcome" aria-labelledby="welcome-heading">
             <h1 id="welcome-heading">
-              Train a small model on your numbers.
-              <span class="hero-lead">Ask what comes next.</span>
+              Two minds. Three ways to think.
+              <span class="hero-lead">One deeper understanding.</span>
             </h1>
             <p class="hero-copy">
-              Forecast your series with confidence, get live answers, and talk
-              to the model in plain English. Text chat is free.
+              Ask Henad™ and Nous in plain English, forecast your series, and
+              use live data and training tools. Chat is free. A free account
+              is required to chat.
             </p>
             <div class="hero-cta">
               <button class="btn primary back-to-chat" type="button" data-view="chat">Try it free</button>
@@ -1069,7 +1261,7 @@
               </button>
             </div>
             <p class="hero-pricing-note">
-              Text chat is free. Henad Plus ($9/month) adds GQ voice.
+              Chat is free, and a free account is required. Henad Plus ($9/month) adds GQ voice.
             </p>
           </section>
 
@@ -1116,9 +1308,9 @@
             <h2 id="pricing-heading">What's free, and what's in Henad Plus</h2>
             <ul>
               <li>
-                <strong>Text chat is free.</strong>
-                Reading the chat, live weather, markets, space, and the sample
-                models do not cost anything.
+                <strong>Chat is free, and a free account is required.</strong>
+                Signed-out visitors cannot start a conversation. Sample models
+                and some live-data API endpoints can be used without signing in.
               </li>
               <li>
                 <strong>Training</strong>
