@@ -209,13 +209,13 @@ def synthesize_speech(text: str, cfg: VoiceConfig) -> bytes:
             TimeoutError,
             OSError,
         ) as exc:
-            failure = WorkspaceError(
+            reason = upstream_failure(exc)
+            logger.warning("voice synthesis failed: %s", reason)
+            raise WorkspaceError(
                 502,
                 "GQ voice is temporarily unavailable. Text on the site is unaffected.",
-            )
-            failure.upstream = upstream_failure(exc)
-            logger.warning("voice synthesis failed: %s", failure.upstream)
-            raise failure from exc
+                upstream=reason,
+            ) from exc
         if not audio:
             raise WorkspaceError(
                 502,
