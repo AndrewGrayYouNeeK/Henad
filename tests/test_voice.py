@@ -859,7 +859,9 @@ def test_upstream_failure_reports_status_and_code_without_secrets() -> None:
 
     from src.voice.service import upstream_failure
 
-    body = io.BytesIO(b'{"detail": {"status": "quota_exceeded", "message": "key sk-abc"}}')
+    body = io.BytesIO(
+        b'{"detail": {"status": "quota_exceeded", "message": "key sk-abc"}}'
+    )
     exc = urllib.error.HTTPError("https://example.test", 401, "Unauthorized", {}, body)  # type: ignore[arg-type]
     assert upstream_failure(exc) == "http 401 quota_exceeded"
     assert upstream_failure(TimeoutError()) == "TimeoutError"

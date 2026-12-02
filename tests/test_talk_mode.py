@@ -257,6 +257,9 @@ def test_one_failed_clip_does_not_silence_the_rest_of_a_run() -> None:
     assert "VOICE_RETRY_MS" in source
     assert "voiceFailStreak" in source
     # Both queues move on to the next turn after a lone error.
-    assert source.count('outcome === "error" && talk.voiceFailStreak < VOICE_FAIL_LIMIT') == 2
+    assert (
+        source.count('outcome === "error" && talk.voiceFailStreak < VOICE_FAIL_LIMIT')
+        == 2
+    )
     # Upstream 5xx gets one more try before it counts.
     assert "response.ok || response.status < 500" in source
