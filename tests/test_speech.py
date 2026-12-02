@@ -79,7 +79,7 @@ def test_cache_key_changes_when_settings_or_model_change() -> None:
 
 def test_config_yaml_uses_the_stable_voice_settings() -> None:
     cfg = load_voice_config(load_config("config/config.yaml"))
-    assert cfg.model_id == "eleven_multilingual_v2"
+    assert cfg.model_id == "eleven_flash_v2_5"
     assert cfg.apply_text_normalization == "on"
     assert cfg.settings.stability == 0.75
     assert cfg.settings.similarity_boost == 0.9
@@ -124,7 +124,7 @@ def test_synthesis_sends_settings_and_joins_chunks(
     audio = synthesize_speech(text, load_voice_config({"voice": {}}))
     assert captured
     first = captured[0]
-    assert first["model_id"] == "eleven_multilingual_v2"
+    assert first["model_id"] == "eleven_flash_v2_5"
     assert first["apply_text_normalization"] == "on"
     assert first["voice_settings"] == {
         "stability": 0.75,

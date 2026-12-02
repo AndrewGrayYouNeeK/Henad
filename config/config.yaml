@@ -78,15 +78,15 @@ limits:
 # audio playback spends characters. Every account gets free_chars once; the
 # paid Henad Plus subscription includes monthly_chars of GQ voice every month,
 # and there is nothing else to buy. Environment variables documented in the
-# README override these numbers. The ElevenLabs API cost is about $0.08 per
-# 1,000 characters, so the allowance costs at most about $3.20 a month against
-# a $9.00 subscription.
+# README override these numbers. The ElevenLabs Flash v2.5 API cost is about
+# $0.04 per 1,000 characters, so the allowance costs at most about $1.60 a
+# month against a $9.00 subscription.
 voice:
   voice_id: QMnwdN2oOwNXPcl9oXIl
   # Second choice in the picker: Andrew's ElevenLabs voice "Nous", for the co-host.
   alt_voice_id: tswv3e1T0Q5nMJmQ2MPW
   alt_voice_name: Nous
-  model_id: eleven_multilingual_v2
+  model_id: eleven_flash_v2_5
   # Crisp and quick, still Andrew: high stability + similarity, no style
   # exaggeration, speaker boost on, 15% faster, and the player adds 8% more.
   stability: 0.75

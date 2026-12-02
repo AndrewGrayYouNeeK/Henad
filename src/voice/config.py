@@ -31,9 +31,9 @@ _PUBLIC_URL_ENV = "NEURAL_FORGE_PUBLIC_URL"
 
 
 # The one paid plan. GQ voice is included with it: a monthly allowance of
-# characters, with no add-ons to buy. ElevenLabs costs about $0.08 per 1,000
-# characters, so the 40,000-character allowance costs at most about $3.20 a
-# month against a $9.00 subscription (Stripe fees take about $0.56). Replayed
+# characters, with no add-ons to buy. ElevenLabs Flash v2.5 costs about $0.04
+# per 1,000 characters, so the 40,000-character allowance costs at most about
+# $1.60 a month against a $9.00 subscription (Stripe fees take about $0.56). Replayed
 # clips come from the cache and cost nothing. Every value is configurable in
 # config.yaml ``voice.plan:`` or by environment.
 @dataclass(frozen=True)
@@ -97,7 +97,7 @@ class VoiceConfig:
     voice_id: str = DEFAULT_VOICE_ID
     alt_voice_id: str = DEFAULT_ALT_VOICE_ID
     alt_voice_name: str = DEFAULT_ALT_VOICE_NAME
-    model_id: str = "eleven_multilingual_v2"
+    model_id: str = "eleven_flash_v2_5"
     free_chars: int = 5_000
     max_chars_per_request: int = 2_000
     daily_char_limit: int = 300_000
@@ -333,7 +333,7 @@ def load_voice_config(config: dict[str, Any] | None = None) -> VoiceConfig:
         str(section.get("alt_voice_name", DEFAULT_ALT_VOICE_NAME)).strip()
         or DEFAULT_ALT_VOICE_NAME
     )
-    model_id = str(section.get("model_id", "eleven_multilingual_v2")).strip()
+    model_id = str(section.get("model_id", "eleven_flash_v2_5")).strip()
     normalization = str(section.get("apply_text_normalization", "on")).strip().lower()
     if normalization not in {"on", "off", "auto"}:
         raise ValueError("voice.apply_text_normalization must be on, off, or auto.")
@@ -341,7 +341,7 @@ def load_voice_config(config: dict[str, Any] | None = None) -> VoiceConfig:
         voice_id=voice_id,
         alt_voice_id=alt_voice_id,
         alt_voice_name=alt_voice_name,
-        model_id=model_id or "eleven_multilingual_v2",
+        model_id=model_id or "eleven_flash_v2_5",
         free_chars=_int_value("free_chars", section.get("free_chars", 5_000), 0),
         max_chars_per_request=_int_value(
             "max_chars_per_request", section.get("max_chars_per_request", 2_000), 1
