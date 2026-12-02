@@ -47,7 +47,7 @@
     <link rel="stylesheet" href="/assets/black-hole.css?v=header-icon-1" />
     <link rel="stylesheet" href="/assets/duo.css?v=header-icon-1" />
     <link rel="stylesheet" href="/assets/dual.css?v=modes-3" />
-    <link rel="stylesheet" href="/assets/landing-home.css?v=home-3" />
+    <link rel="stylesheet" href="/assets/landing-home.css?v=home-4" />
   </head>
   <body class="auth-pending">
     <a class="skip-link" href="#chat-input">Skip to the chat box</a>
@@ -86,38 +86,46 @@
           <button class="chip" type="button" data-landing-action="image">A chart</button>
           <button class="chip" type="button" data-landing-action="talk">Talk</button>
         </nav>
-        <p class="landing-note" id="landing-more"><strong>Free to use. A free account is required to chat.</strong> Signed-out visitors cannot start a conversation.</p>
+        <p class="landing-note" id="landing-more"><strong>Chat is free.</strong> Type a question here — you will create a free account, or sign in, to send it. What you type is kept.</p>
+        <div id="landing-need-account" class="landing-need-account" hidden>
+          <p id="landing-need-account-lead">To send this, create a free account or sign in. Your question stays with you.</p>
+          <blockquote id="landing-need-account-q"></blockquote>
+          <div class="landing-need-actions">
+            <button type="button" class="btn primary" data-open-gate="signup">Create a free account</button>
+            <button type="button" class="btn secondary" data-open-gate="login">Sign in</button>
+          </div>
+        </div>
       </div>
 
       <div class="landing-body">
         <section class="home-section" id="think" aria-labelledby="think-heading">
           <h2 id="think-heading">Three ways to think</h2>
-          <p class="home-lead">You can ask one host, or both. When both answer, it is obvious whether you are reading two independent takes or one combined report.</p>
+          <p class="home-lead">Three distinct modes. When both hosts answer, it is obvious whether you are reading two separate replies or one combined result.</p>
           <div class="home-grid">
             <article class="home-card home-card-independent">
               <span class="home-badge">Two answers</span>
               <h3>Independent</h3>
-              <p>Henad™ and Nous each answer on their own. Neither sees the other’s take. You get two separate replies, side by side, and no combined report.</p>
+              <p>Both answer without seeing each other’s responses. You get two separate replies, side by side, and no combined report.</p>
             </article>
             <article class="home-card home-card-debate">
-              <span class="home-badge">Two takes, then an exchange</span>
+              <span class="home-badge">Challenge</span>
               <h3>Debate</h3>
-              <p>They still write their first answers blind and those stay locked. Then they challenge each other’s conclusions through controlled rounds, and each gives a final position.</p>
+              <p>They first write locked takes on their own. Then they see and challenge each other’s reasoning, in controlled rounds, and each gives a final position.</p>
             </article>
             <article class="home-card home-card-synthesis">
-              <span class="home-badge">Then one report</span>
+              <span class="home-badge">One result</span>
               <h3>Synthesis</h3>
-              <p>After Debate — or Collaborative, or any of the ten mode presets — a comparison report lays out agreements, disagreements, evidence, and what is still open. It does not name a winner. You decide.</p>
+              <p>Their independent answers are combined into one result. Agreements, disagreements, and evidence are laid out. Disagreements are preserved; no winner is declared.</p>
             </article>
           </div>
           <div class="home-answers">
             <article>
               <h3>One answer</h3>
-              <p>Ask only Henad™ or only Nous, and you get that host’s reply. After a Debate or a preset, you also get one synthesis report on top of the two takes.</p>
+              <p>Ask only Henad™ or only Nous and you get that host’s reply. Synthesis also gives you one combined result, built from both of their independent answers.</p>
             </article>
             <article>
               <h3>Two independent answers</h3>
-              <p>Ask both in Independent mode and you get two unread, uninfluenced replies. In Debate and the presets, the locked first takes are also independent — the exchange comes after.</p>
+              <p>Independent mode is two unread replies. Debate and Synthesis also start with two independent first takes; only Debate then lets them challenge each other.</p>
             </article>
           </div>
           <p class="home-lead" style="margin-top:22px;margin-bottom:0">Ten presets reuse that same engine, with different roles: Debate Room, Investigator vs Analyst, Prediction Challenge, Security Investigator, Developer vs Code Reviewer, Research Team, What-If Engine, Early Warning System, Two-Person Conversation, and The Final Verdict.</p>
@@ -142,7 +150,7 @@
             <article class="home-host home-host-henad">
               <img src="/assets/brand/henad-o.webp" width="256" height="256" alt="Henad™ mark, a Flower of Life ring" />
               <h3>Henad™</h3>
-              <p>He questions assumptions, finds the weak spot, and explores alternatives. “Hold on.” “Here’s the catch.” If the other side is right, he says so and moves on.</p>
+              <p>He starts from the obvious answer and pressure-tests it. Asked whether to pay off a loan or invest, he looks for the hidden assumption — that you will actually invest what you free up — and follows what happens if you don’t.</p>
               <ul>
                 <li>Names the assumption the obvious answer depends on</li>
                 <li>Asks what would make it wrong</li>
@@ -152,7 +160,7 @@
             <article class="home-host home-host-nous">
               <img src="/assets/brand/nous-symbol-256.webp" width="256" height="256" alt="Nous mark, a black-hole icon" />
               <h3>Nous</h3>
-              <p>She analyzes the evidence, tests the logic, and builds the practical move. Warm, quick, and blunt — the friend who tells you the truth.</p>
+              <p>She starts from the evidence and the constraints. On the same loan question, she sorts the rate, the time horizon, and the cash-flow, then says which choice actually follows and how sure that is.</p>
               <ul>
                 <li>Sorts what’s known from what’s likely from what’s a guess</li>
                 <li>Checks that the conclusion actually follows</li>
@@ -283,6 +291,8 @@
         </a>
         <p class="gate-tag">The architecture of understanding.</p>
         <h1 id="gate-title" class="gate-title">Sign up or log in</h1>
+        <p id="gate-pending-lead" class="gate-pending" hidden>Your question is saved and will be sent after you sign in.</p>
+        <blockquote id="gate-pending-q" class="gate-pending-q" hidden></blockquote>
         <p id="gate-error" class="gate-error" role="alert" hidden></p>
 
         <form id="sign-in-form" class="gate-form" novalidate>
@@ -1309,8 +1319,9 @@
             <ul>
               <li>
                 <strong>Chat is free, and a free account is required.</strong>
-                Signed-out visitors cannot start a conversation. Sample models
-                and some live-data API endpoints can be used without signing in.
+                Type a question on the homepage, then create an account or sign
+                in to send it. Sample models and some live-data API endpoints
+                can be used without signing in.
               </li>
               <li>
                 <strong>Training</strong>
@@ -1577,8 +1588,8 @@
     <script src="/assets/abilities.js?v=header-icon-1"></script>
     <script src="/assets/coderunner.js?v=header-icon-1"></script>
     <script src="/assets/talk-queue.js?v=header-icon-1"></script>
-    <script src="/assets/app.js?v=modes-3"></script>
-    <script src="/assets/dual.js?v=modes-3"></script>
+    <script src="/assets/app.js?v=home-4"></script>
+    <script src="/assets/dual.js?v=home-4"></script>
     <script src="/assets/world-encoder.js?v=header-icon-1"></script>
     <script src="/assets/account-extras.js?v=header-icon-1"></script>
     <script src="/assets/training.js?v=header-icon-1"></script>

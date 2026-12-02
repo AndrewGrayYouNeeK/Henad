@@ -319,3 +319,73 @@
   letter-spacing: -0.015em;
   color: var(--text);
 }
+
+/* Account-needed panel under the hero prompt */
+.landing-need-account {
+  width: min(560px, 100%);
+  margin: 4px auto 0;
+  padding: 16px 18px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  text-align: left;
+}
+.landing-need-account p { margin: 0 0 10px; font-size: 0.98rem; }
+.landing-need-account blockquote {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-left: 3px solid #c9a6ff;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-style: italic;
+  font-size: 0.95rem;
+}
+.landing-need-account blockquote:empty { display: none; }
+.landing-need-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.landing-need-actions .btn.primary { color: #0b0c0f; }
+.gate-pending { margin: 0 0 8px; color: var(--muted); font-size: 0.95rem; }
+.gate-pending-q {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-left: 3px solid #c9a6ff;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-style: italic;
+}
+
+/* Phones: smaller mark, tighter hero, 15px+ body on cards */
+@media (max-width: 720px) {
+  .landing-hero .hn-mark-hero {
+    width: clamp(150px, 52vw, 220px) !important;
+  }
+  .landing-hero {
+    min-height: 0;
+    padding: 8px 0 16px;
+    gap: 8px;
+  }
+  .landing-hero h1.landing-headline {
+    font-size: clamp(1.65rem, 7.2vw, 2.05rem);
+    max-width: none;
+  }
+  .landing-kicker { font-size: 0.92rem; }
+  .landing-note { font-size: 0.92rem; }
+  .landing-body { gap: 40px; padding-top: 8px; }
+  .home-section h2 { margin-bottom: 8px; }
+  .home-lead { font-size: 15px; margin-bottom: 16px; }
+  .home-card, .home-answers article, .tool-list article, .example-list li,
+  .how-steps li, .price-card, .home-host {
+    padding: 16px;
+  }
+  .home-card p, .home-card li,
+  .home-answers p,
+  .tool-list article p,
+  .example-list span,
+  .how-steps p,
+  .price-card li,
+  .home-host p, .home-host li,
+  .preset-list li {
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .price-amount { font-size: 1.7rem; }
+}

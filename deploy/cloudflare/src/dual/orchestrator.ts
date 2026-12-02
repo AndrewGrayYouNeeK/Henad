@@ -124,11 +124,14 @@ export type DualDeps = {
 };
 
 export function defaultRounds(mode: DualMode): number {
-  return mode === "debate" ? 2 : 1;
+  if (mode === "debate") return 2;
+  if (mode === "synthesis") return 0;
+  return 1;
 }
 
 export function clampRounds(mode: DualMode, requested: unknown, owner: boolean): number {
   const base = defaultRounds(mode);
+  if (mode === "synthesis") return 0;
   if (!owner) return mode === "collaborative" ? 2 : base;
   const n = Math.floor(Number(requested));
   if (!Number.isFinite(n) || n < 1) return mode === "collaborative" ? 2 : base;
@@ -323,7 +326,9 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
   result.dInitial = d0.score;
   result.dFinal = d0.score;
 
-  const willDiscuss = deps.mode === "debate" || Boolean(deps.preset?.alwaysDiscuss) || d0.score >= SAME_THRESHOLD;
+    const willDiscuss =
+    deps.mode !== "synthesis" &&
+    (deps.mode === "debate" || Boolean(deps.preset?.alwaysDiscuss) || d0.score >= SAME_THRESHOLD);
   await deps.emit({ stage: "divergence", round: 0, score: d0.score, method: d0.method, will_discuss: willDiscuss });
 
   // ------------------------------------------------------------- the rounds
@@ -332,7 +337,7 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
   const finals: Partial<Record<HostId, string>> = {};
   const outTokens: Record<HostId, number> = { henad: 0, cohost: 0 };
   let prevD = d0.score;
-  let stop: StopReason | null = willDiscuss ? null : "already_agree";
+  let stop: StopReason | null = deps.mode === "synthesis" ? "max_rounds" : willDiscuss ? null : "already_agree";
   let unconcededMajor = false;
 
   const roundType = (round: number): DualType => {

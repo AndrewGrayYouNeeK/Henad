@@ -53,7 +53,7 @@ type Script = {
   synthesis?: string;
 };
 
-function harness(mode: "debate" | "collaborative", script: Script, overrides: Partial<DualDeps> = {}) {
+function harness(mode: "debate" | "collaborative" | "synthesis", script: Script, overrides: Partial<DualDeps> = {}) {
   const events: DualEvent[] = [];
   const prompts: Array<{ who: string; content: string; system: string }> = [];
   const initialBriefs: HostId[] = [];
@@ -146,6 +146,7 @@ describe("protocol", () => {
   it("parses modes, tails and hides metadata from regular users", () => {
     expect(dualModeFrom("Debate")).toBe("debate");
     expect(dualModeFrom("collaborative")).toBe("collaborative");
+    expect(dualModeFrom("synthesis")).toBe("synthesis");
     expect(dualModeFrom("independent")).toBeNull();
     expect(dualModeFrom(undefined)).toBeNull();
     const { prose, tail } = parseTail(CHALLENGE_H);
@@ -238,6 +239,25 @@ describe("runDual", () => {
     expect(trimDangling("The loan wins. The fund is a g")).toBe("The loan wins.");
     expect(trimDangling("All good.")).toBe("All good.");
     expect(trimDangling("short cut")).toBe("short cut…");
+  });
+
+  it("synthesis combines the first takes, skips the exchange, and keeps disagreements", async () => {
+    const h = harness("synthesis", {
+      divergences: [0.4],
+      synthesis: JSON.stringify({
+        outcome: "agreement",
+        answer: "It depends on the emergency fund.",
+        disagree: [{ point: "Where leftover cash goes", a: "invest", b: "pay the loan" }],
+      }),
+    });
+    const run = await runDual(h.deps);
+    expect(run.rounds).toBe(0);
+    expect(run.stoppedBecause).toBe("max_rounds");
+    expect(Object.values(h.roundCalls()).reduce((a, b) => a + b, 0)).toBe(0);
+    expect(run.synthesis?.answer).toContain("emergency fund");
+    // Never force a winner: an "agreement" label with open disagreements is at most partial.
+    expect(run.synthesis?.outcome).toBe("partial");
+    expect(run.synthesis?.disagree.length).toBeGreaterThan(0);
   });
 
   it("collaborative skips the round when the first takes already match", async () => {

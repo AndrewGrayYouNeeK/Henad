@@ -7,9 +7,10 @@
 
   const MODE_KEY = "henadDualMode";
   const MODES = [
-    { key: "independent", label: "Independent", hint: "They answer the way they always have." },
+    { key: "independent", label: "Independent", hint: "Both answer without seeing each other's responses." },
+    { key: "debate", label: "Debate", hint: "They see and challenge each other's reasoning." },
+    { key: "synthesis", label: "Synthesis", hint: "Their independent answers are combined into one result. Disagreements are kept." },
     { key: "collaborative", label: "Collaborative", hint: "They answer blind, then work it out together." },
-    { key: "debate", label: "Debate", hint: "They answer blind, challenge each other, then give final positions." },
   ];
   // Andrew's ten modes: presets over the same engine (mirrors src/dual/presets.ts).
   const PRESETS = [
@@ -50,7 +51,7 @@
   /** Request fields for the current choice, or null for Independent. */
   function payload() {
     const current = mode();
-    if (current === "collaborative" || current === "debate") return { dual: current };
+    if (current === "collaborative" || current === "debate" || current === "synthesis") return { dual: current };
     if (presetFor(current)) return { dual: current, dual_preset: current };
     return null;
   }
@@ -291,7 +292,8 @@
   }
 
   /** One Dual Thinking answer, built up as stream events arrive. */
-  function createView(presetKey) {
+  function createView(presetKey, runMode) {
+    const kind = runMode || mode();
     const preset = presetFor(presetKey === undefined ? mode() : presetKey);
     const roleOf = (hostId) => (preset && preset.roles[hostId]) || "";
     let root = null;
@@ -425,6 +427,15 @@
           return;
         }
         if (entry.stage === "dual_divergence" && entry.round === 0) {
+          if (kind === "synthesis") {
+            const chip = exchangeChip;
+            if (chip) {
+              chip.textContent = entry.score >= 0.35
+                ? "Independent takes · disagreements will be kept"
+                : "Independent takes · combining them";
+            }
+            return;
+          }
           const chip = exchangeChip || (entry.will_discuss ? (ensureExchange(), exchangeChip) : null);
           if (chip) chip.textContent = entry.will_discuss ? (entry.score >= 0.35 ? "Real disagreement · worth a round" : "Close takes · stress-testing them") : "Already on the same page";
           if (!entry.will_discuss && !exchange) {
@@ -470,7 +481,7 @@
 
   /** Non-streamed reply (`dual` object in the JSON body). */
   async function renderAll(dual) {
-    const view = createView(dual.preset || undefined);
+    const view = createView(dual.preset || undefined, dual.mode || undefined);
     if (dual.notice) await view.handle({ stage: "dual_notice", notice: dual.notice });
     let lastRound = 0;
     for (const m of dual.messages || []) {

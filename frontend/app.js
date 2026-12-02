@@ -6183,6 +6183,7 @@ function openGate(mode) {
   syncGateMode();
   setAuthView("gate");
   if (window.location.pathname !== "/app") window.history.pushState({}, "", "/app");
+  syncGatePendingQuestion();
   const email = document.getElementById("sign-in-email");
   if (email) email.focus();
 }
@@ -6542,12 +6543,63 @@ function openProfileMenu() {
   btn.setAttribute("aria-expanded", open ? "true" : "false");
 }
 
+function pendingLandingQuestion() {
+  try {
+    return sessionStorage.getItem("henadLandingQuestion") || "";
+  } catch {
+    return "";
+  }
+}
+
+function showLandingNeedAccount(question, action) {
+  const box = document.getElementById("landing-need-account");
+  const quote = document.getElementById("landing-need-account-q");
+  const lead = document.getElementById("landing-need-account-lead");
+  if (!box) {
+    openGate("signup");
+    return;
+  }
+  const text = String(question || "").trim();
+  if (quote) {
+    quote.textContent = text && !action ? text : "";
+    quote.hidden = !quote.textContent;
+  }
+  if (lead) {
+    lead.textContent = action === "talk"
+      ? "Talk is available after you create a free account or sign in."
+      : action === "image"
+        ? "To attach a chart or photo, create a free account or sign in."
+        : text
+          ? "To send this, create a free account or sign in. Your question stays with you."
+          : "To chat, create a free account or sign in.";
+  }
+  box.hidden = false;
+  box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function syncGatePendingQuestion() {
+  const text = pendingLandingQuestion();
+  const lead = document.getElementById("gate-pending-lead");
+  const quote = document.getElementById("gate-pending-q");
+  if (lead) {
+    lead.hidden = !text;
+    lead.textContent = text ? "Your question is saved and will be sent after you sign in." : "";
+  }
+  if (quote) {
+    quote.hidden = !text;
+    quote.textContent = text;
+  }
+}
+
 function startFromLanding(question, action) {
-  if (question) {
+  const input = document.getElementById("landing-input");
+  const text = String(question || (input && input.value) || "").trim();
+  if (text && input) input.value = text;
+  if (text) {
     try {
-      sessionStorage.setItem("henadLandingQuestion", question);
+      sessionStorage.setItem("henadLandingQuestion", text);
     } catch {
-      // Storage blocked: the gate still opens.
+      // Storage blocked: the account prompt still appears.
     }
   }
   if (action) {
@@ -6557,7 +6609,7 @@ function startFromLanding(question, action) {
       // Storage blocked.
     }
   }
-  openGate("signup");
+  showLandingNeedAccount(text, action);
 }
 
 const landingForm = document.getElementById("landing-composer");
