@@ -489,6 +489,40 @@ async function answerAgentChat(
     return out;
   };
 
+  /**
+   * Independent: both hosts answer at the same time, and neither sees the
+   * other's reply. No opener note, no follow-up, no combined report. Talk
+   * still uses the relay above.
+   */
+  const runIndependent = async (emit: (answer: HostAnswer) => Promise<void>): Promise<HostAnswer[]> => {
+    const out: HostAnswer[] = [];
+    const push = async (answer: HostAnswer) => {
+      out.push(answer);
+      logAnswer(answer);
+      await persist(answer);
+      await emit(answer);
+    };
+    await Promise.all(
+      (["henad", "cohost"] as const).map(async (host) => {
+        try {
+          const result = await runFor(host);
+          if (host === "cohost") {
+            if (result.capped && !result.text) return;
+            await push({ host, result, stage: "follow", cohostMode: "take" });
+          } else {
+            await push({ host, result, stage: "main" });
+          }
+        } catch {
+          // The other host can still stand alone.
+        }
+      }),
+    );
+    return out;
+  };
+
+  const runBoth = (emit: (answer: HostAnswer) => Promise<void>) =>
+    talkTurn ? runDuo(emit) : runIndependent(emit);
+
   const memoryScopeLabel = identity.signedIn ? (identity.owner ? "owner" : "user") : "visitor";
 
   /**
@@ -661,7 +695,7 @@ async function answerAgentChat(
       try {
         await send({ stage: "start", thread_id: activeThreadId, memory_scope: memoryScopeLabel });
         if (dualNoticeText) await send({ stage: "dual_notice", notice: dualNoticeText });
-        const answers = await runDuo((answer) => send(shape(answer)));
+        const answers = await runBoth((answer) => send(shape(answer)));
         await send({
           stage: "done",
           thread_id: activeThreadId,
@@ -688,7 +722,7 @@ async function answerAgentChat(
   try {
     let answers: HostAnswer[];
     if (hostChoice === "both") {
-      answers = await runDuo(async () => undefined);
+      answers = await runBoth(async () => undefined);
     } else {
       const host: HostId = hostChoice === "cohost" ? "cohost" : "henad";
       const one: HostAnswer = { host, result: await runFor(host), stage: "single" };

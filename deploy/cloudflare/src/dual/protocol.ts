@@ -7,7 +7,7 @@
 
 import { stripSpeakerLabel, type HostId } from "../agent/hosts";
 
-export type DualMode = "collaborative" | "debate";
+export type DualMode = "collaborative" | "debate" | "synthesis";
 
 export type DualType =
   | "INITIAL_ANALYSIS"
@@ -58,6 +58,7 @@ export function dualModeFrom(raw: unknown): DualMode | null {
   const value = raw.trim().toLowerCase();
   if (value === "collaborative" || value === "collab") return "collaborative";
   if (value === "debate") return "debate";
+  if (value === "synthesis" || value === "synth") return "synthesis";
   return null;
 }
 
