@@ -3,8 +3,34 @@
 .dual-picker-wrap { display: flex; flex-direction: column; gap: 4px; }
 .dual-picker-wrap[hidden] { display: none !important; }
 .dual-picker-title { margin: 2px 0 0; }
-.dual-picker { flex-wrap: nowrap; }
-.dual-picker .host-pick { font-size: 12.5px; padding-left: 9px; padding-right: 9px; white-space: nowrap; }
+.dual-picker {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  column-gap: 2px;
+  box-sizing: border-box;
+  max-width: 100%;
+  border-radius: 18px;
+}
+.dual-picker .host-pick {
+  flex: 1 1 calc(50% - 2px);
+  min-width: 0;
+  font-size: 12.5px;
+  padding-left: 9px;
+  padding-right: 9px;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+/* Keep every How-they-think button inside the settings card at 390–1440. */
+.chat-mode-menu {
+  width: min(320px, calc(100vw - 24px));
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+}
+.chat-mode-menu .dual-picker,
+.chat-mode-menu .dual-presets,
+.chat-mode-menu .host-picker {
+  max-width: 100%;
+}
 .dual-picker-hint { margin: 0 2px; color: var(--muted); font-size: 12px; line-height: 1.4; }
 
 .message.dual-thinking {
