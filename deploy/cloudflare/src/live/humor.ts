@@ -51,3 +51,47 @@ export function stripJokeLabels(text: string): string {
     .replace(/[,;][ \t]*$/g, "")
     .trim();
 }
+
+/**
+ * Shared rule for every host prompt: the hosts answer the question and never
+ * volunteer how they were built or trained. A direct "how do you work?" gets one
+ * short plain line, with no model or provider names.
+ */
+export const NO_TRAINING_TALK =
+  "Never talk about how you were built or what you were trained on: no training data, fine-tuning, datasets, model versions, knowledge cutoffs, or providers, and no \"as an AI\" or \"in my training\". Just answer the question. Only if the person directly asks how you work or where your answers come from, give one short plain sentence (YouNeeK built you, and you check live sources when you can) with no model or provider names and no technical detail, then get back to being useful.";
+
+/** Did the person ask how the host works / where it learned things? Then a short answer is fine. */
+export function asksHowItWorks(question: string): boolean {
+  const q = String(question || "").toLowerCase();
+  return (
+    /\b(trained|training|fine-?tun\w*|dataset|data set|knowledge cut-?off|pre-?train\w*)\b/.test(q) ||
+    /\bhow (?:do|did|does) (?:you|henad|nous)\b[^?]{0,40}\b(?:work|know|learn|think|get (?:your|the) (?:answers?|info\w*)|answer)\b/.test(q) ||
+    /\bwhere (?:do|did) you (?:get|learn|pull|find)\b/.test(q) ||
+    /\b(?:what|which) (?:data|sources?|info\w*) (?:do|did) you\b/.test(q) ||
+    /\bhow (?:are|were) you (?:built|made|created|put together)\b/.test(q) ||
+    /\btell me about (?:yourself|how you work)\b/.test(q) ||
+    /\bwhat (?:are|is) (?:you|henad|nous)\b[^?]{0,20}\b(?:made of|built on|running on)\b/.test(q)
+  );
+}
+
+const TRAINING_CLAUSE =
+  /\b(?:i|i'm|i am|i was|i've|i have|we were|my|our)\b[^.!?\n]{0,70}\b(?:trained|training|fine-?tun\w*|pre-?train\w*|data ?sets?|knowledge cut-?off|large language model|language model|llm)\b/i;
+
+/**
+ * Drop sentences where a host volunteers its own training ("I was trained on...", "in my
+ * training data...") unless the question asked how it works. Never empties a reply.
+ */
+export function scrubTrainingTalk(question: string, text: string): string {
+  const value = String(text || "");
+  if (!value || asksHowItWorks(question)) return value;
+  const parts = value.match(/[^.!?\n]+(?:[.!?]+|$)|\n+/g) || [value];
+  if (!parts.some((part) => TRAINING_CLAUSE.test(part))) return value;
+  const cleaned = parts
+    .filter((part) => !TRAINING_CLAUSE.test(part))
+    .join("")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/ +\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return cleaned.length >= 12 ? cleaned : value;
+}

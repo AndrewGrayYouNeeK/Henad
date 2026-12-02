@@ -19,6 +19,7 @@ import {
   type D1Like,
 } from "./ai";
 import { enforceCreatorAnswer } from "../agent/safety";
+import { scrubTrainingTalk } from "./humor";
 
 export type LiveEnv = AiQuotaEnv & {
   AI?: AiLike;
@@ -123,7 +124,7 @@ async function answerAsk(
     } catch {
       // The reserve already recorded the spend. Keep that voice flag.
     }
-    const text = enforceCreatorAnswer(clean, result.text, "henad") || result.text;
+    const text = scrubTrainingTalk(clean, enforceCreatorAnswer(clean, result.text, "henad") || result.text);
     return json({
       text,
       model: true,

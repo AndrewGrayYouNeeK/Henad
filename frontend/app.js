@@ -1777,7 +1777,9 @@ function createTalkPlaylist() {
       const item = items.shift();
       const outcome = await speakTalkSegment(item.text, item.voice, false);
       if (!speechIsLive(mine)) return;
-      // Voice ran out or failed: speakTalkSegment already reopened the mic when Talk is on.
+      // Voice ran out (no-voice / stale) or kept failing: stop. One bad clip must not
+      // silence the rest of a Dual Thinking run, so a lone error moves on to the next turn.
+      if (outcome === "error" && talk.voiceFailStreak < VOICE_FAIL_LIMIT) continue;
       if (outcome !== "ended" && outcome !== "skipped") return;
     }
     if (talk.active && mine === talk.turn && talk.state !== "listening") startListening();
@@ -1949,6 +1951,7 @@ function beginReplySpeech() {
   speechGen += 1;
   // Retry voice each question; 401 / 402 / 429 will turn it off again if needed.
   talk.voiceOff = false;
+  talk.voiceFailStreak = 0;
   if (!talk.active) stopTalkAudio();
   return talk.active ? talk.turn : speechGen;
 }
@@ -2295,8 +2298,11 @@ const TALK_SIGN_IN =
 const TALK_PLAYBACK_BLOCKED =
   "This browser blocked the voice. Send another question or tap Talk to unlock sound. Text answers keep going.";
 const TALK_VOICE_FAILED =
-  "GQ voice could not play that reply, so Talk mode will keep answering in text. Reading stays free.";
+  "Voice is having trouble right now, so I'll keep going in text. Reading stays free.";
 const TALK_AFTER_SPEECH_MS = 550;
+/** Retry a failed voice clip once, then skip it; stop after this many in a row. */
+const VOICE_FAIL_LIMIT = 2;
+const VOICE_RETRY_MS = 1200;
 /** Beat between Henad finishing and the co-host starting in Talk mode. */
 const TALK_HANDOFF_MS = 350;
 const TALK_RESTART_MS = 300;
@@ -2322,6 +2328,7 @@ const talk = {
   objectUrl: null,
   turn: 0,
   voiceOff: false,
+  voiceFailStreak: 0,
   toldVoice: false,
   toldPlayback: false,
   restartTimer: 0,
@@ -3183,6 +3190,7 @@ async function speakTalkTurn(textOrSegments) {
     const last = index === segments.length - 1;
     const outcome = await speakTalkSegment(segments[index].text, segments[index].voice || selectedVoice(), last);
     if (!speechIsLive(mine)) return;
+    if (outcome === "error" && talk.voiceFailStreak < VOICE_FAIL_LIMIT) continue;
     if (outcome !== "ended" && outcome !== "skipped") break;
   }
   if (talk.active && mine === talk.turn && talk.state !== "listening") startListening();
@@ -3215,22 +3223,31 @@ async function speakTalkSegmentNow(text, voice, last) {
   // is unlimited and is not capped here.
   if (talk.active) setTalkState("speaking");
   else setHenadMotion("talking");
-  let response;
-  try {
-    response = await fetch("/voice/speak", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ text: spoken, voice }),
-    });
-  } catch {
+  let response = null;
+  // A flaky upstream clip gets one more try before it counts as a failure.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await fetch("/voice/speak", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ text: spoken, voice }),
+      });
+    } catch {
+      response = null;
+    }
     if (!speechIsLive(mine)) return "stale";
+    if (response && (response.ok || response.status < 500)) break;
+    if (attempt === 0) await new Promise((resolve) => window.setTimeout(resolve, VOICE_RETRY_MS));
+    if (!speechIsLive(mine)) return "stale";
+  }
+  if (!response) {
+    talk.voiceFailStreak += 1;
     tellTalkVoiceIssue(TALK_VOICE_FAILED);
-    if (talk.active) startListening();
-    else setHenadMotion("idle");
+    if (talk.active && !last) startListening();
+    else if (!talk.active) setHenadMotion("idle");
     return "error";
   }
-  if (!speechIsLive(mine)) return "stale";
   if (response.status === 401 || response.status === 402 || response.status === 429) {
     // Out of voice: keep the conversation going in text with one short note.
     talk.voiceOff = true;
@@ -3253,9 +3270,10 @@ async function speakTalkSegmentNow(text, voice, last) {
     return "no-voice";
   }
   if (!response.ok) {
+    talk.voiceFailStreak += 1;
     tellTalkVoiceIssue(TALK_VOICE_FAILED);
-    if (talk.active) startListening();
-    else setHenadMotion("idle");
+    if (talk.active && (last || talk.voiceFailStreak >= VOICE_FAIL_LIMIT)) startListening();
+    else if (!talk.active) setHenadMotion("idle");
     return "error";
   }
   const blob = await response.blob();
@@ -3279,12 +3297,15 @@ async function speakTalkSegmentNow(text, voice, last) {
     // Keep the unlocked element for the next turn.
   }
   markSpeakingHost(null);
+  if (played === "ended") talk.voiceFailStreak = 0;
   if (!speechIsLive(mine)) return "stale";
   if (talk.active && talk.state !== "speaking") return "stale";
   if (played === "blocked") {
+    talk.voiceFailStreak = VOICE_FAIL_LIMIT;
     talk.audioUnlocked = false;
     tellTalkVoiceIssue(TALK_PLAYBACK_BLOCKED);
   } else if (played === "error" || played === "timeout") {
+    talk.voiceFailStreak += 1;
     tellTalkVoiceIssue(TALK_VOICE_FAILED);
   }
   if (played === "ended") {

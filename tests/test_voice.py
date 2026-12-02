@@ -851,3 +851,17 @@ def test_checkout_session_disables_managed_payments(
     assert captured["subscription_data"]["metadata"]["nf_user_id"]
     assert captured["success_url"].startswith("https://forge.youneek.dev/")
     assert "{CHECKOUT_SESSION_ID}" in captured["success_url"]
+
+
+def test_upstream_failure_reports_status_and_code_without_secrets() -> None:
+    import io
+    import urllib.error
+
+    from src.voice.service import upstream_failure
+
+    body = io.BytesIO(
+        b'{"detail": {"status": "quota_exceeded", "message": "key sk-abc"}}'
+    )
+    exc = urllib.error.HTTPError("https://example.test", 401, "Unauthorized", {}, body)  # type: ignore[arg-type]
+    assert upstream_failure(exc) == "http 401 quota_exceeded"
+    assert upstream_failure(TimeoutError()) == "TimeoutError"

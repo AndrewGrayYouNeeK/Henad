@@ -51,6 +51,7 @@ import {
 } from "./hosts";
 import { KNOWLEDGE_NOTE, collectSources, isKnowledgeTool, needsFactLookup, wantsRecent } from "./knowledge";
 import { checkInput, checkOutput, enforceCreatorAnswer } from "./safety";
+import { scrubTrainingTalk } from "../live/humor";
 import {
   buildArtifacts,
   checklistNote,
@@ -1489,6 +1490,7 @@ export async function runAgentTurn(
   }
 
   answer = enforceCreatorAnswer(clean, answer, host, modelId);
+  if (answer) answer = scrubTrainingTalk(clean, answer);
   let safetyCategory: string | undefined;
   if (deps.safety !== false && answer && !smallTalk) {
     const verdict = await checkOutput(deps.ai, clean, answer);

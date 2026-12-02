@@ -248,3 +248,18 @@ def test_daily_limit_notice_shows_once_and_mutes_voice() -> None:
     # Voice stays off for a limited account until the daily reset.
     section = _talk_section(source)
     assert "talk.voiceOff || voiceLimitedNow()" in section
+
+
+def test_one_failed_clip_does_not_silence_the_rest_of_a_run() -> None:
+    """A flaky voice clip is retried once and skipped; only repeated failures stop the run."""
+    source = APP_JS.read_text(encoding="utf-8")
+    assert "VOICE_FAIL_LIMIT" in source
+    assert "VOICE_RETRY_MS" in source
+    assert "voiceFailStreak" in source
+    # Both queues move on to the next turn after a lone error.
+    assert (
+        source.count('outcome === "error" && talk.voiceFailStreak < VOICE_FAIL_LIMIT')
+        == 2
+    )
+    # Upstream 5xx gets one more try before it counts.
+    assert "response.ok || response.status < 500" in source
