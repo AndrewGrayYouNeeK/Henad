@@ -389,3 +389,55 @@
   }
   .price-amount { font-size: 1.7rem; }
 }
+
+
+/* Owner/sign-in gate: match the homepage hero */
+.auth-card {
+  width: min(560px, 100%);
+}
+.auth-gate .hn-mark-hero {
+  width: clamp(220px, 34vw, 340px);
+}
+.gate-tag {
+  margin: 0;
+  font-size: clamp(0.95rem, 2vw, 1.15rem);
+}
+.gate-slogan {
+  margin: 0 auto 2px;
+  max-width: 14em;
+  font-family: var(--display);
+  font-weight: 400;
+  font-style: italic;
+  font-size: clamp(1.55rem, 4.4vw, 2.35rem);
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+.gate-slogan .break { display: block; }
+.auth-card .gate-title {
+  margin: 10px 0 6px;
+  font-size: clamp(1.25rem, 3vw, 1.55rem);
+}
+.auth-card .gate-form,
+.auth-card .gate-error,
+.auth-card .gate-pending,
+.auth-card .gate-pending-q,
+.auth-card .gate-signout {
+  width: min(380px, 100%);
+  align-self: center;
+}
+.auth-gate .btn.primary { color: #0b0c0f; }
+
+@media (max-width: 720px) {
+  .auth-gate .hn-mark-hero {
+    width: clamp(150px, 52vw, 220px) !important;
+  }
+  .gate-slogan {
+    font-size: clamp(1.45rem, 6.4vw, 1.9rem);
+    max-width: none;
+  }
+  .auth-gate {
+    padding-top: 16px;
+    justify-content: flex-start;
+  }
+}
