@@ -183,3 +183,15 @@
 }
 .dual-presets .host-pick { border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; }
 .dual-presets .host-pick[aria-checked="true"] { border-color: transparent; }
+
+/* Per-message and synthesis play controls (same voice path as Talk). */
+.dt-lock-row, .dt-play-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dt-play-msg {
+  appearance: none; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.04);
+  color: inherit; font: inherit; font-size: 11px; line-height: 1; padding: 3px 8px; border-radius: 999px;
+  cursor: pointer; opacity: .8;
+}
+.dt-play-msg:hover, .dt-play:hover { background: rgba(255,255,255,.1); opacity: 1; }
+.dt-msg-meta .dt-play-msg { margin-left: auto; }
+.dt-final { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; }
+.dt-play-synth { font-size: 12px; padding: 5px 10px; }

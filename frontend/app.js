@@ -1825,10 +1825,14 @@ async function consumeDuoStream(response) {
       return;
     }
     if (typeof entry.stage === "string" && entry.stage.startsWith("dual_")) {
-      // Dual Thinking: rounds and synthesis are text only (no voice).
+      // Dual Thinking: each host turn is spoken as it lands (Henad™ = GQ, Nous = her voice),
+      // through the same Talk playlist and voice caps. Synthesis is queued only when short.
       if (!window.henadDual) return;
       if (removePendingReply) removePendingReply();
-      if (!dualView) dualView = window.henadDual.createView();
+      if (!dualView) {
+        window.henadDualSpeak = (hostId, text) => playlist.push(text, hostVoiceKey(hostId === "cohost" ? "cohost" : "henad"));
+        dualView = window.henadDual.createView();
+      }
       await dualView.handle(entry);
       if (entry.stage === "dual_synthesis" && entry.synthesis) mainText = String(entry.synthesis.answer || "");
       if (entry.stage === "dual_message" && entry.message && !anyText) anyText = String(entry.message.text || "");
@@ -1863,6 +1867,7 @@ async function consumeDuoStream(response) {
     }
     if (buffer.trim()) await handle(buffer.trim());
   } finally {
+    if (window.henadDualSpeak) window.henadDualSpeak = undefined;
     if (playlist) playlist.close();
   }
   if (!view.element && !(dualView && dualView.element && dualView.element.querySelector(".dt-takes, .dt-synth"))) {

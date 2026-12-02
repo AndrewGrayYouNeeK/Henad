@@ -37,6 +37,8 @@ describe("Dual Thinking mode presets", () => {
     expect(dualSystemPrompt("cohost", "normal", p)).toContain("defender");
     expect(dualSystemPrompt("henad", "normal", p)).toMatch(/joke/i);
     expect(initialBrief("cohost", DUAL_PRESETS.voice)).toContain("70 words");
+    expect(initialBrief("henad", DUAL_PRESETS.prediction)).toMatch(/probability/i);
+    expect(initialBrief("henad", DUAL_PRESETS.debate_room)).toMatch(/side you are arguing/i);
     const brief = synthesisBrief({
       question: "Is my login page safe?",
       a: { first: "x", final: "y" },
@@ -121,5 +123,30 @@ describe("Dual Thinking mode presets", () => {
     expect(systems.some((s) => s.includes("case against"))).toBe(true);
     expect(synthBrief).toContain("The Final Verdict");
     expect(run.synthesis?.highlight?.rows[0]).toEqual({ label: "Ruling", value: "Not yet" });
+  });
+
+  it("code review still runs a revision when the first takes already match", async () => {
+    const preset = DUAL_PRESETS.code_review;
+    const t = (text: string): AgentTurnResult => ({ text, modelId: "m", neurons: 40, toolsUsed: [], voiceResting: false, voiceMessage: null });
+    const run = await runDual({
+      mode: preset.base,
+      preset,
+      chatMode: "normal",
+      question: "Is this code ready?",
+      maxRounds: 1,
+      primaryModels: { henad: "m", cohost: "m" },
+      initial: async () => t("No. Empty lists crash it."),
+      call: async (who) => {
+        if (who === "synthesis") {
+          return { text: '{"outcome":"agreement","answer":"Guard empty lists.","highlight":{"title":"Review","rows":[{"label":"Must fix","value":"empty list"}]}}', modelId: "m", primaryModel: "m", fallbackUsed: false, neurons: 20, tokensIn: 1, tokensOut: 1, latencyMs: 1 };
+        }
+        return { text: 'Fix it this way. @@{"stance":"revised","final":"Guard empty lists."}', modelId: "m", primaryModel: "m", fallbackUsed: false, neurons: 20, tokensIn: 1, tokensOut: 50, latencyMs: 1 };
+      },
+      divergence: async () => ({ score: 0.05, similarity: 0.95, crossed: false, method: "embedding", neurons: 1 }),
+      emit: async () => undefined,
+      random: () => 0.1,
+    });
+    expect(run.stoppedBecause).not.toBe("already_agree");
+    expect(run.rounds).toBe(1);
   });
 });

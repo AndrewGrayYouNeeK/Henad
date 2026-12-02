@@ -34,6 +34,10 @@ export type DualPreset = {
   roles: Record<HostId, string>;
   /** Extra framing added to every turn. */
   framing?: string;
+  /** Extra instruction for the locked first take. */
+  firstMove?: string;
+  /** Always run the exchange, even when the first takes are close. */
+  alwaysDiscuss?: boolean;
   /** Word limits: first take and each round turn. */
   words?: { first: number; round: number };
   /** Synthesis: what the combined answer should focus on. */
@@ -48,6 +52,7 @@ export const DUAL_PRESETS: Record<DualPresetId, DualPreset> = {
     label: "Debate Room",
     blurb: "Each takes a side and argues it hard.",
     base: "debate",
+    firstMove: "Open with the side you are arguing, in one sentence, then your strongest reasons.",
     roleNames: { henad: "Arguing for", cohost: "Arguing against" },
     roles: {
       henad:
@@ -63,9 +68,11 @@ export const DUAL_PRESETS: Record<DualPresetId, DualPreset> = {
   },
   investigator: {
     id: "investigator",
+    alwaysDiscuss: true,
     label: "Investigator vs Analyst",
     blurb: "One digs for facts and gaps, one makes sense of them.",
     base: "collaborative",
+    firstMove: "Lead with what you actually know or the working theory, then the gaps or the reading of the facts.",
     roleNames: { henad: "Investigator", cohost: "Analyst" },
     roles: {
       henad:
@@ -84,6 +91,7 @@ export const DUAL_PRESETS: Record<DualPresetId, DualPreset> = {
     label: "Prediction Challenge",
     blurb: "Both commit to odds, then pick each other's apart.",
     base: "debate",
+    firstMove: "Lead with a probability as a percent and a timeframe, then the two or three things driving it.",
     roleNames: { henad: "Forecaster", cohost: "Forecaster" },
     roles: {
       henad:
@@ -103,6 +111,7 @@ export const DUAL_PRESETS: Record<DualPresetId, DualPreset> = {
     label: "Security Investigator",
     blurb: "One thinks like an attacker, one like a defender.",
     base: "debate",
+    firstMove: "Lead with the risk level in one sentence, then the reasons or the first fix, depending on your role.",
     roleNames: { henad: "Attacker's view", cohost: "Defender's view" },
     roles: {
       henad:
@@ -119,9 +128,11 @@ export const DUAL_PRESETS: Record<DualPresetId, DualPreset> = {
   },
   code_review: {
     id: "code_review",
+    alwaysDiscuss: true,
     label: "Developer vs Code Reviewer",
     blurb: "One builds it, one tears it apart, then they fix it.",
     base: "collaborative",
+    firstMove: "Lead with ship, after fixes, or don't ship, then the why, and only the code that matters.",
     roleNames: { henad: "Code reviewer", cohost: "Developer" },
     roles: {
       henad:
@@ -138,9 +149,11 @@ export const DUAL_PRESETS: Record<DualPresetId, DualPreset> = {
   },
   research: {
     id: "research",
+    alwaysDiscuss: true,
     label: "Research Team",
     blurb: "A scout goes wide, an editor checks what holds up.",
     base: "collaborative",
+    firstMove: "Lead with the short brief, then what is established, contested or still unknown.",
     roleNames: { henad: "Scout", cohost: "Editor" },
     roles: {
       henad:
@@ -159,6 +172,7 @@ export const DUAL_PRESETS: Record<DualPresetId, DualPreset> = {
     label: "What-If Engine",
     blurb: "Play the scenario forward: best, likely, worst.",
     base: "collaborative",
+    firstMove: "Lead with the most likely path, then the best-case and worst-case branches.",
     roleNames: { henad: "Explorer", cohost: "Realist" },
     roles: {
       henad:
@@ -177,6 +191,7 @@ export const DUAL_PRESETS: Record<DualPresetId, DualPreset> = {
     label: "Early Warning System",
     blurb: "One hunts for warning signs, one separates signal from noise.",
     base: "debate",
+    firstMove: "Lead with the most urgent warning sign, then what is worth watching and what is noise.",
     roleNames: { henad: "Lookout", cohost: "Signal check" },
     roles: {
       henad:
@@ -195,6 +210,7 @@ export const DUAL_PRESETS: Record<DualPresetId, DualPreset> = {
     label: "Two-Person Conversation",
     blurb: "A quick back-and-forth, like two friends talking it through.",
     base: "collaborative",
+    firstMove: "Lead with your take in two or three short spoken sentences.",
     roleNames: { henad: "", cohost: "" },
     roles: {
       henad: "Talk it through like a real conversation with a friend: short, spoken, a little playful in tone but on topic. Push on one thing at a time.",
@@ -213,6 +229,7 @@ export const DUAL_PRESETS: Record<DualPresetId, DualPreset> = {
     label: "The Final Verdict",
     blurb: "They argue it out, then you get a clear ruling.",
     base: "debate",
+    firstMove: "Open with your case in one sentence, then the deciding reasons.",
     roleNames: { henad: "Prosecution", cohost: "Defense" },
     roles: {
       henad:

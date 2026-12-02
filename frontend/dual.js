@@ -146,6 +146,20 @@
     return { row, chip: null };
   }
 
+  /** Per-message play: Henad™ on GQ, Nous on her voice, same path as Talk. */
+  function playControl(hostId, text, label) {
+    const button = el("button", "dt-play-msg", "▶");
+    button.type = "button";
+    button.title = label || "Play";
+    button.setAttribute("aria-label", label || `Play ${hostName(hostId)}`);
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (typeof window.henadSpeakHosts === "function") window.henadSpeakHosts([{ host: hostId, text }]);
+    });
+    return button;
+  }
+
   function sendFeedback(conversationId, pick, buttons, chosen) {
     for (const b of buttons) b.classList.toggle("is-on", b === chosen);
     const headers = typeof authHeaders === "function" ? authHeaders({ "Content-Type": "application/json" }) : { "Content-Type": "application/json" };
@@ -287,6 +301,9 @@
     const rounds = new Map();
     const messageNodes = new Map();
     const spoken = [];
+    const speakNow = (hostId, text) => {
+      if (typeof window.henadDualSpeak === "function") window.henadDualSpeak(hostId, text);
+    };
 
     const ensure = () => {
       if (root) return root;
@@ -338,7 +355,10 @@
       card.dataset.speech = m.text;
       if (hostId === "henad") spoken.unshift({ host: hostId, text: m.text });
       else spoken.push({ host: hostId, text: m.text });
-      card.append(el("div", "dt-lock", "Locked once written"));
+      const lock = el("div", "dt-lock-row");
+      lock.append(el("div", "dt-lock", "Locked once written"), playControl(hostId, m.text, `Play ${hostName(hostId)}'s first take`));
+      card.append(lock);
+      speakNow(hostId, m.text);
       // Henad on the left, Nous on the right, whichever lands first.
       if (hostId === "henad") box.prepend(card);
       else box.append(card);
@@ -352,6 +372,7 @@
         const line = el("div", "dt-final");
         line.append(el("span", "dt-final-k", "Final position: "), el("i", "", m.text));
         if (m.would_change_mind) line.append(el("span", "dt-final-k", ` · would change my mind: ${m.would_change_mind}`));
+        line.append(playControl(hostId, m.text + (m.would_change_mind ? ` I would change my mind if ${m.would_change_mind}` : ""), `Play ${hostName(hostId)}'s final position`));
         (parent ? parent.querySelector(".dt-msg-bubble") || parent : roundBox(m.round).body).append(line);
         scroll();
         return;
@@ -365,6 +386,7 @@
       meta.append(el("b", "", hostName(hostId)));
       if (roleOf(hostId)) meta.append(el("span", "dt-role-chip", roleOf(hostId)));
       meta.append(el("span", "dt-type", TYPE_LABEL[m.type] || m.type));
+      meta.append(playControl(hostId, m.text, `Play ${hostName(hostId)}`));
       if (m.type === "CHALLENGE" && m.severity) meta.append(el("span", "dt-sev", m.severity));
       bubble.append(meta);
       for (const t of m.targets || []) bubble.append(el("div", "dt-quote", `“${t.quote}”`));
@@ -374,6 +396,7 @@
       row.append(bubble);
       r.body.append(row);
       messageNodes.set(m.message_id, row);
+      speakNow(hostId, m.text);
       scroll();
     };
 
@@ -412,14 +435,24 @@
         }
         if (entry.stage === "dual_synthesis" && entry.synthesis) {
           ensure();
-          let play = null;
-          if (preset && preset.voice && typeof window.henadSpeakHosts === "function" && spoken.length) {
-            // Voice only when tapped: uses the same voice allowance as Talk.
-            play = el("button", "dt-play", "▶ Play the conversation");
-            play.type = "button";
-            play.addEventListener("click", () => {
-              window.henadSpeakHosts(spoken.concat([{ host: "henad", text: entry.synthesis.answer || "" }]));
+          const answer = String(entry.synthesis.answer || "");
+          const play = el("div", "dt-play-row");
+          if (typeof window.henadSpeakHosts === "function" && spoken.length) {
+            const all = el("button", "dt-play", "▶ Play the conversation");
+            all.type = "button";
+            all.addEventListener("click", () => {
+              window.henadSpeakHosts(spoken.concat(answer ? [{ host: "henad", text: answer }] : []));
             });
+            play.append(all);
+          }
+          if (answer) {
+            play.append(playControl("henad", answer, "Play the synthesis"));
+            const synthBtn = play.lastElementChild;
+            if (synthBtn) synthBtn.classList.add("dt-play-synth");
+            synthBtn.textContent = "▶ Play the answer";
+            // Auto-read the synthesis only when it's short, or this is the spoken mode.
+            const short = answer.length <= 400;
+            if ((preset && preset.voice) || short) speakNow("henad", answer);
           }
           root.append(rowLabel("Synthesis").row, synthesisCard({ ...entry, play }));
           root.dataset.speech = `[Synthesis] ${entry.synthesis.answer || ""}`;
@@ -449,6 +482,21 @@
     }
     if (dual.synthesis) {
       await view.handle({ stage: "dual_synthesis", synthesis: dual.synthesis, conversation_id: dual.conversation_id });
+    }
+    // Non-streamed reply: speak the turns in order (same voices and caps). Skip if the
+    // live stream already hooked henadDualSpeak so we don't play everything twice.
+    if (typeof window.henadSpeakHosts === "function" && typeof window.henadDualSpeak !== "function") {
+      const lines = [];
+      for (const m of dual.messages || []) {
+        if (m.type === "FINAL_POSITION" || !m.text) continue;
+        lines.push({ host: m.speaker === "cohost" ? "cohost" : "henad", text: m.text });
+      }
+      const answer = dual.synthesis && dual.synthesis.answer;
+      const chosen = presetFor(dual.preset);
+      if (answer && ((chosen && chosen.voice) || String(answer).length <= 400)) {
+        lines.push({ host: "henad", text: answer });
+      }
+      if (lines.length) window.henadSpeakHosts(lines);
     }
     return view;
   }
