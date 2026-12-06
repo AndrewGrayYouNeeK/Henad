@@ -1,0 +1,32 @@
+# Dependencies / build output — never commit these (regenerate with
+# `npm ci && npx cap sync`; native builds happen on Andrew's machines).
+node_modules/
+ios/Pods/
+ios/App/Pods/
+ios/DerivedData/
+ios/**/*.xcworkspace/xcuserdata/
+ios/**/*.xcodeproj/xcuserdata/
+*.xcuserstate
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/capacitor-cordova-android-plugins/build/
+
+# Signing material — NEVER commit keystores, provisioning profiles,
+# certificates, or Play service-account keys. See docs/mobile.md.
+*.keystore
+*.jks
+key.properties
+*.p12
+*.mobileprovision
+play-service-account*.json
+google-play-key*.json
+
+# Generated web copy inside the native projects (source is mobile/www/)
+ios/App/App/public/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+ios/App/App/config.xml
+ios/App/App/capacitor.config.json

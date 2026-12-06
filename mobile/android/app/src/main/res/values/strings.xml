@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Henad</string>
+    <string name="title_activity_main">Henad</string>
+    <string name="package_name">xyz.youneek.henad</string>
+    <string name="custom_url_scheme">xyz.youneek.henad</string>
+</resources>
