@@ -1,0 +1,66 @@
+/* Henad native-app adjustments. Every rule is scoped to `.native-app`,
+ * which native-bridge.js only adds inside the Capacitor iOS/Android apps,
+ * so the website is visually unchanged. */
+
+.native-app body {
+  /* Keep content clear of the notch / home indicator on top of the
+   * safe areas individual components already handle. */
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.native-app .chat-form,
+.native-app .composer {
+  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+}
+
+/* While the software keyboard is open, lift the composer by the height the
+ * Keyboard plugin reports (fallback for WebViews that do not resize). */
+.native-app.native-keyboard-open .chat-form,
+.native-app.native-keyboard-open .composer {
+  margin-bottom: var(--native-keyboard-height, 0px);
+}
+
+/* Voice/Plus checkout is web-only until in-app purchases ship: the buttons
+ * are rendered disabled by app.js, this keeps any stray web checkout link
+ * inert in the apps as a second line of defence. */
+.native-app a[href*="checkout.stripe.com"],
+.native-app a[href*="billing.stripe.com"] {
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+.native-offline {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 200;
+  max-width: min(92vw, 480px);
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #2a1503;
+  color: #ffd9ad;
+  border: 1px solid #b45309;
+  font-size: 0.9rem;
+  text-align: center;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}
+
+/* No purchase steering inside the apps until in-app purchases ship:
+ * hide the web pricing/subscribe sections entirely (free features and
+ * voice allowances are still described elsewhere without a buy path). */
+.native-app #home-pricing,
+.native-app #view-about .pricing {
+  display: none;
+}
+
+.native-share-btn {
+  margin-inline-start: 8px;
+}
+
+/* Larger tap targets in the apps (44pt HIG / 48dp Material minimums). */
+.native-app .send-btn,
+.native-app .icon-btn,
+.native-app .chip {
+  min-height: 44px;
+}
