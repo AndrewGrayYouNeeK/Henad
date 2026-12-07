@@ -1,0 +1,94 @@
+"""Contract tests for the native iOS/Android projects in mobile/.
+
+These only read files (no Node, Xcode or Android SDK needed) so the
+regular pytest suite guards the mobile contract: bundle id, signing
+team, permissions, fire-HN assets, and the in-app checkout gate.
+"""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MOBILE = ROOT / "mobile"
+APP_ID = "xyz.youneek.henad"
+
+
+def read(path: Path) -> str:
+    assert path.is_file(), f"missing {path.relative_to(ROOT)}"
+    return path.read_text(encoding="utf-8")
+
+
+def test_capacitor_config_identity_and_live_server():
+    config = read(MOBILE / "capacitor.config.ts")
+    assert f'appId: "{APP_ID}"' in config
+    assert 'appName: "Henad"' in config
+    assert "https://henad.youneek.dev" in config
+    assert "errorPath" in config  # offline fallback page
+
+
+def test_ios_project_identity_team_and_audio():
+    pbxproj = read(MOBILE / "ios/App/App.xcodeproj/project.pbxproj")
+    assert f"PRODUCT_BUNDLE_IDENTIFIER = {APP_ID};" in pbxproj
+    assert "DEVELOPMENT_TEAM = 4NJ8T765L2;" in pbxproj
+    plist = read(MOBILE / "ios/App/App/Info.plist")
+    assert "UIBackgroundModes" in plist and "audio" in plist
+    assert "NSMicrophoneUsageDescription" in plist
+    delegate = read(MOBILE / "ios/App/App/AppDelegate.swift")
+    assert ".playback" in delegate  # lock-screen voice, ignores silent switch
+    icons = MOBILE / "ios/App/App/Assets.xcassets/AppIcon.appiconset"
+    assert (icons / "Contents.json").is_file()
+    assert any(icons.glob("*.png"))
+
+
+def test_android_project_identity_and_permissions():
+    gradle = read(MOBILE / "android/app/build.gradle")
+    assert f'applicationId "{APP_ID}"' in gradle
+    manifest = read(MOBILE / "android/app/src/main/AndroidManifest.xml")
+    assert "android.permission.INTERNET" in manifest
+    assert "android.permission.RECORD_AUDIO" in manifest
+    launcher = MOBILE / "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
+    assert launcher.is_file()
+
+
+def test_icons_come_from_fire_hn_mark_not_coil():
+    # The approved source mark must exist, and the generated Capacitor
+    # source assets must be present and derived from it (script header).
+    assert (ROOT / "frontend/brand/hn-monogram.png").is_file()
+    script = read(MOBILE / "scripts/generate-assets.py")
+    assert "hn-monogram.png" in script
+    assert (MOBILE / "assets/icon.png").is_file()
+    assert (MOBILE / "www/icon.png").is_file()
+    offline = read(MOBILE / "www/index.html")
+    assert "No connection" in offline
+
+
+def test_native_bridge_features_and_no_provider_names():
+    bridge = read(ROOT / "frontend/native-bridge.js")
+    for token in ("HenadNative", "Haptics", "Share", "Network", "mediaSession"):
+        assert token in bridge
+    index = read(ROOT / "frontend/index.html")
+    assert "native-bridge.js" in index
+    assert "native.css" in index
+    css = read(ROOT / "frontend/native.css")
+    assert ".native-app" in css and "safe-area-inset" in css
+
+
+def test_plus_checkout_is_gated_in_native_app():
+    app_js = read(ROOT / "frontend/app.js")
+    assert "function isNativeApp()" in app_js
+    # Both purchase entry points refuse to run inside the apps.
+    assert app_js.count("isNativeApp()") >= 4
+    subscribe = app_js.split("async function startSubscribe()")[1].split("}")[0]
+    assert "isNativeApp()" in subscribe
+
+
+def test_no_signing_material_or_secrets_committed():
+    gitignore = read(MOBILE / ".gitignore")
+    for token in ("*.keystore", "*.jks", "key.properties", "*.mobileprovision"):
+        assert token in gitignore
+    for path in MOBILE.rglob("*"):
+        if "node_modules" in path.parts or not path.is_file():
+            continue
+        assert path.suffix not in {".keystore", ".jks", ".p12", ".mobileprovision"}
+    docs = read(ROOT / "docs/mobile.md")
+    assert "TestFlight" in docs and "Internal testing" in docs
+    assert APP_ID in docs

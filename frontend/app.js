@@ -62,6 +62,14 @@ function authHeaders(extra = {}) {
   return { ...extra };
 }
 
+/* True inside the Capacitor iOS/Android apps (native-bridge.js sets this).
+ * Web checkout for Henad Plus must never open there: Apple/Google require
+ * in-app purchase for digital subscriptions, and IAP is not built yet, so
+ * in the apps the subscribe/manage actions are neutralised instead. */
+function isNativeApp() {
+  return Boolean(window.HenadNative && window.HenadNative.isNative);
+}
+
 async function fetchJson(url, options = {}) {
   const headers = authHeaders(options.headers);
   const response = await fetch(url, {
@@ -1148,8 +1156,10 @@ async function voiceReply() {
     return {
       text:
         `You have ${Number(balance.free || 0).toLocaleString()} free GQ characters left. ` +
-        "Henad Plus includes GQ voice every month, with no packs to buy. Press any speaker button to listen, or subscribe to keep going.",
-      actions: status.checkout_available ? [["Subscribe", startSubscribe]] : [],
+        (isNativeApp()
+          ? "Henad Plus includes GQ voice every month, with no packs to buy. Press any speaker button to listen."
+          : "Henad Plus includes GQ voice every month, with no packs to buy. Press any speaker button to listen, or subscribe to keep going."),
+      actions: !isNativeApp() && status.checkout_available ? [["Subscribe", startSubscribe]] : [],
     };
   } catch (error) {
     return { text: `I could not check GQ voice right now. ${error.message}` };
@@ -3502,12 +3512,25 @@ function renderVoicePanel() {
     action.type = "button";
     action.className = "btn primary btn-small";
     if (status.subscribed) {
+      if (isNativeApp()) {
+        detail.textContent =
+          "GQ voice is included. Talk mode and every speaker button just work.";
+        action.textContent = "Henad Plus is on";
+        action.disabled = true;
+      } else {
+        detail.textContent =
+          "GQ voice is included. Talk mode and every speaker button just work. " +
+          "Cancel any time.";
+        action.textContent = "Manage subscription";
+        action.disabled = !(sub && sub.can_manage);
+        action.addEventListener("click", manageSubscription);
+      }
+    } else if (isNativeApp()) {
       detail.textContent =
-        "GQ voice is included. Talk mode and every speaker button just work. " +
-        "Cancel any time.";
-      action.textContent = "Manage subscription";
-      action.disabled = !(sub && sub.can_manage);
-      action.addEventListener("click", manageSubscription);
+        `Includes GQ voice: ${Number(plan.monthly_chars).toLocaleString()} characters ` +
+        "every month. Henad Plus is not sold in the app yet — text stays free, and you can use your free voice allowance here.";
+      action.textContent = "Plus coming to the app soon";
+      action.disabled = true;
     } else {
       detail.textContent =
         `Includes GQ voice: ${Number(plan.monthly_chars).toLocaleString()} characters ` +
@@ -3607,6 +3630,13 @@ async function refreshVoiceStatus() {
 
 async function startSubscribe() {
   const message = document.getElementById("voice-message");
+  if (isNativeApp()) {
+    // Never open web checkout inside the apps (App Store / Play policy).
+    message.textContent =
+      "Henad Plus is not sold in the app yet. Text stays free here.";
+    showToolView("voice");
+    return;
+  }
   if (!state.account) {
     openSignInModal();
     return;
@@ -3628,6 +3658,11 @@ async function startSubscribe() {
 
 async function manageSubscription() {
   const message = document.getElementById("voice-message");
+  if (isNativeApp()) {
+    message.textContent =
+      "To change or cancel Henad Plus, use the website where you subscribed. Your voice keeps working here.";
+    return;
+  }
   try {
     const result = await fetchJson("/voice/portal", { method: "POST" });
     if (result && result.url) {

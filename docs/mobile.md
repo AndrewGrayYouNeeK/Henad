@@ -1,0 +1,191 @@
+# Henad on iOS and Android
+
+Henad ships as native iOS and Android apps in `mobile/`, built with
+[Capacitor](https://capacitorjs.com): the apps load the live web app from
+`https://henad.youneek.dev/app` and add native behaviour on top. Andrew
+builds and uploads both himself — nothing here deploys anything, and no
+signing secrets are in this repo.
+
+- **App name:** Henad
+- **Bundle ID / applicationId:** `xyz.youneek.henad`
+- **Apple Team ID:** `4NJ8T765L2` (already set in the Xcode project)
+- **Icon & splash:** the fire HN mark (`frontend/brand/hn-monogram.png`),
+  regenerated with `npm run icons` in `mobile/`. Do not use the coil/ring
+  artwork — it is unapproved.
+
+## Why this is not a "bare web view" (App Store guideline 4.2)
+
+The shell adds real native behaviour, all in `frontend/native-bridge.js`
+(active only inside the apps) plus the native projects:
+
+| Native feature | Where |
+| --- | --- |
+| Voice keeps playing with the screen locked / app backgrounded; not silenced by the iOS silent switch (media `.playback` audio session) | `mobile/ios/App/App/AppDelegate.swift`, `UIBackgroundModes: audio` |
+| Lock-screen / headphone media metadata & play state while a host talks | Media Session hooks in `native-bridge.js` |
+| Haptics on Send, Talk and mode chips | Haptics plugin |
+| Native share sheet for a reply/debate (system share, not a web link) | Share plugin — a **Share** button appears on replies in-app |
+| Offline handling: native offline banner in-app, plus a local "No connection → Try again" page if the site can't be reached at launch | Network plugin, `mobile/www/index.html`, `server.errorPath` |
+| Safe areas (notch/home indicator) and software-keyboard handling that keeps the composer visible | `frontend/native.css`, Keyboard plugin |
+| Android hardware back button, dark status bar, splash screen | App / StatusBar / SplashScreen plugins |
+| Talk-mode microphone with proper permission prompts/usage strings | `NSMicrophoneUsageDescription`, Android `RECORD_AUDIO` |
+
+Sign-in works unchanged: auth is a first-party HttpOnly cookie on the same
+host the WebView loads, so sessions, passkeys prompts and MFA behave as on
+the web. Voice playback is user-gesture-unlocked in the web app already,
+which satisfies WKWebView/Android WebView autoplay rules. One caveat:
+passkeys (WebAuthn) inside iOS WKWebView require an associated-domain
+entitlement for `henad.youneek.dev`; until that is added, use email +
+password or the authenticator/recovery-code second factor in the app
+(owner accounts: the authenticator app path works today).
+
+## Henad Plus in the apps (payments)
+
+Web checkout is **hidden and disabled inside the apps**
+(`isNativeApp()` in `frontend/app.js`): no Stripe links, no "manage
+subscription" redirect, and the pricing sections are not shown in-app.
+Existing Plus subscribers who subscribed on the web keep their voice
+allowance in the app automatically (it is tied to the account, not the
+device). Text stays free.
+
+**Recommended next step (not built yet):** sell Plus in-app with real
+in-app purchase, either
+
+1. **RevenueCat** (fastest path: one SDK wraps StoreKit + Play Billing,
+   webhooks can grant the same Plus entitlement the Stripe webhook grants
+   today), or
+2. **StoreKit 2 + Play Billing directly**, with a server endpoint that
+   verifies receipts and sets the same subscription row Stripe syncs.
+
+Either way the backend should end at "this account is Plus" exactly like
+the current Stripe sync, then remove the `isNativeApp()` gates.
+
+## Build it — iOS (on Andrew's Mac)
+
+Prerequisites: Xcode (current App Store release), Node 20+,
+[CocoaPods](https://cocoapods.org) (`sudo gem install cocoapods` or
+`brew install cocoapods`), and sign-in to Xcode with the Apple ID on
+Team `4NJ8T765L2`.
+
+```bash
+git clone https://github.com/AndrewGrayYouNeeK/Henad.git
+cd Henad/mobile
+npm ci
+npx cap sync ios
+npx cap open ios        # or: open ios/App/App.xcworkspace
+```
+
+In Xcode:
+
+1. Select the **App** target → *Signing & Capabilities*: team
+   `4NJ8T765L2` and bundle ID `xyz.youneek.henad` are already set;
+   "Automatically manage signing" should be on. Let Xcode create the
+   App ID / provisioning profile on first archive.
+2. In [App Store Connect](https://appstoreconnect.apple.com) → *My Apps*
+   → **＋ New App**: platform iOS, name **Henad**, bundle ID
+   `xyz.youneek.henad`, SKU `henad-ios`.
+3. Set the marketing version/build if needed (target → General;
+   start at `1.0` / `1`, bump the build number for every upload).
+4. Choose a real device or "Any iOS Device" as the run destination,
+   then **Product → Archive**.
+5. In the Organizer: **Distribute App → App Store Connect → Upload**.
+6. Back in App Store Connect → your app → **TestFlight**: wait for the
+   build to finish processing, answer the export-compliance prompt
+   (the project already declares no non-exempt encryption), add internal
+   testers, and install via the TestFlight app.
+
+First submission for review (later, when ready) additionally needs the
+store listing below and App Privacy answers (account email, user content
+sent to the service; no tracking, no third-party advertising).
+
+## Build it — Android (Mac, Windows or Linux)
+
+Prerequisites: Android Studio (it bundles the JDK and SDK), Node 20+.
+
+```bash
+cd Henad/mobile
+npm ci
+npx cap sync android
+npx cap open android    # opens Android Studio
+```
+
+Create the upload keystore **once** (keep it outside the repo, back it
+up — losing it means contacting Google to reset it):
+
+```bash
+keytool -genkeypair -v -keystore ~/henad-upload.jks \
+  -alias henad-upload -keyalg RSA -keysize 2048 -validity 9125
+```
+
+Then either sign in Android Studio (**Build → Generate Signed App
+Bundle**, choose the keystore above, release variant), or from the
+command line with `android/key.properties` (git-ignored; never commit it):
+
+```properties
+storeFile=/Users/you/henad-upload.jks
+storePassword=…
+keyAlias=henad-upload
+keyPassword=…
+```
+
+```bash
+cd android && ./gradlew bundleRelease
+# output: app/build/outputs/bundle/release/app-release.aab
+```
+
+Upload: [Play Console](https://play.google.com/console) → create app
+**Henad** (package `xyz.youneek.henad` is fixed by the project) →
+**Testing → Internal testing → Create release** → upload the `.aab`,
+add tester email lists, and roll out. Testers install from the opt-in
+link Play Console gives you. (The project already targets API 35;
+`versionCode` in `android/app/build.gradle` must increase per upload.)
+
+Quick local smoke test without signing:
+`cd android && ./gradlew assembleDebug` (also run in CI), or
+`npx cap run android` with a device/emulator attached.
+
+## Store-listing assets checklist
+
+Both stores, prepared from the fire HN mark (black background):
+
+- [ ] App icon: iOS 1024×1024 and Android adaptive icon — **done**, in
+      the projects (regenerate: `npm run icons` in `mobile/`)
+- [ ] Splash screen — **done**, generated into both projects
+- [ ] iOS screenshots: 6.9″ iPhone (1320×2868) — chat, a Debate/Synthesis
+      result, Talk mode; optional 13″ iPad set
+- [ ] Android: phone screenshots (min 2, 1080×1920+), 7″/10″ tablet if
+      targeting tablets, feature graphic 1024×500
+- [ ] Name "Henad", subtitle/short description: "Two minds. Three ways
+      to think. One deeper understanding."
+- [ ] Full description, keywords (iOS), category, support URL
+      (`https://henad.youneek.dev`), privacy policy URL (needed by both
+      stores — the site needs a `/privacy` page before submission)
+- [ ] App Privacy (Apple) / Data safety (Google) answers: email for the
+      account, user messages/files sent to the service, voice audio when
+      Talk/read-aloud is used; nothing sold, no ad tracking
+- [ ] Age/content rating questionnaire, export-compliance (already
+      declared in the iOS project), demo account for reviewers
+      (a free test account so review can sign in and try chat + voice)
+
+## Limitations to know about
+
+- The apps need a connection: chat and voice are served live. Offline
+  you get the native no-connection screen, not a cached chat.
+- Henad Plus cannot be bought in-app yet (see above); web subscribers
+  are unaffected.
+- Passkeys in the iOS app need an associated-domain entitlement +
+  `apple-app-site-association` on the site; password and authenticator
+  sign-in work now.
+- Android voice-in-background depends on the phone maker: some OEM
+  battery savers can still pause the WebView when the screen is off;
+  exempting Henad from battery optimisation fixes it per-device.
+- Deep links (`henad.youneek.dev` links opening the app) are not wired
+  yet — they need `assetlinks.json` / `apple-app-site-association`
+  hosted on the site plus matching entitlements.
+
+## CI
+
+`.github/workflows/mobile.yml` runs on changes under `mobile/` and the
+native bridge files: it validates the config/bundle IDs/permissions
+(`npm run check`), syncs Capacitor, and builds a debug APK
+(`assembleDebug`). The iOS archive is intentionally built only on
+Andrew's Mac (signing), exactly as described above.
