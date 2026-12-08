@@ -1,0 +1,166 @@
+# frozen_string_literal: true
+
+default_platform(:ios)
+
+BUNDLE_ID = "xyz.youneek.henad"
+# Fastfile lives in mobile/fastlane/; mobile/ is the parent. The iOS build
+# uses the CocoaPods workspace (created by `npx cap sync ios`), not the
+# bare .xcodeproj, so the Pods targets are part of the build.
+PROJECT_ROOT = File.expand_path("..", __dir__)
+XCODEPROJ = File.join(PROJECT_ROOT, "ios", "App", "App.xcodeproj")
+WORKSPACE = File.join(PROJECT_ROOT, "ios", "App", "App.xcworkspace")
+IPA_PATH = File.join(PROJECT_ROOT, "build", "ios", "Henad.ipa")
+
+platform :ios do
+  def asc_secrets_present?
+    !ENV["APP_STORE_CONNECT_API_KEY_ID"].to_s.empty? &&
+      !ENV["APP_STORE_CONNECT_ISSUER_ID"].to_s.empty? &&
+      !ENV["APP_STORE_CONNECT_API_KEY_P8"].to_s.empty? &&
+      !ENV["APPLE_TEAM_ID"].to_s.empty?
+  end
+
+  def load_asc_api_key
+    app_store_connect_api_key(
+      key_id: ENV.fetch("APP_STORE_CONNECT_API_KEY_ID"),
+      issuer_id: ENV.fetch("APP_STORE_CONNECT_ISSUER_ID"),
+      key_content: ENV.fetch("APP_STORE_CONNECT_API_KEY_P8").gsub("\\n", "\n"),
+      is_key_content_base64: false,
+      duration: 1200,
+      in_house: false
+    )
+  end
+
+  def write_auth_key_file!
+    path = File.join(PROJECT_ROOT, "build", "AuthKey.p8")
+    FileUtils.mkdir_p(File.dirname(path))
+    File.write(path, ENV.fetch("APP_STORE_CONNECT_API_KEY_P8").gsub("\\n", "\n"))
+    path
+  end
+
+  def distribution_p12_present?
+    !ENV["IOS_DISTRIBUTION_CERTIFICATE_P12"].to_s.empty?
+  end
+
+  def import_distribution_certificate!
+    require "base64"
+
+    p12_path = File.join(PROJECT_ROOT, "build", "ios_distribution.p12")
+    FileUtils.mkdir_p(File.dirname(p12_path))
+    File.binwrite(p12_path, Base64.decode64(ENV.fetch("IOS_DISTRIBUTION_CERTIFICATE_P12")))
+
+    # setup_ci (run first in the build lane) creates a temporary keychain
+    # and exposes its name/password via these env vars.
+    keychain_name = ENV["MATCH_KEYCHAIN_NAME"] || "login.keychain-db"
+    keychain_password = ENV["MATCH_KEYCHAIN_PASSWORD"] || ""
+
+    import_certificate(
+      certificate_path: p12_path,
+      certificate_password: ENV["IOS_DISTRIBUTION_CERTIFICATE_PASSWORD"].to_s,
+      keychain_name: keychain_name,
+      keychain_password: keychain_password
+    )
+  end
+
+  # Gym appends xcargs to both archive and exportArchive. Put auth flags here
+  # once only — do not also pass them via export_xcargs (duplicate flag → exit 64).
+  def xcode_authentication_xcargs(auth_key_path)
+    [
+      "-allowProvisioningUpdates",
+      "-authenticationKeyPath #{auth_key_path}",
+      "-authenticationKeyID #{ENV.fetch('APP_STORE_CONNECT_API_KEY_ID')}",
+      "-authenticationKeyIssuerID #{ENV.fetch('APP_STORE_CONNECT_ISSUER_ID')}"
+    ].join(" ")
+  end
+
+  def bump_build_number!(api_key)
+    latest = latest_testflight_build_number(
+      api_key: api_key,
+      app_identifier: BUNDLE_ID,
+      initial_build_number: 0
+    )
+    next_build = latest.to_i + 1
+    UI.message("Setting CFBundleVersion to #{next_build} (latest TestFlight build was #{latest})")
+    increment_build_number(
+      build_number: next_build,
+      xcodeproj: XCODEPROJ
+    )
+  end
+
+  desc "Build a signed App Store IPA (.p12 in a temporary keychain + manual signing)"
+  lane :build do
+    UI.user_error!("ASC API key / APPLE_TEAM_ID secrets are required for signed builds") unless asc_secrets_present?
+    unless distribution_p12_present?
+      UI.user_error!(
+        "IOS_DISTRIBUTION_CERTIFICATE_P12 is required for signed builds — " \
+        "automatic/cloud signing without the .p12 has failed for this team, " \
+        "so it is deliberately not used here."
+      )
+    end
+
+    setup_ci if ENV["CI"]
+
+    api_key = load_asc_api_key
+    team_id = ENV.fetch("APPLE_TEAM_ID")
+    auth_key_path = write_auth_key_file!
+    auth_xcargs = xcode_authentication_xcargs(auth_key_path)
+    output_directory = File.join(PROJECT_ROOT, "build", "ios")
+
+    bump_build_number!(api_key)
+
+    UI.message("Importing IOS_DISTRIBUTION_CERTIFICATE_P12 for durable CI signing")
+    import_distribution_certificate!
+
+    get_provisioning_profile(
+      api_key: api_key,
+      app_identifier: BUNDLE_ID,
+      force: true
+    )
+    profile_name = lane_context[SharedValues::SIGH_NAME]
+
+    build_app(
+      workspace: WORKSPACE,
+      scheme: "App",
+      configuration: "Release",
+      export_method: "app-store",
+      output_directory: output_directory,
+      output_name: "Henad.ipa",
+      clean: true,
+      skip_package_dependencies_resolution: false,
+      xcargs: [
+        "DEVELOPMENT_TEAM=#{team_id}",
+        "CODE_SIGN_STYLE=Manual",
+        "CODE_SIGN_IDENTITY='Apple Distribution'",
+        "PROVISIONING_PROFILE_SPECIFIER='#{profile_name}'",
+        auth_xcargs
+      ].join(" "),
+      export_options: {
+        method: "app-store",
+        teamID: team_id,
+        signingStyle: "manual",
+        provisioningProfiles: {
+          BUNDLE_ID => profile_name
+        }
+      }
+    )
+  end
+
+  desc "Build and upload to TestFlight when ASC API key env vars are set"
+  lane :beta do
+    unless asc_secrets_present?
+      UI.important("ASC API key / Apple Team secrets missing — skipping TestFlight upload.")
+      next
+    end
+
+    api_key = load_asc_api_key
+
+    build
+
+    upload_to_testflight(
+      api_key: api_key,
+      ipa: IPA_PATH,
+      skip_waiting_for_build_processing: true,
+      distribute_external: false,
+      app_identifier: BUNDLE_ID
+    )
+  end
+end
