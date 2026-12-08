@@ -57,14 +57,14 @@ jobs:
             XCODE_APP=/Applications/Xcode_26.app
           else
             # Prefer the highest installed Xcode 26.x (e.g. Xcode_26.6.app).
-            XCODE_APP="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)"
+            XCODE_APP="$(find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' 2>/dev/null | sort -V | tail -1 || true)"
           fi
           if [ -z "${XCODE_APP}" ] && [ -d /Applications/Xcode.app ]; then
             XCODE_APP=/Applications/Xcode.app
           fi
           if [ -z "${XCODE_APP}" ]; then
             echo "No Xcode 26 installation found under /Applications" >&2
-            ls -d /Applications/Xcode*.app 2>/dev/null || true
+            find /Applications -maxdepth 1 -type d -name 'Xcode*.app' 2>/dev/null || true
             exit 1
           fi
           sudo xcode-select -s "${XCODE_APP}"
