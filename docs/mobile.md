@@ -2,9 +2,12 @@
 
 Henad ships as native iOS and Android apps in `mobile/`, built with
 [Capacitor](https://capacitorjs.com): the apps load the live web app from
-`https://henad.youneek.dev/app` and add native behaviour on top. Andrew
-builds and uploads both himself — nothing here deploys anything, and no
-signing secrets are in this repo.
+`https://henad.youneek.dev/app` and add native behaviour on top. iOS
+builds and TestFlight uploads now happen in GitHub Actions (see
+**Build it — iOS** below) — no Mac or Xcode is needed locally. Android is
+still built and uploaded by Andrew himself. Nothing here deploys the web
+app, and no signing secrets are in this repo: the iOS signing material
+lives only in the Henad repo's GitHub Actions secrets.
 
 - **App name:** Henad
 - **Bundle ID / applicationId:** `xyz.youneek.henad`
@@ -59,39 +62,58 @@ in-app purchase, either
 Either way the backend should end at "this account is Plus" exactly like
 the current Stripe sync, then remove the `isNativeApp()` gates.
 
-## Build it — iOS (on Andrew's Mac)
+## Build it — iOS (GitHub Actions → TestFlight, no Xcode needed)
 
-Prerequisites: Xcode (current App Store release), Node 20+,
-[CocoaPods](https://cocoapods.org) (`sudo gem install cocoapods` or
-`brew install cocoapods`), and sign-in to Xcode with the Apple ID on
-Team `4NJ8T765L2`.
+iOS uploads happen from GitHub Actions: the **iOS TestFlight** workflow
+(`.github/workflows/ios-testflight.yml`, fastlane in
+`mobile/fastlane/Fastfile`) runs on a `macos-26` runner with Xcode 26,
+regenerates the CocoaPods workspace (`npm ci && npx cap sync ios` in
+`mobile/`), imports the Apple Distribution `.p12` into a temporary
+keychain, fetches/creates the App Store provisioning profile via the
+App Store Connect API key, builds the workspace
+`mobile/ios/App/App.xcworkspace` (scheme **App**) with manual signing,
+bumps the build number to the latest TestFlight build + 1, and uploads
+with fastlane. No web build is needed — the app loads
+`https://henad.youneek.dev/app`. Automatic/cloud signing without the
+`.p12` has failed for this team before, so the workflow deliberately
+uses the `.p12` path. The required signing material is already stored
+as Henad repo secrets (Settings → Secrets and variables → Actions);
+never print or commit their values.
 
-```bash
-git clone https://github.com/AndrewGrayYouNeeK/Henad.git
-cd Henad/mobile
-npm ci
-npx cap sync ios
-npx cap open ios        # or: open ios/App/App.xcworkspace
-```
+To ship a build:
 
-In Xcode:
+1. Go to the Henad repo on GitHub → **Actions** → **iOS TestFlight** →
+   **Run workflow** (on `main`). The same signed build-and-upload also
+   runs automatically on pushes to `main` that touch `mobile/**`.
+   Pull requests only run an unsigned compile
+   (`CODE_SIGNING_ALLOWED=NO`), so PR CI stays green without secrets.
+2. Wait for the run to go green. The build number is bumped
+   automatically (marketing version stays `1.0` unless changed in the
+   Xcode project); you do not need to edit it by hand.
+3. In [App Store Connect](https://appstoreconnect.apple.com) → *My Apps*
+   → **Henad** (bundle ID `xyz.youneek.henad`, Apple ID `6844304869`)
+   → **TestFlight**: wait for the uploaded build to finish processing.
+   No export-compliance prompt is expected — the project already
+   declares `ITSAppUsesNonExemptEncryption=false`.
 
-1. Select the **App** target → *Signing & Capabilities*: team
-   `4NJ8T765L2` and bundle ID `xyz.youneek.henad` are already set;
-   "Automatically manage signing" should be on. Let Xcode create the
-   App ID / provisioning profile on first archive.
-2. In [App Store Connect](https://appstoreconnect.apple.com) → *My Apps*
-   → **＋ New App**: platform iOS, name **Henad**, bundle ID
-   `xyz.youneek.henad`, SKU `henad-ios`.
-3. Set the marketing version/build if needed (target → General;
-   start at `1.0` / `1`, bump the build number for every upload).
-4. Choose a real device or "Any iOS Device" as the run destination,
-   then **Product → Archive**.
-5. In the Organizer: **Distribute App → App Store Connect → Upload**.
-6. Back in App Store Connect → your app → **TestFlight**: wait for the
-   build to finish processing, answer the export-compliance prompt
-   (the project already declares no non-exempt encryption), add internal
-   testers, and install via the TestFlight app.
+### Adding TestFlight testers
+
+- **Internal testers** (fastest; no Apple review): in App Store Connect
+  → **Henad** → **TestFlight** → *Internal Testing* → create/select a
+  group → **＋** to add testers. Internal testers must be people on the
+  App Store Connect team (add them first under **Users and Access** if
+  needed). They get an email invite and install the build with the
+  TestFlight app; new builds appear automatically once processed
+  (uploads are distributed to internal testers only —
+  `distribute_external: false`).
+- **External testers**: under **TestFlight** → *External Testing*,
+  create a group, add testers by email (or enable a public link), and
+  attach the build. The first external build for a version needs a
+  short beta App Review before invites go out.
+
+Building on a Mac with Xcode (team `4NJ8T765L2`, `npm ci && npx cap sync
+ios`, then open `ios/App/App.xcworkspace`) still works for local
+debugging, but it is no longer how releases are uploaded.
 
 First submission for review (later, when ready) additionally needs the
 store listing below and App Privacy answers (account email, user content
@@ -187,5 +209,10 @@ Both stores, prepared from the fire HN mark (black background):
 `.github/workflows/mobile.yml` runs on changes under `mobile/` and the
 native bridge files: it validates the config/bundle IDs/permissions
 (`npm run check`), syncs Capacitor, and builds a debug APK
-(`assembleDebug`). The iOS archive is intentionally built only on
-Andrew's Mac (signing), exactly as described above.
+(`assembleDebug`).
+
+`.github/workflows/ios-testflight.yml` (**iOS TestFlight**) is the iOS
+pipeline described above: on pull requests it does an unsigned iOS
+compile of the CocoaPods workspace only, and on `workflow_dispatch` or
+pushes to `main` touching `mobile/**` it additionally runs the signed
+fastlane build and uploads to TestFlight.

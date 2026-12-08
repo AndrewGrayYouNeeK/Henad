@@ -1,0 +1,6 @@
+# actionlint 1.7.7 (pinned in ci.yml) predates GitHub's macos-26 runner
+# label, used by .github/workflows/ios-testflight.yml. Register it as a
+# known label so the runner-label check accepts it.
+self-hosted-runner:
+  labels:
+    - macos-26
