@@ -117,6 +117,21 @@ platform :ios do
     )
     profile_name = lane_context[SharedValues::SIGH_NAME]
 
+    # Apply manual signing to the App target only. Passing
+    # PROVISIONING_PROFILE_SPECIFIER / CODE_SIGN_STYLE=Manual as global
+    # xcargs also hits the CocoaPods targets, which fail with
+    # "<Pod> does not support provisioning profiles".
+    update_code_signing_settings(
+      path: XCODEPROJ,
+      use_automatic_signing: false,
+      targets: ["App"],
+      build_configurations: ["Release"],
+      team_id: team_id,
+      code_sign_identity: "Apple Distribution",
+      profile_name: profile_name,
+      bundle_identifier: BUNDLE_ID
+    )
+
     build_app(
       workspace: WORKSPACE,
       scheme: "App",
@@ -127,10 +142,6 @@ platform :ios do
       clean: true,
       skip_package_dependencies_resolution: false,
       xcargs: [
-        "DEVELOPMENT_TEAM=#{team_id}",
-        "CODE_SIGN_STYLE=Manual",
-        "CODE_SIGN_IDENTITY='Apple Distribution'",
-        "PROVISIONING_PROFILE_SPECIFIER='#{profile_name}'",
         auth_xcargs
       ].join(" "),
       export_options: {
