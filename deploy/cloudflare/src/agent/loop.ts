@@ -400,7 +400,7 @@ export function buildAgentInputs(options: {
 
 /** Default-mode voice reminder appended to tool results (Unhinged keeps its own prompt). */
 export const NORMAL_TOOL_VOICE =
-  " Keep your usual voice: country smooth nerd, plain-spoken, like a real person. Weave in only the numbers they asked for; never read a raw dump or a report. Humor only if it lands naturally inside the answer; never a random joke or a joke label.";
+  " Keep your usual voice: laid-back, smooth and plain-spoken, relaxed like a real person, never in a hurry. Weave in only the numbers they asked for; never read a raw dump or a report. Humor only if it lands naturally inside the answer; never a random joke or a joke label.";
 
 function toolNote(
   call: ParsedToolCall,

@@ -156,7 +156,9 @@ describe("AI quota", () => {
       expect(text).toContain("illegal instructions");
     }
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("warm");
-    expect(SYSTEM_PROMPT.toLowerCase()).toContain("country smooth nerd");
+    expect(SYSTEM_PROMPT.toLowerCase()).toContain("laid-back, open-minded, and always smooth");
+    expect(SYSTEM_PROMPT.toLowerCase()).toContain("never sleazy");
+    expect(SYSTEM_PROMPT.toLowerCase()).toContain("never flirt");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("answer first");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("answer exactly what was asked");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("lead with the answer");
@@ -175,13 +177,14 @@ describe("AI quota", () => {
     expect(unhinged).toContain("no slurs");
     expect(unhinged).toContain("protected group");
     expect(unhinged).toContain("not a threat");
-    expect(unhinged).toContain("trash-talk and roast");
-    expect(unhinged).toContain("their data");
-    expect(unhinged).toContain("bad forecasts");
+    expect(unhinged).toContain("real trash talk");
+    expect(unhinged).toContain("roast only the other host");
+    expect(unhinged).toContain("never the person asking");
     expect(unhinged).toContain("forecast numbers");
     expect(unhinged).toContain("confidence");
     expect(unhinged).toContain("user-facing answer");
-    expect(unhinged).toContain("your luck is worse than this forecast");
+    expect(unhinged).not.toContain("roast the person in this chat");
+    expect(unhinged).toContain("more honesty than nous manages");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("user-facing answer");
   });
 
@@ -281,7 +284,8 @@ describe("AI quota", () => {
     expect(UNHINGED_PROMPT).toContain("foul-mouthed comedian");
     expect(UNHINGED_PROMPT).toContain("cuss a lot");
     expect(UNHINGED_PROMPT).toContain("User: hey");
-    expect(UNHINGED_PROMPT).toContain("Your luck is worse than this forecast");
+    expect(UNHINGED_PROMPT).toContain("roast only the other host");
+    expect(UNHINGED_PROMPT).not.toContain("Your luck is worse than this forecast");
     expect(UNHINGED_PROMPT).not.toMatch(/Assistant:.*Joke:/);
     expect(SAFETY_DAILY_NEURONS).toBe(25000);
     expect(FREE_DAILY_NEURONS).toBe(10000);

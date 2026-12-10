@@ -12,6 +12,7 @@ import {
   type ChatMode,
   type D1Like,
 } from "../live/ai";
+import { UNHINGED_HOST_ROAST_SHORT } from "../live/humor";
 import {
   appendMessage,
   createThread,
@@ -414,6 +415,9 @@ async function answerAgentChat(
     }
     if (talkTurn && host === "henad") {
       extraSystem = extraSystem ? `${extraSystem}\n\n${HENAD_TALK_NOTE}` : HENAD_TALK_NOTE;
+    }
+    if (talkTurn && mode === "unhinged") {
+      extraSystem = extraSystem ? `${extraSystem}\n\n${UNHINGED_HOST_ROAST_SHORT}` : UNHINGED_HOST_ROAST_SHORT;
     }
     return runAgentTurn(clean, mode, modelHistory, {
       ai: env.AI!,
