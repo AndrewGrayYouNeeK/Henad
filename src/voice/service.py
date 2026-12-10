@@ -10,6 +10,7 @@ is unlimited.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -24,6 +25,7 @@ from typing import Any
 import stripe
 
 from src.accounts.actor import Actor
+from src.voice.alignment import merge_alignments, parse_alignment
 from src.voice.config import (
     VoiceConfig,
     VoicePlan,
@@ -62,7 +64,9 @@ _SUBSCRIPTION_EVENTS = frozenset(
 SPEAK_USAGE_KIND = "speak"
 PLAN_USAGE_KIND = "plan"
 
-_ELEVENLABS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+_ELEVENLABS_URL = (
+    "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/with-timestamps"
+)
 _OUTPUT_FORMAT = "mp3_44100_128"
 _SYNTHESIS_TIMEOUT_SECONDS = 60
 
@@ -155,12 +159,19 @@ def upstream_failure(exc: BaseException) -> str:
     return f"{type(exc).__name__}"
 
 
-def synthesize_speech(text: str, cfg: VoiceConfig) -> bytes:
-    """Call ElevenLabs text-to-speech. The API key comes only from the environment.
+def synthesize_speech_with_alignment(
+    text: str, cfg: VoiceConfig
+) -> tuple[bytes, dict[str, Any] | None]:
+    """Call text-to-speech once per chunk and keep its character timing.
 
-    Long replies are split on sentence boundaries. Each chunk is synthesized
-    with the surrounding text and the previous request ids, then joined into
-    one MP3 so the caller still receives a single clip.
+    The with-timestamps reply carries the audio plus the start/end time of
+    every spoken character, on the same call and the same character bill —
+    no second call is made for timing. Long replies are split on sentence
+    boundaries. Each chunk is synthesized with the surrounding text and the
+    previous request ids, then joined into one MP3 so the caller still
+    receives a single clip, with the chunk timings merged onto one timeline.
+    A chunk that returns no timing makes the whole clip untimed, and the
+    page estimates word timing from the clip length instead.
     """
     key = api_key()
     if key is None:
@@ -176,6 +187,7 @@ def synthesize_speech(text: str, cfg: VoiceConfig) -> bytes:
         + f"?output_format={_OUTPUT_FORMAT}"
     )
     parts: list[bytes] = []
+    alignments: list[dict[str, Any] | None] = []
     request_ids: list[str] = []
     for index, chunk in enumerate(chunks):
         previous = chunks[index - 1] if index else ""
@@ -193,7 +205,7 @@ def synthesize_speech(text: str, cfg: VoiceConfig) -> bytes:
             headers={
                 "xi-api-key": key,
                 "Content-Type": "application/json",
-                "Accept": "audio/mpeg",
+                "Accept": "application/json",
             },
             method="POST",
         )
@@ -201,7 +213,7 @@ def synthesize_speech(text: str, cfg: VoiceConfig) -> bytes:
             with urllib.request.urlopen(
                 request, timeout=_SYNTHESIS_TIMEOUT_SECONDS
             ) as hit:
-                audio: bytes = hit.read()
+                payload_raw: bytes = hit.read()
                 request_id = hit.headers.get("request-id")
         except (
             urllib.error.HTTPError,
@@ -216,15 +228,40 @@ def synthesize_speech(text: str, cfg: VoiceConfig) -> bytes:
                 "GQ voice is temporarily unavailable. Text on the site is unaffected.",
                 upstream=reason,
             ) from exc
+        try:
+            payload = json.loads(payload_raw.decode("utf-8"))
+            encoded = payload.get("audio_base64") if isinstance(payload, dict) else None
+            audio = (
+                base64.b64decode(encoded, validate=True)
+                if isinstance(encoded, str)
+                else b""
+            )
+        except (ValueError, UnicodeDecodeError):
+            audio = b""
+            payload = {}
         if not audio:
             raise WorkspaceError(
                 502,
                 "GQ voice returned no audio. Text on the site is unaffected.",
             )
         parts.append(audio)
+        alignments.append(
+            parse_alignment(payload) if isinstance(payload, dict) else None
+        )
         if isinstance(request_id, str) and request_id.strip():
             request_ids.append(request_id.strip())
-    return concat_mp3(parts)
+    return concat_mp3(parts), merge_alignments(alignments)
+
+
+def synthesize_speech(text: str, cfg: VoiceConfig) -> bytes:
+    """Synthesize one reply to a single MP3 clip (timing discarded)."""
+    audio, _alignment = synthesize_speech_with_alignment(text, cfg)
+    return audio
+
+
+# Test doubles replace ``synthesize_speech``; ``speak`` then has audio only
+# and the page estimates timing, exactly as for an untimed cached clip.
+_SYNTHESIZE_SPEECH = synthesize_speech
 
 
 def _require_available(cfg: VoiceConfig) -> None:
@@ -507,10 +544,23 @@ def speak(
         cached = store.cache_get(digest)
         if cached is not None:
             # Same text, same audio: the owner pays nothing twice and neither do visitors.
+            # Timing cached beside the clip replays with it; clips cached
+            # before timing existed simply report none and are estimated.
+            cached_alignment: dict[str, Any] | None = None
+            try:
+                raw_alignment = store.cache_get_alignment(digest)
+                if raw_alignment is not None:
+                    parsed = json.loads(raw_alignment.decode("utf-8"))
+                    if isinstance(parsed, dict):
+                        cached_alignment = parsed
+            except (SqlError, StorageError, ValueError, UnicodeDecodeError):
+                cached_alignment = None
             return {
                 "audio": cached,
                 "cached": True,
                 "chars": len(cleaned),
+                "text": cleaned,
+                "alignment": cached_alignment,
                 "balance": None if actor.is_owner else store.account(actor.user_id),
             }
         day = utc_day()
@@ -543,9 +593,14 @@ def speak(
                 )
     except (SqlError, StorageError) as exc:
         raise _unavailable_voice() from exc
-    audio = synthesize_speech(cleaned, cfg)
+    if synthesize_speech is _SYNTHESIZE_SPEECH:
+        audio, alignment = synthesize_speech_with_alignment(cleaned, cfg)
+    else:
+        audio, alignment = synthesize_speech(cleaned, cfg), None
     try:
         store.cache_put(digest, audio)
+        if alignment is not None:
+            store.cache_put_alignment(digest, json.dumps(alignment).encode("utf-8"))
         if actor.is_owner:
             store.record_usage(
                 actor.user_id,
@@ -558,6 +613,8 @@ def speak(
                 "audio": audio,
                 "cached": False,
                 "chars": len(cleaned),
+                "text": cleaned,
+                "alignment": alignment,
                 "balance": None,
             }
         # A subscriber's monthly allowance goes first, then the free allowance.
@@ -578,6 +635,8 @@ def speak(
             "audio": audio,
             "cached": False,
             "chars": len(cleaned),
+            "text": cleaned,
+            "alignment": alignment,
             "balance": balance,
         }
     except (SqlError, StorageError):
@@ -586,6 +645,8 @@ def speak(
             "audio": audio,
             "cached": False,
             "chars": len(cleaned),
+            "text": cleaned,
+            "alignment": alignment,
             "balance": None,
         }
 

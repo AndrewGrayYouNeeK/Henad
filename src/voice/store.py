@@ -45,6 +45,10 @@ def audio_cache_key(digest: str) -> str:
     return f"voice/cache/{digest}.mp3"
 
 
+def alignment_cache_key(digest: str) -> str:
+    return f"voice/cache/{digest}.alignment.json"
+
+
 def migrate_voice(store: Any) -> None:
     """Apply the voice schema to an open workspace store."""
     VoiceStore(store.sql, store.blobs).migrate()
@@ -298,6 +302,19 @@ class VoiceStore:
         if not valid_object_key(key):
             raise SqlError("Unsafe voice cache key.")
         self.blobs.put(key, audio)
+
+    def cache_get_alignment(self, digest: str) -> bytes | None:
+        key = alignment_cache_key(digest)
+        if not valid_object_key(key):
+            raise SqlError("Unsafe voice cache key.")
+        data: bytes | None = self.blobs.get(key)
+        return data
+
+    def cache_put_alignment(self, digest: str, alignment: bytes) -> None:
+        key = alignment_cache_key(digest)
+        if not valid_object_key(key):
+            raise SqlError("Unsafe voice cache key.")
+        self.blobs.put(key, alignment)
 
 
 def plan_is_active(row: dict[str, Any]) -> bool:

@@ -1,0 +1,73 @@
+/* Karaoke voice highlighting + Follow voice (karaoke.js).
+   Henad keeps his amber identity, Nous keeps her rose one; already-spoken
+   words sit in a subtle read state behind the word being spoken. */
+
+.chat-stage {
+  position: relative;
+}
+
+.karaoke-word {
+  border-radius: 4px;
+  padding: 0 1px;
+  margin: 0 -1px;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+}
+
+.karaoke-host-henad .karaoke-word.is-read {
+  background: rgba(255, 176, 84, 0.09);
+  opacity: 0.72;
+}
+
+.karaoke-host-henad .karaoke-word.is-current {
+  background: rgba(255, 176, 84, 0.42);
+  box-shadow: 0 0 0 1px rgba(255, 176, 84, 0.28);
+  opacity: 1;
+}
+
+.karaoke-host-cohost .karaoke-word.is-read {
+  background: rgba(255, 122, 192, 0.09);
+  opacity: 0.72;
+}
+
+.karaoke-host-cohost .karaoke-word.is-current {
+  background: rgba(255, 122, 192, 0.4);
+  box-shadow: 0 0 0 1px rgba(255, 122, 192, 0.28);
+  opacity: 1;
+}
+
+.karaoke-follow-btn {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  white-space: nowrap;
+  z-index: 30;
+  appearance: none;
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.22));
+  border-radius: 999px;
+  padding: 8px 14px;
+  background: rgba(18, 20, 26, 0.92);
+  color: var(--text, #e8eaed);
+  font: 500 13px var(--font, system-ui, sans-serif);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.karaoke-follow-btn[hidden] {
+  display: none !important;
+}
+
+.karaoke-follow-btn:hover {
+  background: rgba(34, 38, 48, 0.95);
+}
+
+.karaoke-follow-btn:focus-visible {
+  outline: 2px solid var(--accent, #e8eaed);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .karaoke-word {
+    transition: none;
+  }
+}
