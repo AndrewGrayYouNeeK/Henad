@@ -182,6 +182,12 @@ def _train(
             raise RuntimeError("The checkpoint is larger than the configured limit.")
         model_id = new_id("mdl_")
         key = user_model_key(user_id, model_id)
+        # Defense in depth: a member job may only ever write its own private
+        # model key — never a shared base or another account's namespace.
+        if not key.startswith(f"users/{user_id}/models/"):
+            raise RuntimeError(
+                "Refusing to store a member checkpoint outside its workspace."
+            )
         store.put_blob(key, payload)
         metrics = result.get("metrics") if isinstance(result, dict) else None
         history = result.get("history") if isinstance(result, dict) else None

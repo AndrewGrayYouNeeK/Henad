@@ -74,6 +74,24 @@
       return Boolean(win && (win.AudioContext || win.webkitAudioContext));
     }
 
+    let analysers = null;
+
+    /** Per-host analysers (Henad / Nous), created with the one context. */
+    function analyserFor(host) {
+      if (!ctx) return null;
+      if (!analysers) {
+        analysers = {};
+        for (const key of ["henad", "cohost"]) {
+          const node = ctx.createAnalyser();
+          node.fftSize = 256;
+          node.smoothingTimeConstant = 0.75;
+          node.connect(ctx.destination);
+          analysers[key] = node;
+        }
+      }
+      return analysers[host] || analysers.henad;
+    }
+
     /** Create/resume the one context. Call only from a user-gesture handler. */
     function unlock() {
       if (!supported()) return false;
@@ -81,6 +99,7 @@
         if (!ctx) {
           const Ctor = win.AudioContext || win.webkitAudioContext;
           ctx = new Ctor();
+          analyserFor("henad");
         }
         if (ctx.state === "suspended") {
           const pending = ctx.resume();
@@ -191,7 +210,7 @@
         live = { sources, clocks, timers, poll: 0, resolve };
         const finishAt = Math.max(...schedule.lines.map((l) => (l.cutEnd != null ? l.cutEnd : l.end)), 0);
 
-        const startSource = (buffer, atSec, volume, cutAtSec) => {
+        const startSource = (buffer, atSec, volume, cutAtSec, host) => {
           const source = ctx.createBufferSource();
           source.buffer = buffer;
           source.playbackRate.value = rate;
@@ -209,7 +228,9 @@
             }
           }
           source.connect(gain);
-          gain.connect(ctx.destination);
+          const analyser = host ? analyserFor(host) : null;
+          if (analyser) gain.connect(analyser);
+          else gain.connect(ctx.destination);
           source.start(startAt);
           sources.push(source);
           return source;
@@ -218,7 +239,12 @@
         schedule.lines.forEach((line, i) => {
           const clip = clips[i];
           const endSec = line.cutEnd != null ? line.cutEnd : line.end;
-          startSource(buffers[i], line.start, 1, line.cutEnd);
+          startSource(buffers[i], line.start, 1, line.cutEnd, clip.host);
+          timers.push(
+            setTimeout(() => {
+              if (mine === generation) onEvent({ type: "line-start", index: i, host: clip.host });
+            }, Math.max(0, line.start * 1000)),
+          );
           const clock = createClock(() => ctx.currentTime - base, line.start, endSec);
           clocks.push(clock);
           if (karaokeApi && typeof karaokeApi.startTrack === "function" && clip.text) {
@@ -260,7 +286,7 @@
           if (!buffer) return;
           const roleVolume =
             event.role === "backchannel" ? 0.45 : event.role === "laugh" ? 0.7 : 0.8;
-          startSource(buffer, event.start, (event.volume || 0.6) * roleVolume, null);
+          startSource(buffer, event.start, (event.volume || 0.6) * roleVolume, null, event.by);
           timers.push(
             setTimeout(() => {
               if (mine === generation) onEvent({ type: "sound", ...event });
@@ -288,6 +314,7 @@
       unlock,
       stop,
       playConversation,
+      analyserFor,
       isUnlocked: () => Boolean(ctx && ctx.state === "running"),
       _context: () => ctx,
     };
