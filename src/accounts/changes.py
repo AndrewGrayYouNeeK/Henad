@@ -35,12 +35,17 @@ def summarise_pull(raw: Any) -> dict[str, Any] | None:
         return None
     number = raw.get("number")
     title = raw.get("title")
-    if not isinstance(number, int) or isinstance(number, bool) or not isinstance(title, str):
+    if (
+        not isinstance(number, int)
+        or isinstance(number, bool)
+        or not isinstance(title, str)
+    ):
         return None
     return {
         "number": number,
         "title": title,
-        "url": _text(raw.get("html_url")) or f"https://github.com/{GITHUB_REPO}/pull/{number}",
+        "url": _text(raw.get("html_url"))
+        or f"https://github.com/{GITHUB_REPO}/pull/{number}",
         "draft": raw.get("draft") is True,
         "created_at": _text(raw.get("created_at")),
         "updated_at": _text(raw.get("updated_at")),
@@ -100,7 +105,10 @@ def changes_summary(
         open_raw = fetch("open")
         closed_raw = fetch("closed")
     except Exception:  # GitHub down/rate-limited must not break the dashboard.
-        return {**base, "error": "GitHub is unavailable right now. Try again in a few minutes."}
+        return {
+            **base,
+            "error": "GitHub is unavailable right now. Try again in a few minutes.",
+        }
     data = {
         **base,
         "open": summarise_pulls(open_raw, merged_only=False, limit=20),

@@ -79,7 +79,8 @@ def dashboard_client(tmp_path, monkeypatch):
 def _signup_member(client: TestClient) -> None:
     client.cookies.clear()
     response = client.post(
-        "/auth/signup", json={"email": "member@example.com", "password": "password-a-ok"}
+        "/auth/signup",
+        json={"email": "member@example.com", "password": "password-a-ok"},
     )
     assert response.status_code == 201, response.text
 
@@ -117,9 +118,18 @@ class TestOwnerChangesGating:
         assert body["merged"][0]["merged_at"] == "2026-12-03T09:00:00Z"
 
     def test_summarise_pulls_filters_unmerged_and_bad_rows(self) -> None:
-        rows = [*PULLS, {"number": "x"}, None, {**PULLS[0], "number": 299, "merged_at": None}]
-        assert [p["number"] for p in summarise_pulls(rows, merged_only=True, limit=15)] == [300]
-        assert [p["number"] for p in summarise_pulls(rows, merged_only=False, limit=1)] == [301]
+        rows = [
+            *PULLS,
+            {"number": "x"},
+            None,
+            {**PULLS[0], "number": 299, "merged_at": None},
+        ]
+        assert [
+            p["number"] for p in summarise_pulls(rows, merged_only=True, limit=15)
+        ] == [300]
+        assert [
+            p["number"] for p in summarise_pulls(rows, merged_only=False, limit=1)
+        ] == [301]
 
 
 class TestViewAsUserPreviewGating:
