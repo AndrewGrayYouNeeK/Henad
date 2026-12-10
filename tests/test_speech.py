@@ -9,7 +9,12 @@ import pytest
 
 from src.utils.config import load_config
 from src.voice.config import load_voice_config
-from src.voice.service import _cache_digest, concat_mp3, synthesize_speech
+from src.voice.service import (
+    _cache_digest,
+    concat_mp3,
+    synthesize_speech,
+    synthesize_speech_with_alignment,
+)
 from src.voice.text import speech_text, split_for_speech, truncate_speech
 
 
@@ -91,15 +96,18 @@ def test_config_yaml_uses_the_stable_voice_settings() -> None:
 def test_synthesis_sends_settings_and_joins_chunks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import base64
+
     captured: list[dict[str, Any]] = []
+    urls: list[str] = []
 
     class _Response:
-        def __init__(self, request_id: str, audio: bytes) -> None:
+        def __init__(self, request_id: str, payload: dict[str, Any]) -> None:
             self.headers = {"request-id": request_id}
-            self._audio = audio
+            self._payload = payload
 
         def read(self) -> bytes:
-            return self._audio
+            return json.dumps(self._payload).encode()
 
         def __enter__(self) -> _Response:
             return self
@@ -109,6 +117,7 @@ def test_synthesis_sends_settings_and_joins_chunks(
 
     def fake_open(request: Any, timeout: float) -> _Response:
         del timeout
+        urls.append(request.full_url)
         body = json.loads(request.data.decode())
         captured.append(body)
         tag = (
@@ -116,12 +125,30 @@ def test_synthesis_sends_settings_and_joins_chunks(
             if len(captured) == 1
             else b"ID3\x03\x00\x00\x00\x00\x00\x00"
         )
-        return _Response(f"req-{len(captured)}", tag + f"clip-{len(captured)}".encode())
+        audio = tag + f"clip-{len(captured)}".encode()
+        spoken = str(body["text"])
+        payload = {
+            "audio_base64": base64.b64encode(audio).decode(),
+            "alignment": {
+                "characters": list(spoken),
+                "character_start_times_seconds": [
+                    index * 0.01 for index in range(len(spoken))
+                ],
+                "character_end_times_seconds": [
+                    (index + 1) * 0.01 for index in range(len(spoken))
+                ],
+            },
+        }
+        return _Response(f"req-{len(captured)}", payload)
 
     monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
     monkeypatch.setattr("src.voice.service.urllib.request.urlopen", fake_open)
     text = "Alpha sentence here. " * 80
-    audio = synthesize_speech(text, load_voice_config({"voice": {}}))
+    audio, alignment = synthesize_speech_with_alignment(
+        text, load_voice_config({"voice": {}})
+    )
+    # The plain wrapper keeps returning just the clip for older callers.
+    assert synthesize_speech("One short line.", load_voice_config({"voice": {}}))
     assert captured
     first = captured[0]
     assert first["model_id"] == "eleven_flash_v2_5"
@@ -140,6 +167,15 @@ def test_synthesis_sends_settings_and_joins_chunks(
     assert audio.startswith(b"ID3")
     assert b"clip-1" in audio and b"clip-2" in audio
     assert audio.count(b"ID3") == 1
+    # Timing came back on the same calls (the with-timestamps endpoint), one
+    # call per chunk and no more, merged onto the joined clip's timeline.
+    assert urls and all("/with-timestamps?" in url for url in urls)
+    assert alignment is not None
+    starts = alignment["character_start_times_seconds"]
+    ends = alignment["character_end_times_seconds"]
+    assert len(alignment["characters"]) == len(starts) == len(ends)
+    assert starts == sorted(starts)
+    assert ends[-1] > len(captured[0]["text"]) * 0.01
 
 
 def test_concat_mp3_drops_later_id3_tags() -> None:

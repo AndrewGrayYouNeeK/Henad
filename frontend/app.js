@@ -1742,8 +1742,12 @@ async function showDuoReply(replies) {
   const segments = [];
   for (let index = 0; index < replies.length; index += 1) {
     const reply = replies[index];
-    segments.push({ text: String(reply.text || ""), voice: hostVoiceKey(reply.hostId === "cohost" ? "cohost" : "henad") });
-    await view.add(stageOf(reply, index), reply);
+    const card = await view.add(stageOf(reply, index), reply);
+    segments.push({
+      text: String(reply.text || ""),
+      voice: hostVoiceKey(reply.hostId === "cohost" ? "cohost" : "henad"),
+      element: card || null,
+    });
   }
   clearNotice();
   if (segments.some((seg) => seg.text)) {
@@ -1785,7 +1789,7 @@ function createTalkPlaylist() {
         continue;
       }
       const item = items.shift();
-      const outcome = await speakTalkSegment(item.text, item.voice, false);
+      const outcome = await speakTalkSegment(item.text, item.voice, false, item.element || null);
       if (!speechIsLive(mine)) return;
       // Voice ran out (no-voice / stale) or kept failing: stop. One bad clip must not
       // silence the rest of a Dual Thinking run, so a lone error moves on to the next turn.
@@ -1795,8 +1799,8 @@ function createTalkPlaylist() {
     if (talk.active && mine === talk.turn && talk.state !== "listening") startListening();
   })();
   return {
-    push(text, voice) {
-      if (typeof text === "string" && text.trim()) items.push({ text, voice });
+    push(text, voice, element) {
+      if (typeof text === "string" && text.trim()) items.push({ text, voice, element: element || null });
       poke();
     },
     close() {
@@ -1842,7 +1846,8 @@ async function consumeDuoStream(response) {
       if (!window.henadDual) return;
       if (removePendingReply) removePendingReply();
       if (!dualView) {
-        window.henadDualSpeak = (hostId, text) => playlist.push(text, hostVoiceKey(hostId === "cohost" ? "cohost" : "henad"));
+        window.henadDualSpeak = (hostId, text, element) =>
+          playlist.push(text, hostVoiceKey(hostId === "cohost" ? "cohost" : "henad"), element);
         dualView = window.henadDual.createView();
       }
       await dualView.handle(entry);
@@ -2558,7 +2563,7 @@ function isTalkOffControl(target) {
   if (!target || typeof target.closest !== "function") return false;
   return Boolean(
     target.closest(
-      "#talk-toggle, #talk-start-dismiss, .modal-backdrop, #sidebar-toggle, #sidebar, .sidebar-backdrop"
+      "#talk-toggle, #talk-start-dismiss, #karaoke-follow-voice, .modal-backdrop, #sidebar-toggle, #sidebar, .sidebar-backdrop"
     )
   );
 }
@@ -2763,6 +2768,9 @@ function clearTalkObjectUrl() {
 }
 
 function stopTalkAudio() {
+  // Stopping playback clears the spoken-word highlight right away; a plain
+  // pause (which never reaches here) keeps the current word lit instead.
+  clearVoiceHighlight();
   const audio = talk.audio;
   talk.audio = null;
   if (!audio) {
@@ -3198,7 +3206,12 @@ async function speakTalkTurn(textOrSegments) {
   const mine = talk.active ? talk.turn : speechGen;
   for (let index = 0; index < segments.length; index += 1) {
     const last = index === segments.length - 1;
-    const outcome = await speakTalkSegment(segments[index].text, segments[index].voice || selectedVoice(), last);
+    const outcome = await speakTalkSegment(
+      segments[index].text,
+      segments[index].voice || selectedVoice(),
+      last,
+      segments[index].element || null,
+    );
     if (!speechIsLive(mine)) return;
     if (outcome === "error" && talk.voiceFailStreak < VOICE_FAIL_LIMIT) continue;
     if (outcome !== "ended" && outcome !== "skipped") break;
@@ -3212,14 +3225,55 @@ window.henadSpeakHosts = (lines) =>
     (Array.isArray(lines) ? lines : []).map((line) => ({
       text: String((line && line.text) || ""),
       voice: hostVoiceKey(line && line.host === "cohost" ? "cohost" : "henad"),
+      element: (line && line.element) || null,
     })),
   );
 
-function speakTalkSegment(text, voice, last) {
-  return talkAudioQueue.run(() => speakTalkSegmentNow(text, voice, last));
+function speakTalkSegment(text, voice, last, element) {
+  return talkAudioQueue.run(() => speakTalkSegmentNow(text, voice, last, element));
 }
 
-async function speakTalkSegmentNow(text, voice, last) {
+/** Decode the base64 audio carried by a timed voice reply (chunked for mobile). */
+function audioBlobFromBase64(encoded) {
+  const binary = atob(String(encoded || ""));
+  const parts = [];
+  const CHUNK = 0x8000;
+  for (let offset = 0; offset < binary.length; offset += CHUNK) {
+    const slice = binary.slice(offset, offset + CHUNK);
+    const bytes = new Uint8Array(slice.length);
+    for (let i = 0; i < slice.length; i += 1) bytes[i] = slice.charCodeAt(i);
+    parts.push(bytes);
+  }
+  return new Blob(parts, { type: "audio/mpeg" });
+}
+
+function startVoiceHighlight(audio, text, voice, alignment, element) {
+  try {
+    if (window.HenadKaraoke && typeof window.HenadKaraoke.start === "function") {
+      window.HenadKaraoke.start({
+        audio,
+        text,
+        host: voice === "female" ? "cohost" : "henad",
+        alignment,
+        element,
+      });
+    }
+  } catch {
+    // Highlighting must never break playback.
+  }
+}
+
+function clearVoiceHighlight() {
+  try {
+    if (window.HenadKaraoke && typeof window.HenadKaraoke.clear === "function") {
+      window.HenadKaraoke.clear();
+    }
+  } catch {
+    // Highlighting must never break playback.
+  }
+}
+
+async function speakTalkSegmentNow(text, voice, last, element) {
   const mine = talk.active ? talk.turn : speechGen;
   const spoken = speechPlainText(text).slice(0, MAX_VOICE_CHARS);
   if (!speechIsLive(mine)) return "stale";
@@ -3241,7 +3295,9 @@ async function speakTalkSegmentNow(text, voice, last) {
         method: "POST",
         credentials: "same-origin",
         headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ text: spoken, voice }),
+        // timestamps asks for the character timing that returns with this
+        // same synthesis call, so the spoken word can be highlighted.
+        body: JSON.stringify({ text: spoken, voice, timestamps: true }),
       });
     } catch {
       response = null;
@@ -3286,7 +3342,30 @@ async function speakTalkSegmentNow(text, voice, last) {
     else if (!talk.active) setHenadMotion("idle");
     return "error";
   }
-  const blob = await response.blob();
+  let blob;
+  let alignment = null;
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    try {
+      const payload = await response.json();
+      if (payload && typeof payload.audio_base64 === "string") {
+        blob = audioBlobFromBase64(payload.audio_base64);
+        alignment = payload.alignment || null;
+      }
+    } catch {
+      blob = null;
+    }
+  }
+  if (!blob) {
+    // An older server reply is the plain clip: play it, estimate the timing.
+    if (!contentType.includes("application/json")) blob = await response.blob();
+    else {
+      talk.voiceFailStreak += 1;
+      tellTalkVoiceIssue(TALK_VOICE_FAILED);
+      if (!talk.active) setHenadMotion("idle");
+      return "error";
+    }
+  }
   if (!speechIsLive(mine)) return "stale";
   const objectUrl = URL.createObjectURL(blob);
   const audio = ensureTalkPlayer();
@@ -3296,7 +3375,15 @@ async function speakTalkSegmentNow(text, voice, last) {
   audio.src = objectUrl;
   audio.playbackRate = TALK_PLAYBACK_RATE;
   audio.defaultPlaybackRate = TALK_PLAYBACK_RATE;
-  const played = await talkAudioQueue.play(() => waitForTalkPlayback(audio));
+  // Highlight from fetch-time on; the loop finds the reply card even if it
+  // is still rendering, and clears when this clip ends or is stopped.
+  startVoiceHighlight(audio, text, voice, alignment, element);
+  let played;
+  try {
+    played = await talkAudioQueue.play(() => waitForTalkPlayback(audio));
+  } finally {
+    clearVoiceHighlight();
+  }
   if (talk.audio === audio) talk.audio = null;
   // Revoke only after playback finished or was interrupted — never while waiting.
   if (talk.objectUrl === objectUrl) clearTalkObjectUrl();
