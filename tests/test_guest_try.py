@@ -62,8 +62,14 @@ def test_homepage_is_lean_and_presets_and_tools_moved(client):
     html = client.get("/").text
     landing_body = html[html.index('class="landing-body"') :]
     assert 'class="preset-list"' not in landing_body
-    assert "Ten presets reuse that same engine, with different roles:" not in landing_body
-    for preset_item in ("<li>Debate Room</li>", "<li>Prediction Challenge</li>", "<li>The Final Verdict</li>"):
+    assert (
+        "Ten presets reuse that same engine, with different roles:" not in landing_body
+    )
+    for preset_item in (
+        "<li>Debate Room</li>",
+        "<li>Prediction Challenge</li>",
+        "<li>The Final Verdict</li>",
+    ):
         assert preset_item not in landing_body
     assert 'href="/tools"' in html
     assert 'href="/examples"' in html
@@ -91,7 +97,13 @@ def test_tools_page_keeps_presets_and_heavy_tools(client):
         "The Final Verdict",
     ):
         assert preset in html
-    for tool in ("Forecasting", "CSV training", "Simulations and what-ifs", "Live data", "Image and chart analysis"):
+    for tool in (
+        "Forecasting",
+        "CSV training",
+        "Simulations and what-ifs",
+        "Live data",
+        "Image and chart analysis",
+    ):
         assert tool in html
     assert "chat-mode menu" in html
 

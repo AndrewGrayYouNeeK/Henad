@@ -175,7 +175,10 @@ def test_typed_answers_auto_speak_after_the_send_gesture() -> None:
     assert "const playlist = createTalkPlaylist();" in source
     assert "talk.active ? createTalkPlaylist() : null" not in source
     # Guests never auto-speak: voice is account-only.
-    assert 'if (replyText && !isGuest() && (!talk.active || talk.state === "listening"))' in source
+    assert (
+        'if (replyText && !isGuest() && (!talk.active || talk.state === "listening"))'
+        in source
+    )
     # Speak helpers no longer bail out just because Talk is off.
     assert 'if (!speechIsLive(mine)) return "stale";' in section
     assert 'if (!talk.active || mine !== talk.turn) return "stale";' not in section
