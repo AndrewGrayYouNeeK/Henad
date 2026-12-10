@@ -920,7 +920,9 @@ class TestForecastDashboard:
         assert 'id="gate-setup"' in html
         assert 'id="gate-recovery"' in html
         assert "<title>Henad™ and Nous" in html
-        assert "The architecture of understanding." in html
+        assert (
+            "Perception &amp; Perspective. The architecture of understanding." in html
+        )
         css = client.get("/assets/styles.css").text
         # The public landing must paint before JS; hiding it on auth-pending
         # left Safari and slow phones on a blank black page.
@@ -930,7 +932,7 @@ class TestForecastDashboard:
         assert "Forecast anything. Just ask." not in html
         assert "What can I help you forecast?" not in html
         assert client.get("/manifest.webmanifest").json()["description"] == (
-            "The architecture of understanding."
+            "Perception & Perspective. The architecture of understanding."
         )
         assert 'rel="manifest"' in html
         assert "/assets/brand/hn-monogram.webp" in html

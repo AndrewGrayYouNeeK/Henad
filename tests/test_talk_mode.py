@@ -143,7 +143,7 @@ def test_talk_mode_remembers_phone_off_switch_and_keeps_unhinged_alone() -> None
     assert "lottery" not in source.lower()
 
 
-def test_there_is_no_listen_button_and_gq_speaks_on_its_own() -> None:
+def test_there_is_no_listen_button_and_henad_speaks_on_its_own() -> None:
     source = APP_JS.read_text(encoding="utf-8")
     css = (REPO_ROOT / "frontend" / "styles.css").read_text(encoding="utf-8")
     assert "speak-btn" not in source and "speak-btn" not in css

@@ -10,7 +10,7 @@ describe("isAllowedObjectKey", () => {
     expect(isAllowedObjectKey("users/usr_123/models/model.pt")).toBe(true);
   });
 
-  it("allows GQ voice cache objects", () => {
+  it("allows Henad voice cache objects", () => {
     const digest = "a".repeat(64);
     expect(isAllowedObjectKey(`voice/cache/${digest}.mp3`)).toBe(true);
     // The spoken-word timing cached beside the clip replays with it.

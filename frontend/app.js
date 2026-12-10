@@ -13,7 +13,7 @@ const HOST_CHOICES = [
   { key: "cohost", label: CO_HOST_NAME },
 ];
 const DEFAULT_VOICES = [
-  { key: "gq", name: "GQ" },
+  { key: "gq", name: "Henad" },
   { key: "female", name: "Nous" },
 ];
 
@@ -1246,34 +1246,34 @@ async function voiceReply() {
     if (!status.signed_in) {
       return {
         text:
-          "Every reply here has a small speaker button. Press it and my GQ voice reads the answer aloud. Reading text is always free; GQ voice comes with Henad Plus, and a free account starts with a small allowance.",
+          "Every reply here has a small speaker button. Press it and my voice reads the answer aloud. Reading text is always free; Henad's voice comes with Henad Plus, and a free account starts with a small allowance.",
         actions: [["Sign in", openSignInModal]],
       };
     }
     if (status.owner_unlimited) {
       return {
-        text: "You are signed in as the owner, so GQ voice is unlimited for you. Press any speaker button to listen.",
+        text: "You are signed in as the owner, so Henad's voice is unlimited for you. Press any speaker button to listen.",
       };
     }
     const balance = status.balance || {};
     if (status.subscribed) {
       return {
         text:
-          `Henad Plus includes GQ voice. You have ${Number(
+          `Henad Plus includes Henad's voice. You have ${Number(
             balance.total || 0
           ).toLocaleString()} characters left this month. Press any speaker button to listen.`,
       };
     }
     return {
       text:
-        `You have ${Number(balance.free || 0).toLocaleString()} free GQ characters left. ` +
+        `You have ${Number(balance.free || 0).toLocaleString()} free characters of Henad's voice left. ` +
         (isNativeApp()
-          ? "Henad Plus includes GQ voice every month, with no packs to buy. Press any speaker button to listen."
-          : "Henad Plus includes GQ voice every month, with no packs to buy. Press any speaker button to listen, or subscribe to keep going."),
+          ? "Henad Plus includes Henad's voice every month, with no packs to buy. Press any speaker button to listen."
+          : "Henad Plus includes Henad's voice every month, with no packs to buy. Press any speaker button to listen, or subscribe to keep going."),
       actions: !isNativeApp() && status.checkout_available ? [["Subscribe", startSubscribe]] : [],
     };
   } catch (error) {
-    return { text: `I could not check GQ voice right now. ${error.message}` };
+    return { text: `I could not check Henad's voice right now. ${error.message}` };
   }
 }
 
@@ -1286,7 +1286,7 @@ function helpReply() {
       "• Moon phase, near-Earth approaches, and the solar system\n" +
       "• Sample models — try the Central Park, AAPL, Bitcoin, near-Earth, or moon illumination starters. No account needed. These are historical samples, not live forecasts\n" +
       "• Training a small model on your CSV — use the Train on my CSV chip for the one-click flow\n" +
-      "• GQ voice — the speaker button on each reply, once you have an account. Voice comes with Henad Plus; text stays free\n" +
+      "• Henad's voice — the speaker button on each reply, once you have an account. Voice comes with Henad Plus; text stays free\n" +
       "• General questions — a short AI answer, within a daily free allowance\n\n" +
       "If the AI allowance is used up, I will say so and still help with the live topics and sample models above.",
   };
@@ -1343,7 +1343,7 @@ const INTENTS = [
   },
   {
     name: "voice",
-    test: /\b(gq( voice)?|voice credit|henad plus|read (it |this |that )?aloud|speaker button|text to speech)\b/i,
+    test: /\b(henad(?:'s)? voice|gq( voice)?|voice credit|henad plus|read (it |this |that )?aloud|speaker button|text to speech)\b/i,
     handler: voiceReply,
   },
   {
@@ -1994,7 +1994,7 @@ async function consumeDuoStream(response) {
       return;
     }
     if (typeof entry.stage === "string" && entry.stage.startsWith("dual_")) {
-      // Dual Thinking: each host turn is spoken as it lands (Henad™ = GQ, Nous = her voice),
+      // Dual Thinking: each host turn is spoken as it lands (Henad™ in Henad's voice, Nous in hers),
       // through the same Talk playlist and voice caps. Synthesis is queued only when short.
       if (!window.henadDual) return;
       if (removePendingReply) removePendingReply();
@@ -2468,7 +2468,7 @@ async function loadMultimodalAllowance() {
 /* --------------------------------------------------------------- talk mode */
 
 const TALK_UNSUPPORTED =
-  "This browser can't use hands-free speech recognition, so Talk mode stays off. You can still type, and the speaker button reads replies in GQ voice.";
+  "This browser can't use hands-free speech recognition, so Talk mode stays off. You can still type, and the speaker button reads replies in Henad's voice.";
 const TALK_NO_CREDIT =
   "You've used up your free voice, so I'll answer in text from here. Keep typing, or Henad Plus brings the voice back.";
 const TALK_VOICE_CAPPED =
@@ -2476,7 +2476,7 @@ const TALK_VOICE_CAPPED =
 const TALK_HEARING_FAILED = "I couldn't hear that one. Say it again, or type it.";
 const TALK_MIC_BLOCKED = "The microphone is blocked. Allow it in the browser, or keep typing.";
 const TALK_SIGN_IN =
-  "GQ voice needs a free account, so Talk mode will keep answering in text. Tap Account to sign in; reading stays free.";
+  "Henad's voice needs a free account, so Talk mode will keep answering in text. Tap Account to sign in; reading stays free.";
 const TALK_PLAYBACK_BLOCKED =
   "This browser blocked the voice. Send another question or tap Talk to unlock sound. Text answers keep going.";
 const TALK_VOICE_FAILED =
@@ -2552,7 +2552,7 @@ function speechRecognitionCtor() {
 }
 
 function speechPlainText(value) {
-  // Money, dates, and units are normalized on the server before GQ voice.
+  // Money, dates, and units are normalized on the server before Henad's voice.
   return String(value || "").replace(/\s+/g, " ").trim();
 }
 
@@ -2590,7 +2590,7 @@ function startTalkPulse() {
 
 function setTalkState(state) {
   talk.state = state;
-  // Only hear while listening; never pick up GQ's own voice or a half-done answer.
+  // Only hear while listening; never pick up Henad's own voice or a half-done answer.
   if (talk.mic && state !== "listening") talk.mic.gate = false;
   if (state === "thinking") setHenadMotion("thinking");
   else if (state === "speaking") setHenadMotion("talking");
@@ -2665,14 +2665,14 @@ function voiceChoices() {
   return Array.isArray(list) && list.length ? list : DEFAULT_VOICES;
 }
 
-// GQ unless the person picked the other voice. Falls back to GQ for any value
+// Henad unless the person picked the other voice. Falls back to Henad for any value
 // that is not on the list.
 function selectedVoice() {
   try {
     const raw = localStorage.getItem(VOICE_PICK_KEY);
     if (raw && voiceChoices().some((choice) => choice.key === raw)) return raw;
   } catch {
-    // Storage can be blocked; GQ stays the default.
+    // Storage can be blocked; Henad stays the default.
   }
   return "gq";
 }
@@ -2838,7 +2838,7 @@ function armTalkForPhone() {
   showTalkStartOverlay();
 }
 
-// GQ talks a touch faster than the raw clip; pitch stays put.
+// Henad talks a touch faster than the raw clip; pitch stays put.
 const TALK_PLAYBACK_RATE = 1.08;
 
 /* One audio queue for both hosts: one clip at a time, and the mic plus speech
@@ -3531,7 +3531,7 @@ function waitForTalkPlayback(audio) {
 
 /**
  * Speak one answer, or the two hosts' answers strictly one after another
- * (Henad in GQ, then the co-host in Nous). Each clip finishes before the next
+ * (Henad in Henad's voice, then the co-host in Nous). Each clip finishes before the next
  * one is even requested, so the voices never overlap. Listening resumes once
  * the last one ends.
  */
@@ -3921,16 +3921,16 @@ function renderVoicePanel() {
   planBox.replaceChildren();
   usage.replaceChildren();
   if (!status) {
-    fillStatGrid(grid, [["GQ voice", "checking"]]);
+    fillStatGrid(grid, [["Henad's voice", "checking"]]);
     return;
   }
   const plan = status.plan || { name: "Henad Plus", price_usd: 9, monthly_chars: 40000 };
   const sub = status.subscription || null;
   const cards = [["Text on the site", "always free"]];
   if (!status.signed_in) {
-    cards.push(["GQ voice", status.voice ? "sign in to listen" : "unavailable"]);
+    cards.push(["Henad's voice", status.voice ? "sign in to listen" : "unavailable"]);
   } else if (status.owner_unlimited) {
-    cards.push(["GQ voice", status.voice ? "unlimited (owner)" : "unavailable"]);
+    cards.push(["Henad's voice", status.voice ? "unlimited (owner)" : "unavailable"]);
   } else {
     const balance = status.balance || { free: 0, purchased: 0, plan: 0, spent: 0 };
     if (status.subscribed && sub) {
@@ -3944,9 +3944,9 @@ function renderVoicePanel() {
         dateLabel(sub.period_end) || "—",
       ]);
     }
-    cards.push(["Free GQ left", Number(balance.free).toLocaleString()]);
+    cards.push(["Free Henad voice left", Number(balance.free).toLocaleString()]);
     if (Number(balance.purchased) > 0) {
-      cards.push(["Bonus GQ left", Number(balance.purchased).toLocaleString()]);
+      cards.push(["Bonus Henad voice left", Number(balance.purchased).toLocaleString()]);
     }
   }
   fillStatGrid(grid, cards);
@@ -3963,12 +3963,12 @@ function renderVoicePanel() {
     if (status.subscribed) {
       if (isNativeApp()) {
         detail.textContent =
-          "GQ voice is included. Talk mode and every speaker button just work.";
+          "Henad's voice is included. Talk mode and every speaker button just work.";
         action.textContent = "Henad Plus is on";
         action.disabled = true;
       } else {
         detail.textContent =
-          "GQ voice is included. Talk mode and every speaker button just work. " +
+          "Henad's voice is included. Talk mode and every speaker button just work. " +
           "Cancel any time.";
         action.textContent = "Manage subscription";
         action.disabled = !(sub && sub.can_manage);
@@ -3976,13 +3976,13 @@ function renderVoicePanel() {
       }
     } else if (isNativeApp()) {
       detail.textContent =
-        `Includes GQ voice: ${Number(plan.monthly_chars).toLocaleString()} characters ` +
+        `Includes Henad's voice: ${Number(plan.monthly_chars).toLocaleString()} characters ` +
         "every month. Henad Plus is not sold in the app yet — text stays free, and you can use your free voice allowance here.";
       action.textContent = "Plus coming to the app soon";
       action.disabled = true;
     } else {
       detail.textContent =
-        `Includes GQ voice: ${Number(plan.monthly_chars).toLocaleString()} characters ` +
+        `Includes Henad's voice: ${Number(plan.monthly_chars).toLocaleString()} characters ` +
         "every month. No packs, no add-ons.";
       if (!status.signed_in) {
         action.textContent = "Sign up to subscribe";
@@ -4014,7 +4014,7 @@ function renderVoicePanel() {
   }
   if (!usage.children.length) {
     const item = document.createElement("li");
-    item.textContent = "No GQ usage yet.";
+    item.textContent = "No Henad voice usage yet.";
     usage.append(item);
   }
   message.textContent = status.message || "";
@@ -4050,7 +4050,7 @@ async function confirmCheckout(sessionId) {
         state.checkoutSession = null;
         renderVoicePanel();
         showToolView("voice");
-        message.textContent = "You are subscribed. GQ voice is on.";
+        message.textContent = "You are subscribed. Henad's voice is on.";
         return true;
       }
     } catch (error) {

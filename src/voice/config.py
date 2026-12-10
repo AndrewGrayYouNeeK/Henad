@@ -1,4 +1,4 @@
-"""GQ voice settings. Environment overrides config ``voice:`` which overrides defaults."""
+"""Henad voice settings. Environment overrides config ``voice:`` which overrides defaults."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import urllib.parse
 from dataclasses import dataclass
 from typing import Any
 
-# Andrew's professional voice clone, "GQ", on ElevenLabs.
+# Andrew's professional voice clone, shown to listeners as "Henad".
 DEFAULT_VOICE_ID = "QMnwdN2oOwNXPcl9oXIl"
 
 # The second choice: Andrew's ElevenLabs voice "Nous", used for the co-host.
@@ -30,7 +30,7 @@ _STRIPE_WEBHOOK_SECRET_ENV = "STRIPE_WEBHOOK_SECRET"
 _PUBLIC_URL_ENV = "NEURAL_FORGE_PUBLIC_URL"
 
 
-# The one paid plan. GQ voice is included with it: a monthly allowance of
+# The one paid plan. Henad's voice is included with it: a monthly allowance of
 # characters, with no add-ons to buy. ElevenLabs Flash v2.5 costs about $0.04
 # per 1,000 characters, so the 40,000-character allowance costs at most about
 # $1.60 a month against a $9.00 subscription (Stripe fees take about $0.56). Replayed
@@ -38,7 +38,7 @@ _PUBLIC_URL_ENV = "NEURAL_FORGE_PUBLIC_URL"
 # config.yaml ``voice.plan:`` or by environment.
 @dataclass(frozen=True)
 class VoicePlan:
-    """The subscription that includes GQ voice."""
+    """The subscription that includes Henad's voice."""
 
     id: str = "plus"
     name: str = "Henad Plus"
@@ -92,7 +92,7 @@ class VoiceSettings:
 
 @dataclass(frozen=True)
 class VoiceConfig:
-    """Resolved GQ voice limits and catalogue."""
+    """Resolved Henad voice limits and catalogue."""
 
     voice_id: str = DEFAULT_VOICE_ID
     alt_voice_id: str = DEFAULT_ALT_VOICE_ID
@@ -106,9 +106,9 @@ class VoiceConfig:
     apply_text_normalization: str = "on"
 
     def choices(self) -> list[dict[str, str]]:
-        """The voices a person can pick from. GQ is always first, the default."""
+        """The voices a person can pick from. Henad is always first, the default."""
         return [
-            {"key": GQ_KEY, "name": "GQ"},
+            {"key": GQ_KEY, "name": "Henad"},
             {"key": ALT_KEY, "name": self.alt_voice_name},
         ]
 

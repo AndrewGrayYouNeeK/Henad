@@ -1,4 +1,4 @@
-"""GQ voice: text stays free, audio spends characters, the Henad Plus subscription
+"""Henad voice: text stays free, audio spends characters, the Henad Plus subscription
 includes a monthly allowance, owners are unlimited."""
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def fake_speech(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     def fake(text: str, cfg: object) -> bytes:
         del cfg
         calls.append(text)
-        return b"GQ-AUDIO:" + text.encode("utf-8")
+        return b"HENAD-AUDIO:" + text.encode("utf-8")
 
     monkeypatch.setattr(voice_service, "synthesize_speech", fake)
     return calls
@@ -153,7 +153,7 @@ def _balance(client: TestClient) -> dict:
     return response.json()["balance"]
 
 
-def test_signed_out_visitors_get_no_gq(voice_client):
+def test_signed_out_visitors_get_no_henad_voice(voice_client):
     client, _root = voice_client
     client.cookies.clear()
     status = client.get("/voice/status")
@@ -161,10 +161,14 @@ def test_signed_out_visitors_get_no_gq(voice_client):
     body = status.json()
     assert body["signed_in"] is False
     assert body["voice"] is True
-    assert "free account" in body["message"]
+    assert body["message"] == (
+        "Create a free account to hear Henad. Reading the site in text stays free."
+    )
     denied = _speak(client, "Hello from Henad.")
     assert denied.status_code == 401
-    assert "free account" in denied.json()["detail"]
+    assert denied.json()["detail"] == (
+        "Create a free account to hear Henad. Text on Henad stays free."
+    )
 
 
 def test_owner_is_unlimited_and_bypasses_caps(
@@ -222,7 +226,7 @@ def test_cache_prevents_a_second_spend(voice_client, fake_speech):
     assert balance["free"] == 100 - len(text)
 
 
-def test_the_second_voice_shares_the_quota_and_gq_stays_the_default(
+def test_the_second_voice_shares_the_quota_and_henad_stays_the_default(
     voice_client, monkeypatch: pytest.MonkeyPatch
 ):
     client, _root = voice_client
@@ -236,14 +240,14 @@ def test_the_second_voice_shares_the_quota_and_gq_stays_the_default(
     _signup(client, "twovoices@example.com")
     status = client.get("/voice/status").json()
     assert status["voices"] == [
-        {"key": "gq", "name": "GQ"},
+        {"key": "gq", "name": "Henad"},
         {"key": "female", "name": "Nous"},
     ]
     text = "Hello from the other side."
     default = client.post("/voice/speak", json={"text": text})
-    gq = client.post("/voice/speak", json={"text": text, "voice": "gq"})
-    assert default.status_code == gq.status_code == 200
-    assert gq.headers["x-neural-forge-voice-cache"] == "hit"
+    henad = client.post("/voice/speak", json={"text": text, "voice": "gq"})
+    assert default.status_code == henad.status_code == 200
+    assert henad.headers["x-neural-forge-voice-cache"] == "hit"
     nous = client.post("/voice/speak", json={"text": text, "voice": "female"})
     assert nous.status_code == 200
     assert nous.headers["x-neural-forge-voice-cache"] == "miss"
@@ -252,6 +256,7 @@ def test_the_second_voice_shares_the_quota_and_gq_stays_the_default(
     assert _balance(client)["spent"] == 2 * len(text)
     bad = client.post("/voice/speak", json={"text": text, "voice": "nope"})
     assert bad.status_code == 422
+    assert bad.json()["detail"] == "Pick Henad or Nous."
 
 
 def test_speak_timestamps_reply_carries_audio_and_timing(voice_client, fake_speech):
@@ -268,7 +273,7 @@ def test_speak_timestamps_reply_carries_audio_and_timing(voice_client, fake_spee
     assert timed.status_code == 200, timed.text
     assert timed.headers["content-type"].startswith("application/json")
     body = timed.json()
-    assert base64.b64decode(body["audio_base64"]) == b"GQ-AUDIO:Timed hello there."
+    assert base64.b64decode(body["audio_base64"]) == b"HENAD-AUDIO:Timed hello there."
     # The test double returns no timing, so the page will estimate instead.
     assert body["alignment"] is None
     assert body["text"] == "Timed hello there."
@@ -289,7 +294,7 @@ def test_speak_timestamps_reply_carries_audio_and_timing(voice_client, fake_spee
         headers=owner_headers(),
     )
     assert plain.headers["content-type"].startswith("audio/mpeg")
-    assert plain.content == b"GQ-AUDIO:Plain hello there."
+    assert plain.content == b"HENAD-AUDIO:Plain hello there."
 
 
 def test_cached_clip_replays_its_cached_timing(

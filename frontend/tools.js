@@ -63,9 +63,9 @@
     },
     {
       id: "talk",
-      name: "Talk (GQ voice)",
+      name: "Talk (Henad's voice)",
       icon: "♫",
-      description: "Hands-free Talk mode in GQ voice, included with Henad Plus.",
+      description: "Hands-free Talk mode in Henad's voice, included with Henad Plus.",
       status: "live",
       view: "voice",
     },

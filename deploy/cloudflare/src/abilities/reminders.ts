@@ -551,8 +551,8 @@ export async function emailReminder(
     const base = publicBase(mailEnv);
     const result = await sendToVerifiedUser(db, mailEnv, "reminder", userId, {
       subject: message.replace(/^\S+\s/, "").slice(0, 120),
-      text: `${message}\n\nOpen Henad: ${base}\n\n— Henad · The architecture of understanding.`,
-      html: `<!doctype html><html><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#0b0b10;color:#eee;margin:0"><div style="max-width:480px;margin:0 auto;padding:32px 24px"><p style="font-size:20px;font-weight:700;margin:0 0 20px">${escapeHtml(message)}</p><p><a href="${escapeHtml(base)}" style="display:inline-block;background:#fff;color:#000;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:999px">Open Henad</a></p><p style="font-size:12px;color:#777;margin-top:24px">Henad · The architecture of understanding.</p></div></body></html>`,
+      text: `${message}\n\nOpen Henad: ${base}\n\n— Henad · Perception & Perspective. The architecture of understanding.`,
+      html: `<!doctype html><html><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#0b0b10;color:#eee;margin:0"><div style="max-width:480px;margin:0 auto;padding:32px 24px"><p style="font-size:20px;font-weight:700;margin:0 0 20px">${escapeHtml(message)}</p><p><a href="${escapeHtml(base)}" style="display:inline-block;background:#fff;color:#000;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:999px">Open Henad</a></p><p style="font-size:12px;color:#777;margin-top:24px">Henad · Perception & Perspective. The architecture of understanding.</p></div></body></html>`,
     });
     return result.ok;
   } catch {
