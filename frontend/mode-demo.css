@@ -1,0 +1,82 @@
+/* Homepage live mode demo: one static question in Independent / Debate /
+   Synthesis. Content is pre-written; showing it makes no live call. */
+.mode-demo {
+  width: min(760px, 100%);
+  margin: 10px auto 0;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 18px 18px 14px;
+}
+.mode-demo-label {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.mode-demo-q {
+  margin: 0 0 14px;
+  font-size: clamp(1.05rem, 2.6vw, 1.3rem);
+  line-height: 1.35;
+  font-weight: 600;
+}
+.mode-demo-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.mode-demo-tabs button {
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, transparent);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 0.92rem;
+  cursor: pointer;
+  min-height: 44px;
+}
+.mode-demo-tabs button[aria-selected="true"] { border-color: var(--henad-accent, #ffb054); color: var(--henad-accent, #ffb054); }
+.mode-demo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mode-demo-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.03));
+}
+.mode-demo-card h3 { margin: 0 0 6px; font-size: 1rem; }
+.mode-demo-card h3 span { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.mode-demo-card p { margin: 0; color: var(--muted); font-size: 0.95rem; line-height: 1.55; min-height: 3.2em; }
+.mode-demo-henad { border-top: 3px solid var(--henad-accent, #ffb054); }
+.mode-demo-henad h3 { color: var(--henad-accent, #ffb054); }
+.mode-demo-nous { border-top: 3px solid var(--cohost-accent, #ff7ac0); }
+.mode-demo-nous h3 { color: var(--cohost-accent, #ff7ac0); }
+.mode-demo-exchange, .mode-demo-synth { margin-top: 12px; }
+.mode-demo-synth { border-top: 3px solid #c9a6ff; }
+.mode-demo-caption { color: var(--muted); font-size: 0.9rem; margin: 12px 0 0; }
+.mode-demo-foot { color: var(--muted); font-size: 0.88rem; margin: 10px 0 0; }
+.mode-demo-foot a { color: var(--henad-accent, #ffb054); }
+.mode-demo-card p.is-typing::after { content: "▍"; color: var(--muted); animation: mode-demo-blink 0.8s steps(1) infinite; }
+@keyframes mode-demo-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .mode-demo-card p.is-typing::after { animation: none; }
+}
+@media (max-width: 720px) {
+  .mode-demo { padding: 14px; }
+  .mode-demo-grid { grid-template-columns: 1fr; }
+  .mode-demo-card p { min-height: 0; font-size: 15px; }
+}
+/* Guest trial banner + signup prompt in the app shell. */
+.guest-banner {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 10px 12px 0; padding: 10px 14px;
+  border: 1px solid var(--border); border-radius: 14px;
+  background: var(--panel); color: var(--text); font-size: 0.95rem;
+}
+.guest-banner[hidden] { display: none; }
+.guest-prompt {
+  margin: 12px; padding: 20px; border: 1px solid var(--border-strong, var(--border));
+  border-radius: 18px; background: var(--panel); color: var(--text);
+}
+.guest-prompt[hidden] { display: none; }
+.guest-prompt h2 { margin: 0 0 8px; font-size: 1.25rem; }
+.guest-prompt p { color: var(--muted); margin: 0 0 14px; line-height: 1.55; }
+.guest-prompt-actions { display: flex; gap: 8px; flex-wrap: wrap; }

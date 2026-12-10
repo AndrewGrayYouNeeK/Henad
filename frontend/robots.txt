@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Disallow: /agent/
+Sitemap: https://henad.youneek.dev/sitemap.xml
