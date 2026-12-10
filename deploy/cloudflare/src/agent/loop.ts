@@ -70,6 +70,7 @@ import {
   collectToolCalls,
   finalAnswerText,
   isDegenerateAnswer,
+  isSharedStateTool,
   looksLikeFailedToolAttempt,
   sanitizeAgentAnswer,
   sayHenad,
@@ -154,6 +155,13 @@ export type AgentLoopDeps = {
    * Safety checks still run.
    */
   noTools?: boolean;
+  /**
+   * Isolated turn (Independent mode; blind Dual first takes): shared-state
+   * tools (memory, scenarios, workspace series, reports, alerts) are blocked
+   * so a parallel host cannot write state this turn and have the other host
+   * read current-turn content back through a tool. See `dual/independent.ts`.
+   */
+  isolated?: boolean;
 };
 
 const JSON_PROTOCOL =
@@ -1143,6 +1151,15 @@ export async function runAgentTurn(
 
   const executeToolCall = async (raw: ParsedToolCall): Promise<void> => {
     let call: ParsedToolCall = { ...raw, args: publicArgs(raw.args) };
+    if (deps.isolated && isSharedStateTool(call.name)) {
+      // Never dispatch, and never echo the arguments (they may carry the
+      // other host's current-turn text in a canary / prompt-injection test).
+      toolNotes.push(
+        `Tool result for ${call.name}:\n{"tool":"${call.name}","ok":false}\nThat memory/workspace action is not available while the hosts answer separately. Answer from what you already know; do not call it again.`,
+      );
+      toolLog.push({ tool: call.name, blocked: "isolated_turn", ok: false });
+      return;
+    }
     if (
       call.name === "simulate_world" &&
       call.args.values_from === "weather_history" &&

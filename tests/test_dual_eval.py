@@ -112,3 +112,76 @@ def test_spend_math_and_cap_pricing() -> None:
     neurons = dual.neurons_for(dual.CONTROL_MODEL, 1_000_000, 1_000_000)
     assert neurons == 31_818 + 68_182
     assert dual.usd_for_neurons(1000) == pytest.approx(0.011)
+
+
+class _StubBackend:
+    """Offline stand-in that returns canned texts and finish reasons in order."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.last_meta = {}
+
+    def complete(self, model, role, system, user):
+        text, finish = self.replies.pop(0)
+        self.last_meta = {"finish_reason": finish, "truncated": finish == "length"}
+        return text
+
+
+def test_v11_payload_pins_seed_one_and_thinking_settings() -> None:
+    assert dual.SEED >= 1
+    gpt = dual.build_payload(dual.CONTROL_MODEL, "answer", "s", "u")
+    assert gpt["seed"] == 1 and gpt["reasoning_effort"] == "low"
+    assert gpt["max_tokens"] == 1024
+    assert dual.build_payload(dual.JUDGE_MODEL, "judge", "s", "u")["max_tokens"] == 512
+    for host in (dual.HOST_A_MODEL, dual.HOST_B_MODEL):
+        p = dual.build_payload(host, "answer", "s", "u")
+        assert p["chat_template_kwargs"] == {"enable_thinking": False}
+        assert p["seed"] == 1
+    assert (
+        dual.build_payload(dual.HOST_B_MODEL, "answer", "s", "u")["max_tokens"] == 384
+    )
+    assert (
+        dual.build_payload(dual.HOST_A_MODEL, "answer", "s", "u")["max_tokens"] == 512
+    )
+
+
+def test_empty_model_answer_is_flagged_and_counted_not_silently_scored() -> None:
+    item = dual.load_items()[0]
+    backend = _StubBackend([("", "length"), ("", "length")])
+    calls: list = []
+    final, transcript = dual.run_condition(backend, "single", item, calls)
+    verdict = dual.judge(backend, item, final, calls, "single")
+    assert final == ""
+    assert verdict["answer_empty"] is True
+    assert verdict["judge_parsed"] is False
+    assert verdict["detected"] is False
+    rows = [
+        {
+            "item": item["id"],
+            "category": item["category"],
+            "condition": "single",
+            "claims_flaw": False,
+            **verdict,
+        }
+    ]
+    health = dual.call_health(calls, rows)
+    assert health["empty_calls_total"] == 2
+    assert health["truncated_calls_total"] == 2
+    assert health["final_answers_empty_by_condition"] == {"single": 1}
+    assert health["judge_unparsable"] == 1
+
+
+def test_judge_json_parser_tolerates_fences_and_rejects_garbage() -> None:
+    fence = chr(96) * 3
+    nl = chr(10)
+    fenced = (
+        fence
+        + "json"
+        + nl
+        + '{"detected": true, "usefulness": 2, "reason": "x"}'
+        + nl
+        + fence
+    )
+    assert dual.parse_judge_json(fenced)["detected"] is True
+    assert dual.parse_judge_json("") is None
+    assert dual.parse_judge_json("no json here") is None

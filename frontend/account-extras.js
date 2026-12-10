@@ -252,9 +252,26 @@
   async function ownerSection() {
     const probe = await call("/owner/usage?days=30");
     if (!probe.ok) return null;
+    const preview = (as) =>
+      el("button", {
+        class: "btn secondary btn-small",
+        type: "button",
+        text: as === "member" ? "Preview as member" : "Preview as guest",
+        on: {
+          click: () => {
+            // app.js owns the preview; it refuses anyone who is not
+            // the verified owner, so these buttons are inert otherwise.
+            if (window.henadPreview && window.henadPreview.enter(as)) {
+              const modal = document.getElementById("sign-in-modal");
+              if (modal) modal.hidden = true;
+            }
+          },
+        },
+      });
     return section("Owner", [
       el("div", { class: "nx-row" }, [
         el("button", { class: "btn secondary btn-small", type: "button", text: "Usage dashboard", on: { click: () => openDashboard(probe.data) } }),
+        el("button", { class: "btn secondary btn-small", type: "button", text: "What's changed", on: { click: () => openChanges() } }),
         window.henadTraining
           ? el("button", { class: "btn secondary btn-small", type: "button", text: "Training examples", on: { click: () => window.henadTraining.openList() } })
           : null,
@@ -262,7 +279,57 @@
           ? el("button", { class: "btn secondary btn-small", type: "button", text: "Add example", on: { click: () => window.henadTraining.openAdd() } })
           : null,
       ]),
+      el("p", { class: "hint", text: "See the app the way everyone else does — your account stays the owner's underneath." }),
+      el("div", { class: "nx-row" }, [preview("member"), preview("guest")]),
     ]);
+  }
+
+  /* ------------------------------------------------------ what's changed */
+
+  function changeDate(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  function changeList(items, dateField, emptyText) {
+    if (!items.length) return el("p", { class: "hint", text: emptyText });
+    const list = el("ul", { class: "nx-changes" });
+    items.forEach((item) => {
+      const link = el("a", { href: item.url, target: "_blank", rel: "noreferrer", text: `#${item.number} ${item.title}` });
+      const when = changeDate(item[dateField] || item.updated_at || item.created_at);
+      const meta = [item.draft ? "draft" : null, when].filter(Boolean).join(" · ");
+      list.append(el("li", {}, [link, meta ? el("span", { class: "nx-change-meta", text: meta }) : null]));
+    });
+    return list;
+  }
+
+  async function openChanges() {
+    const { body } = overlay("What's changed", true);
+    body.append(el("p", { class: "hint", text: "Loading from GitHub…" }));
+    const result = await call("/owner/changes");
+    if (!result.ok) {
+      body.replaceChildren(el("p", { class: "nx-msg nx-err", text: "This list is owner-only, or the server could not load it." }));
+      return;
+    }
+    const data = result.data || {};
+    const fetched = changeDate(data.fetched_at);
+    const parts = [
+      data.error ? el("p", { class: "nx-msg nx-err", text: data.error }) : null,
+      el("section", { class: "nx-section" }, [
+        el("h3", {}, [document.createTextNode("Pending — not live yet "), el("span", { class: "nx-badge", text: "open PRs" })]),
+        el("p", { class: "hint", text: "These are still being reviewed. Nobody using Henad can see them yet — this is why a change can exist but not show up in the app." }),
+        changeList(data.open || [], "created_at", "No open pull requests."),
+      ]),
+      el("section", { class: "nx-section" }, [
+        el("h3", {}, [document.createTextNode("Recently merged "), el("span", { class: "nx-badge", text: "in the code" })]),
+        el("p", { class: "hint", text: "Merged into the code. A merged change reaches people only after the next deploy, so it may not be live yet either." }),
+        changeList(data.merged || [], "merged_at", "No recently merged pull requests."),
+      ]),
+      el("p", { class: "hint", text: `From github.com/${data.repo || "AndrewGrayYouNeeK/Henad"}${fetched ? ` · fetched ${fetched}` : ""}. Cached for a few minutes; no sign-in needed.` }),
+    ];
+    body.replaceChildren(...parts.filter(Boolean));
   }
 
   let rendering = false;

@@ -25,25 +25,16 @@ import {
 } from "./chats";
 import { capKey } from "../auth/session";
 import { STT_MAX_BYTES, transcribeAudio } from "./transcribe";
-import { asksAboutCreator } from "./safety";
 import { runAgentTurn, type AgentTurnResult, type HistoryMessage } from "./loop";
 import {
   CO_HOST_NAME,
   hostChoiceFrom,
   hostName,
   hostVoice,
-  cohostBrief,
-  cohostOpenerBrief,
-  COHOST_OPENER_MAX_TOKENS,
-  trimOpener,
   withTalkModel,
-  followRepeats,
   COHOST_TALK_MAX_TOKENS,
   COHOST_TALK_NOTE,
   HENAD_TALK_NOTE,
-  henadOpenerNote,
-  parseCohostReply,
-  resolveCohostOpenerModels,
   resolveCohostModels,
   talkModelFor,
   type CohostMode,
@@ -107,6 +98,7 @@ import {
 } from "../abilities/reminders";
 import { abilityAllowance, abilityCaps, type R2Like } from "../abilities/limits";
 import { measureDivergence } from "../clash/divergence";
+import { runIndependentTurn, snapshotHistory } from "../dual/independent";
 import { callDualModel, clampRounds, runDual, type DualEvent } from "../dual/orchestrator";
 import { dualRoomFor, recordDualNeurons, reserveDualRun } from "../dual/limits";
 import { initialBrief } from "../dual/prompts";
@@ -132,6 +124,16 @@ import {
   visitorFromRequest,
   type ContainerFetcher,
 } from "./tools";
+import {
+  AFTER_DARK_VOICE_KEY,
+  afterDarkAllowed,
+  afterDarkModels,
+  afterDarkRequested,
+  afterDarkSystemPrompt,
+  afterDarkVoiceAllowed,
+  isAfterDarkRefusal,
+  isNativeClient,
+} from "./afterDark";
 import {
   guestCookieFrom,
   guestCookieHeader,
@@ -280,6 +282,7 @@ async function answerAgentChat(
   dualPreset: DualPreset | null = null,
   isGuest = false,
   guestBox: { decision?: GuestDecision } = {},
+  afterDark = false,
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -292,6 +295,19 @@ async function answerAgentChat(
     });
   }
   const identity = await identityFor(request, env);
+  if (afterDark) {
+    // Server-side owner gate, before any guest message or model is spent.
+    // Nous alone: Henad, Dual/Debate, Talk and Unhinged never take part.
+    if (!afterDarkAllowed(identity, { native: isNativeClient(request) })) {
+      return json({ error: "Owner only.", after_dark: false }, 403);
+    }
+    hostChoice = "cohost";
+    dualMode = null;
+    dualPreset = null;
+    talkTurn = false;
+    streamReply = false;
+    mode = "normal";
+  }
   if (isGuest && !identity.signedIn) {
     // Voice, files and image generation stay account-only for guests, and
     // refusing them here means they never spend a free message.
@@ -359,7 +375,7 @@ async function answerAgentChat(
     activeThreadId = null;
   }
 
-  const reminderAsk = fileIds.length ? null : reminderIntent(clean);
+  const reminderAsk = afterDark || fileIds.length ? null : reminderIntent(clean);
   if (reminderAsk) {
     if (isGuest && !identity.signedIn) {
       return json({ text: "Reminders need a free account, so I can't save that as a guest. Create a free account and ask again — text stays free.", signup_required: true });
@@ -367,14 +383,14 @@ async function answerAgentChat(
     return answerReminderRequest(env, identity, ip, clean, activeThreadId, reminderAsk, timeZone);
   }
 
-  if (env.WORKSPACES && !fileIds.length && isImageRequest(clean)) {
+  if (!afterDark && env.WORKSPACES && !fileIds.length && isImageRequest(clean)) {
     if (isGuest && !identity.signedIn) {
       return json({ text: "Making images needs a free account. Create one to try it — text stays free.", signup_required: true });
     }
     return answerImageRequest(env, identity, ip, clean, activeThreadId);
   }
 
-  if (env.WORKSPACES) {
+  if (!afterDark && env.WORKSPACES) {
     try {
       const files = await filesForTurn(env.WORKSPACES_DB, identity.scope, fileIds, activeThreadId);
       if (files.length) {
@@ -391,7 +407,6 @@ async function answerAgentChat(
   }
 
   const cohostModels = resolveCohostModels(env);
-  const openerModels = resolveCohostOpenerModels(env);
   const modelsFor = (host: HostId, chat?: { primary: string; fallback: string }): { primary: string; fallback: string } => {
     // Guests stay on the lite lane for every host, whatever the caller picked.
     const base = isGuest && !identity.signedIn ? resolveLiteModels(env) : (chat ?? (host === "cohost" ? cohostModels : models));
@@ -406,6 +421,7 @@ async function answerAgentChat(
     chat?: { primary: string; fallback: string },
     maxAnswerTokens?: number,
     noTools = false,
+    opts: { isolated?: boolean; history?: HistoryMessage[] } = {},
   ): Promise<AgentTurnResult> => {
     // Talk is spoken aloud: the co-host keeps every turn to two short sentences.
     const talkCohost = talkTurn && host === "cohost";
@@ -419,10 +435,11 @@ async function answerAgentChat(
     if (talkTurn && mode === "unhinged") {
       extraSystem = extraSystem ? `${extraSystem}\n\n${UNHINGED_HOST_ROAST_SHORT}` : UNHINGED_HOST_ROAST_SHORT;
     }
-    return runAgentTurn(clean, mode, modelHistory, {
+    return runAgentTurn(clean, mode, opts.history ?? modelHistory, {
       ai: env.AI!,
       db: env.WORKSPACES_DB!,
       ip,
+      ...(opts.isolated ? { isolated: true } : {}),
       // The owner account skips the daily chat caps even before its second
       // factor is fresh (the global safety cap still applies). Owner powers
       // in toolContext stay strict.
@@ -477,6 +494,13 @@ async function answerAgentChat(
           limit_resets_at: answer.result.limitResetsAt,
         }
       : {}),
+    ...(afterDark && answer.host === "cohost"
+      ? {
+          after_dark: true,
+          voice: AFTER_DARK_VOICE_KEY,
+          voice_allowed: afterDarkVoiceAllowed(answer.result.text),
+        }
+      : {}),
     ...(answer.result.chart ? { chart: answer.result.chart } : {}),
     ...(answer.result.csv ? { csv: answer.result.csv } : {}),
     ...(answer.result.steps ? { steps: answer.result.steps } : {}),
@@ -506,96 +530,56 @@ async function answerAgentChat(
     }
   };
 
-  /**
-   * "Both": the co-host opens fast (Gemma), Henad gives the main answer with
-   * her notes (DeepSeek), then she may add a short note or her own take (GLM),
-   * or skip. `emit` gets each answer as soon as it exists.
-   */
-  const runDuo = async (emit: (answer: HostAnswer) => Promise<void>): Promise<HostAnswer[]> => {
-    const out: HostAnswer[] = [];
-    const push = async (answer: HostAnswer) => {
-      out.push(answer);
-      logAnswer(answer);
-      await persist(answer);
-      await emit(answer);
-    };
-    const creatorAsk = asksAboutCreator(clean);
-    let opener = "";
-    try {
-      // The opener answers from the model alone: Henad fetches any live data
-      // next, so she never re-fetches it (or fetches the wrong place).
-      const first = await runFor("cohost", cohostOpenerBrief(), openerModels, COHOST_OPENER_MAX_TOKENS, true);
-      if (first.capped) {
-        await push({ host: "henad", result: first, stage: "main" });
-        return out;
-      }
-      if (first.limited) {
-        // Past the daily allowance: Henad answers alone, in text, on the lite lane.
-        const henadLite = await runFor("henad");
-        if (first.limitNotice && !henadLite.limitNotice) henadLite.limitNotice = first.limitNotice;
-        await push({ host: "henad", result: henadLite, stage: "main" });
-        return out;
-      }
-      opener = creatorAsk ? first.text : trimOpener(first.text);
-      first.text = opener;
-      if (opener) await push({ host: "cohost", result: first, stage: "opener" });
-    } catch {
-      // No opener: Henad still answers.
+  /** After Dark: Nous alone, no tools, trying each willing model in turn. */
+  const runAfterDark = async (): Promise<HostAnswer> => {
+    const models = afterDarkModels();
+    let last: HostAnswer | null = null;
+    for (const [index, model] of models.entries()) {
+      const result = await runFor(
+        "cohost",
+        afterDarkSystemPrompt(),
+        { primary: model, fallback: model },
+        undefined,
+        true,
+      );
+      last = { host: "cohost", result, stage: "single" };
+      if (!isAfterDarkRefusal(result.text) || index === models.length - 1) return last;
     }
-    const henad = await runFor("henad", opener && !creatorAsk ? henadOpenerNote(opener) : undefined);
-    await push({ host: "henad", result: henad, stage: "main" });
-    if (creatorAsk || !henad.text || henad.capped || henad.safety || henad.limited) return out;
-    try {
-      const follow = await runFor("cohost", cohostBrief(henad.text, opener), undefined, undefined, true);
-      if (!follow.capped) {
-        const parsed = parseCohostReply(follow.text);
-        // A note that mostly repeats Henad or her own opener (the fast Talk model can) is dropped.
-        if (parsed.mode !== "skip" && followRepeats(parsed.text, henad.text, opener)) parsed.mode = "skip";
-        if (parsed.mode !== "skip") {
-          await push({ host: "cohost", result: { ...follow, text: parsed.text }, stage: "follow", cohostMode: parsed.mode });
-        } else {
-          logAnswer({ host: "cohost", result: follow, stage: "follow", cohostMode: "skip" });
-        }
-      }
-    } catch {
-      // Henad's answer stands on its own.
-    }
-    return out;
+    return last!;
   };
 
   /**
-   * Independent: both hosts answer at the same time, and neither sees the
-   * other's reply. No opener note, no follow-up, no combined report. Talk
-   * still uses the relay above.
+   * Independent (the only non-Dual "both" mode, Talk included): both hosts
+   * answer at the same time, and neither sees anything the other produced
+   * this turn. No opener, no opener note for Henad, no follow-up brief
+   * with Henad's answer, no combined report/synthesis. See
+   * `dual/independent.ts` for the isolation contract: per-host pre-turn
+   * history snapshots, isolated (shared-state-blocked) tool turns, and
+   * persistence deferred until both answers are final.
    */
   const runIndependent = async (emit: (answer: HostAnswer) => Promise<void>): Promise<HostAnswer[]> => {
-    const out: HostAnswer[] = [];
-    const push = async (answer: HostAnswer) => {
-      out.push(answer);
-      logAnswer(answer);
-      await persist(answer);
-      await emit(answer);
-    };
-    await Promise.all(
-      (["henad", "cohost"] as const).map(async (host) => {
-        try {
-          const result = await runFor(host);
-          if (host === "cohost") {
-            if (result.capped && !result.text) return;
-            await push({ host, result, stage: "follow", cohostMode: "take" });
-          } else {
-            await push({ host, result, stage: "main" });
-          }
-        } catch {
-          // The other host can still stand alone.
+    const done = await runIndependentTurn<HostAnswer>({
+      history: modelHistory,
+      answer: async (host, history) => {
+        const result = await runFor(host, undefined, undefined, undefined, false, { isolated: true, history });
+        if (host === "cohost") {
+          if (result.capped && !result.text) return null;
+          return { host, result, stage: "follow", cohostMode: "take" };
         }
-      }),
-    );
-    return out;
+        return { host, result, stage: "main" };
+      },
+      emit: async (_host, answer) => {
+        logAnswer(answer);
+        await emit(answer);
+      },
+      persist: async (_host, answer) => {
+        await persist(answer);
+      },
+    });
+    return done.map((entry) => entry.value);
   };
 
-  const runBoth = (emit: (answer: HostAnswer) => Promise<void>) =>
-    talkTurn ? runDuo(emit) : runIndependent(emit);
+  const runBoth = (emit: (answer: HostAnswer) => Promise<void>) => runIndependent(emit);
 
   const memoryScopeLabel = identity.signedIn ? (identity.owner ? "owner" : "user") : "visitor";
 
@@ -616,7 +600,15 @@ async function answerAgentChat(
       question: clean,
       maxRounds: isGuest && !identity.signedIn ? 1 : clampRounds(kind, dualRounds, ownerAccount),
       primaryModels: { henad: henadModels.primary, cohost: nousModels.primary },
-      initial: (host) => runFor(host, initialBrief(host, dualPreset), undefined, host === "henad" ? 350 : 300),
+      // Blind first takes get the same isolation as Independent: a per-host
+      // pre-turn history snapshot and no shared-state tools, so neither
+      // take can reach the other before both are locked. The other host's
+      // take is only shown afterwards, in the discussion rounds.
+      initial: (host) =>
+        runFor(host, initialBrief(host, dualPreset), undefined, host === "henad" ? 350 : 300, false, {
+          isolated: true,
+          history: snapshotHistory(modelHistory),
+        }),
       call: (who, system, content, maxTokens) =>
         callDualModel(env.AI!, who === "henad" ? henadModels : nousModels, system, content, maxTokens, mode),
       divergence: (left, right) => measureDivergence(env.AI, left, right),
@@ -800,6 +792,11 @@ async function answerAgentChat(
     let answers: HostAnswer[];
     if (hostChoice === "both") {
       answers = await runBoth(async () => undefined);
+    } else if (afterDark) {
+      const one = await runAfterDark();
+      logAnswer(one);
+      await persist(one);
+      answers = [one];
     } else {
       const host: HostId = hostChoice === "cohost" ? "cohost" : "henad";
       const one: HostAnswer = { host, result: await runFor(host), stage: "single" };
@@ -1535,6 +1532,7 @@ export async function handleAgent(
       presetFrom(body?.dual_preset ?? body?.dual),
       isGuest,
       guestBox,
+      afterDarkRequested(body?.after_dark),
     );
     if (!isGuest || !guestBox.decision) return response;
     const headers = new Headers(response.headers);

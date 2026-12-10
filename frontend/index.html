@@ -357,6 +357,11 @@
       <footer class="site-legal gate-legal">Henad™ · YouNeeK™ · © 2026 Andrew Gray</footer>
     </section>
 
+    <div id="preview-banner" class="preview-banner" role="alert" hidden>
+      <span id="preview-banner-text"></span>
+      <button type="button" class="btn primary btn-small" id="preview-exit">Exit preview</button>
+    </div>
+
     <div class="app-shell">
       <button
         id="sidebar-toggle"
@@ -364,10 +369,23 @@
         type="button"
         aria-expanded="true"
         aria-controls="sidebar"
-        aria-label="Open menu"
+        aria-label="Toggle left menu"
+        title="Toggle left menu ( [ )"
       >
         <span class="sidebar-toggle-icon" aria-hidden="true">☰</span>
         <span class="sidebar-toggle-label">Menu</span>
+      </button>
+      <button
+        id="panel-right-toggle"
+        class="panel-right-toggle"
+        type="button"
+        aria-expanded="false"
+        aria-controls="panel-right"
+        aria-label="Toggle tools panel"
+        title="Toggle tools panel ( ] )"
+      >
+        <span aria-hidden="true">☷</span>
+        <span class="sidebar-toggle-label">Tools</span>
       </button>
       <a class="hn-chrome" href="/" aria-label="Henad™ and Nous home">
         <img class="hn-mark" src="/assets/brand/hn-monogram-header.webp" width="774" height="611" alt="" />
@@ -599,6 +617,19 @@
                     >
                       <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
                       <span class="switch-label">Unhinged off</span>
+                    </button>
+                    <button
+                      id="after-dark-toggle"
+                      class="unhinged-switch"
+                      type="button"
+                      role="switch"
+                      aria-checked="false"
+                      aria-label="After Dark with Nous"
+                      title="After Dark is off. Tap to turn it on."
+                      hidden
+                    >
+                      <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                      <span class="switch-label">After Dark off</span>
                     </button>
                   </div>
                 </div>
@@ -1533,6 +1564,23 @@
         </main>
         <footer class="site-legal app-legal">Henad™ · YouNeeK™ · © 2026 Andrew Gray</footer>
       </div>
+
+      <aside class="panel-right" id="panel-right" aria-label="Tools and workspace">
+        <div class="panel-right-head">
+          <h2>Tools &amp; workspace</h2>
+          <button
+            id="panel-right-close"
+            class="sidebar-close panel-right-close"
+            type="button"
+            aria-label="Close tools panel"
+          >
+            ✕
+          </button>
+        </div>
+        <p class="hint">Open a tool, or hide this panel with the Tools button or the ] key.</p>
+        <nav class="tool-nav panel-right-nav" id="panel-right-nav" aria-label="Tools"></nav>
+      </aside>
+      <div class="panel-right-backdrop" id="panel-right-backdrop" hidden></div>
     </div>
 
     <div class="modal-backdrop" id="sign-in-modal" hidden>
