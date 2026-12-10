@@ -210,7 +210,7 @@ def test_talk_mode_falls_back_to_text_when_voice_runs_out() -> None:
     assert "TALK_VOICE_CAPPED" in section
     assert "response.status === 429" in section
     assert "talk.voiceOff = true" in section
-    assert "VOICE_RESTING_MESSAGE" in section
+    assert "VOICE_GLOBAL_BUDGET_MESSAGE" in section
 
 
 def test_audio_unlocks_only_on_real_activation_taps_for_iphone() -> None:

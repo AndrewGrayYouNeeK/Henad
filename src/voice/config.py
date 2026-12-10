@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 # Andrew's professional voice clone, shown to listeners as "Henad".
@@ -28,10 +28,13 @@ DEFAULT_AFTER_DARK_VOICE_NAME = "Charlotte"
 
 VOICE_ID_ENV = "NEURAL_FORGE_VOICE_ID"
 FREE_CHARS_ENV = "NEURAL_FORGE_VOICE_FREE_CHARS"
-MAX_CHARS_ENV = "NEURAL_FORGE_VOICE_MAX_CHARS"
-DAILY_LIMIT_ENV = "NEURAL_FORGE_VOICE_DAILY_LIMIT"
 ENABLED_ENV = "NEURAL_FORGE_VOICE_ENABLED"
 PLAN_CHARS_ENV = "NEURAL_FORGE_VOICE_PLAN_CHARS"
+PRO_CHARS_ENV = "NEURAL_FORGE_VOICE_PRO_CHARS"
+GLOBAL_BASE_POOL_ENV = "NEURAL_FORGE_VOICE_GLOBAL_BASE_POOL"
+GLOBAL_START_LIMIT_ENV = "NEURAL_FORGE_VOICE_GLOBAL_START_LIMIT"
+GLOBAL_WARN_PERCENT_ENV = "NEURAL_FORGE_VOICE_GLOBAL_WARN_PERCENT"
+GLOBAL_BILLING_DAY_ENV = "NEURAL_FORGE_VOICE_GLOBAL_BILLING_DAY"
 
 _API_KEY_ENV = "ELEVENLABS_API_KEY"
 _STRIPE_SECRET_ENV = "STRIPE_SECRET_KEY"
@@ -39,20 +42,24 @@ _STRIPE_WEBHOOK_SECRET_ENV = "STRIPE_WEBHOOK_SECRET"
 _PUBLIC_URL_ENV = "NEURAL_FORGE_PUBLIC_URL"
 
 
-# The one paid plan. Henad's voice is included with it: a monthly allowance of
+# Paid plans. Henad's voice is included with each: a monthly allowance of
 # characters, with no add-ons to buy. ElevenLabs Flash v2.5 costs about $0.04
-# per 1,000 characters, so the 40,000-character allowance costs at most about
-# $1.60 a month against a $9.00 subscription (Stripe fees take about $0.56). Replayed
-# clips come from the cache and cost nothing. Every value is configurable in
-# config.yaml ``voice.plan:`` or by environment.
+# per 1,000 characters, so the Plus allowance costs at most about $2.40 a month
+# against a $9.00 subscription and Pro at most about $6.00 against $19.00.
+# Replayed clips come from the cache and cost nothing. Every value is
+# configurable in config.yaml ``voice.plans:`` or by environment. This list is
+# the single source of truth: /voice/status exposes it as ``plans`` so any
+# frontend (including the plans popup) renders exactly what is sold here.
 @dataclass(frozen=True)
 class VoicePlan:
-    """The subscription that includes Henad's voice."""
+    """One voice plan: Free (one-time trial), Henad Plus, or Henad Pro."""
 
     id: str = "plus"
     name: str = "Henad Plus"
-    monthly_chars: int = 40_000
+    monthly_chars: int = 60_000
     price_usd: float = 9.0
+    trial_chars: int = 0
+    features: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -61,10 +68,85 @@ class VoicePlan:
             "monthly_chars": self.monthly_chars,
             "price_usd": self.price_usd,
             "interval": "month",
+            "trial_chars": self.trial_chars,
+            "features": list(self.features),
         }
 
 
-DEFAULT_PLAN = VoicePlan()
+FREE_PLAN = VoicePlan(
+    id="free",
+    name="Free",
+    monthly_chars=0,
+    price_usd=0.0,
+    trial_chars=5_000,
+    features=(
+        "Text on Henad is always free",
+        "5,000 voice characters, one time (no monthly refill)",
+        "Both hosts in text",
+    ),
+)
+DEFAULT_PLAN = VoicePlan(
+    features=(
+        "60,000 voice characters every month",
+        "Both hosts in voice (Henad and Nous share the allowance)",
+        "Debate/Synthesis report exports (PDF/Markdown and a share link)",
+        "Text on Henad is always free",
+    ),
+)
+PRO_PLAN = VoicePlan(
+    id="pro",
+    name="Henad Pro",
+    monthly_chars=150_000,
+    price_usd=19.0,
+    features=(
+        "150,000 voice characters every month",
+        "Both hosts in voice (Henad and Nous share the allowance)",
+        "Debate/Synthesis report exports (PDF/Markdown and a share link)",
+        "Text on Henad is always free",
+    ),
+)
+PAID_PLANS: tuple[VoicePlan, ...] = (DEFAULT_PLAN, PRO_PLAN)
+ALL_PLANS: tuple[VoicePlan, ...] = (FREE_PLAN, DEFAULT_PLAN, PRO_PLAN)
+
+
+def plan_by_id(plans: tuple[VoicePlan, ...], plan_id: str | None) -> VoicePlan | None:
+    """The plan with ``plan_id`` in ``plans``, or None."""
+    if not plan_id:
+        return None
+    for plan in plans:
+        if plan.id == plan_id:
+            return plan
+    return None
+
+
+# Finish-what-you-started units. The balance (and the global budget) is
+# checked once, when a unit starts; a started unit may run past zero up to
+# its ceiling, finishing its current sentence at the ceiling.
+UNIT_CEILINGS: dict[str, int] = {
+    "single": 4_000,
+    "fast": 4_000,
+    "speaker": 4_000,
+    "expert": 6_000,
+    "both": 6_000,
+    "debate": 12_000,
+    "collaborative": 12_000,
+    "synthesis": 12_000,
+    "podcast": 12_000,
+    "dual": 12_000,
+    "live": 4_000,
+    "talk": 4_000,
+}
+DEFAULT_UNIT_KIND = "single"
+
+
+def normalize_unit_kind(kind: str | None) -> str:
+    """A known unit kind, falling back to a single reply."""
+    key = str(kind or "").strip().lower()
+    return key if key in UNIT_CEILINGS else DEFAULT_UNIT_KIND
+
+
+def unit_ceiling(kind: str | None) -> int:
+    return UNIT_CEILINGS[normalize_unit_kind(kind)]
 
 
 @dataclass(frozen=True)
@@ -110,11 +192,34 @@ class VoiceConfig:
     after_dark_voice_name: str = DEFAULT_AFTER_DARK_VOICE_NAME
     model_id: str = "eleven_flash_v2_5"
     free_chars: int = 5_000
-    max_chars_per_request: int = 2_000
-    daily_char_limit: int = 300_000
+    # Global ElevenLabs budget guard (characters actually sent, cached
+    # replays excluded). The monthly cap grows with paying subscribers:
+    # cap = global_base_pool + sum of active paid monthly allowances, and
+    # no new unit starts at/above global_start_limit + the same allowances
+    # (the gap is the reserve that lets in-progress units finish). Free
+    # trials and the owner draw from the base pool; paid users draw first
+    # from their own allowance, backed by the capacity it adds. The window
+    # resets monthly on ``global_billing_day``; the owner is warned once
+    # per window at ``global_warn_percent`` of the cap.
+    global_base_pool: int = 1_250_000
+    global_start_limit: int = 1_100_000
+    global_warn_percent: float = 80.0
+    global_billing_day: int = 1
     plan: VoicePlan = DEFAULT_PLAN
+    plans: tuple[VoicePlan, ...] = ALL_PLANS
     settings: VoiceSettings = VoiceSettings()
     apply_text_normalization: str = "on"
+
+    @property
+    def paid_plans(self) -> tuple[VoicePlan, ...]:
+        return tuple(plan for plan in self.plans if plan.price_usd > 0)
+
+    def plan_for(self, plan_id: str | None) -> VoicePlan | None:
+        return plan_by_id(self.plans, plan_id)
+
+    def plans_list(self) -> list[dict[str, Any]]:
+        """The plan catalogue (name, price, monthly chars, features) for any frontend."""
+        return [plan.as_dict() for plan in self.plans]
 
     def choices(self) -> list[dict[str, str]]:
         """The voices a person can pick from. Henad is always first, the default."""
@@ -138,9 +243,13 @@ class VoiceConfig:
             "voice_id": self.voice_id,
             "alt_voice_id": self.alt_voice_id,
             "free_chars": self.free_chars,
-            "max_chars_per_request": self.max_chars_per_request,
-            "daily_char_limit": self.daily_char_limit,
+            "global_base_pool": self.global_base_pool,
+            "global_start_limit": self.global_start_limit,
+            "global_warn_percent": self.global_warn_percent,
+            "global_billing_day": self.global_billing_day,
+            "unit_ceilings": dict(UNIT_CEILINGS),
             "plan": self.plan.as_dict(),
+            "plans": self.plans_list(),
         }
 
 
@@ -282,8 +391,10 @@ def _int_value(name: str, value: Any, minimum: int) -> int:
         raise ValueError(f"voice.{name} must be an integer.") from exc
     env_name = {
         "free_chars": FREE_CHARS_ENV,
-        "max_chars_per_request": MAX_CHARS_ENV,
-        "daily_char_limit": DAILY_LIMIT_ENV,
+        "global_base_pool": GLOBAL_BASE_POOL_ENV,
+        "global_start_limit": GLOBAL_START_LIMIT_ENV,
+        "global_warn_percent": GLOBAL_WARN_PERCENT_ENV,
+        "global_billing_day": GLOBAL_BILLING_DAY_ENV,
     }.get(name)
     if env_name:
         override = os.environ.get(env_name, "").strip()
@@ -297,32 +408,85 @@ def _int_value(name: str, value: Any, minimum: int) -> int:
     return number
 
 
-def _plan(value: Any) -> VoicePlan:
+def _warn_percent(value: Any) -> float:
+    raw = os.environ.get(GLOBAL_WARN_PERCENT_ENV, "").strip()
+    candidate: Any = raw if raw else value
+    if isinstance(candidate, bool) or not isinstance(candidate, int | float | str):
+        raise ValueError("voice.global_warn_percent must be a number.")
+    try:
+        percent = float(candidate)
+    except ValueError as exc:
+        raise ValueError("voice.global_warn_percent must be a number.") from exc
+    if not 0 < percent <= 100:
+        raise ValueError("voice.global_warn_percent must be in (0, 100].")
+    return percent
+
+
+def _env_int(env_name: str) -> int | None:
+    override = os.environ.get(env_name, "").strip()
+    if not override:
+        return None
+    try:
+        return int(override)
+    except ValueError as exc:
+        raise ValueError(f"{env_name} must be an integer.") from exc
+
+
+def _one_plan(value: Any, base: VoicePlan, chars_env: str) -> VoicePlan:
     if value is None:
-        return DEFAULT_PLAN
+        value = {}
     if not isinstance(value, dict):
-        raise ValueError("voice.plan must be a mapping.")
-    name = str(value.get("name", DEFAULT_PLAN.name)).strip() or DEFAULT_PLAN.name
-    chars = value.get("monthly_chars", DEFAULT_PLAN.monthly_chars)
-    price = value.get("price_usd", DEFAULT_PLAN.price_usd)
-    if isinstance(chars, bool) or not isinstance(chars, int) or chars < 1:
-        raise ValueError("voice.plan.monthly_chars must be a positive integer.")
-    if isinstance(price, bool) or not isinstance(price, int | float) or price <= 0:
-        raise ValueError("voice.plan.price_usd must be positive.")
-    override = os.environ.get(PLAN_CHARS_ENV, "").strip()
-    if override:
-        try:
-            chars = int(override)
-        except ValueError as exc:
-            raise ValueError(f"{PLAN_CHARS_ENV} must be an integer.") from exc
-        if chars < 1:
-            raise ValueError(f"{PLAN_CHARS_ENV} must be at least 1.")
+        raise ValueError("voice.plans entries must be mappings.")
+    name = str(value.get("name", base.name)).strip() or base.name
+    chars = value.get("monthly_chars", base.monthly_chars)
+    price = value.get("price_usd", base.price_usd)
+    trial = value.get("trial_chars", base.trial_chars)
+    features_raw = value.get("features", base.features)
+    if isinstance(chars, bool) or not isinstance(chars, int) or chars < 0:
+        raise ValueError("voice plan monthly_chars must be a non-negative integer.")
+    if isinstance(price, bool) or not isinstance(price, int | float) or price < 0:
+        raise ValueError("voice plan price_usd must not be negative.")
+    if base.price_usd > 0 and (chars < 1 or price <= 0):
+        raise ValueError("paid voice plans need positive monthly_chars and price_usd.")
+    if isinstance(trial, bool) or not isinstance(trial, int) or trial < 0:
+        raise ValueError("voice plan trial_chars must be a non-negative integer.")
+    if not isinstance(features_raw, (list, tuple)) or not all(
+        isinstance(item, str) for item in features_raw
+    ):
+        raise ValueError("voice plan features must be a list of strings.")
+    env_chars = _env_int(chars_env) if chars_env else None
+    if env_chars is not None:
+        if env_chars < 1:
+            raise ValueError(f"{chars_env} must be at least 1.")
+        chars = env_chars
     return VoicePlan(
-        id=DEFAULT_PLAN.id,
+        id=base.id,
         name=name,
-        monthly_chars=chars,
+        monthly_chars=int(chars),
         price_usd=float(price),
+        trial_chars=int(trial),
+        features=tuple(features_raw),
     )
+
+
+def _plans(section: dict[str, Any]) -> tuple[VoicePlan, ...]:
+    """All plans from ``voice.plans:`` (legacy ``voice.plan:`` overrides Plus)."""
+    raw = section.get("plans")
+    by_id: dict[str, Any] = {}
+    if raw is not None:
+        if not isinstance(raw, list):
+            raise ValueError("voice.plans must be a list.")
+        for entry in raw:
+            if not isinstance(entry, dict) or not str(entry.get("id", "")).strip():
+                raise ValueError("voice.plans entries need an id.")
+            by_id[str(entry["id"]).strip()] = entry
+    free = _one_plan(by_id.get("free"), FREE_PLAN, "")
+    # Env free_chars is applied by the caller to FREE_PLAN's trial as well.
+    plus = _one_plan(
+        by_id.get("plus", section.get("plan")), DEFAULT_PLAN, PLAN_CHARS_ENV
+    )
+    pro = _one_plan(by_id.get("pro"), PRO_PLAN, PRO_CHARS_ENV)
+    return (free, plus, pro)
 
 
 def load_voice_config(config: dict[str, Any] | None = None) -> VoiceConfig:
@@ -350,19 +514,35 @@ def load_voice_config(config: dict[str, Any] | None = None) -> VoiceConfig:
     normalization = str(section.get("apply_text_normalization", "on")).strip().lower()
     if normalization not in {"on", "off", "auto"}:
         raise ValueError("voice.apply_text_normalization must be on, off, or auto.")
+    free_chars = _int_value("free_chars", section.get("free_chars", 5_000), 0)
+    resolved_plans = tuple(
+        replace(plan, trial_chars=free_chars) if plan.id == "free" else plan
+        for plan in _plans(section)
+    )
     return VoiceConfig(
         voice_id=voice_id,
         alt_voice_id=alt_voice_id,
         alt_voice_name=alt_voice_name,
         model_id=model_id or "eleven_flash_v2_5",
-        free_chars=_int_value("free_chars", section.get("free_chars", 5_000), 0),
-        max_chars_per_request=_int_value(
-            "max_chars_per_request", section.get("max_chars_per_request", 2_000), 1
+        free_chars=free_chars,
+        global_base_pool=_int_value(
+            "global_base_pool", section.get("global_base_pool", 1_250_000), 0
         ),
-        daily_char_limit=_int_value(
-            "daily_char_limit", section.get("daily_char_limit", 300_000), 0
+        global_start_limit=_int_value(
+            "global_start_limit", section.get("global_start_limit", 1_100_000), 0
         ),
-        plan=_plan(section.get("plan")),
+        global_warn_percent=_warn_percent(section.get("global_warn_percent", 80)),
+        global_billing_day=min(
+            28,
+            max(
+                1,
+                _int_value(
+                    "global_billing_day", section.get("global_billing_day", 1), 1
+                ),
+            ),
+        ),
+        plan=resolved_plans[1],
+        plans=resolved_plans,
         settings=VoiceSettings(
             stability=_unit_float(
                 "stability", section.get("stability", VoiceSettings.stability)

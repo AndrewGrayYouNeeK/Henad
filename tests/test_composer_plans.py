@@ -61,9 +61,15 @@ def test_plans_popup_lists_three_tiers_from_one_config_object():
     assert "price_usd: 9, monthly_chars: 60000" in app
     assert "price_usd: 19, monthly_chars: 150000" in app
     assert 'id="plan-pro-btn"' in html
-    # Checkout stays the existing flow, untouched by the popup.
+    # Checkout stays the existing /voice/checkout flow; with #290 it names
+    # the plan (plan_id) so Plus and Pro each get their own checkout.
     assert "startSubscribe" in app
-    assert 'fetchJson("/voice/checkout", { method: "POST" })' in app
+    assert 'fetchJson("/voice/checkout", {' in app
+    assert "planId ? { plan_id: planId } : {}" in app
+    assert 'startSubscribe("plus")' in app
+    assert 'startSubscribe("pro")' in app
+    # The popup reads the server catalogue from /voice/status when present.
+    assert "function premiumPlan(id)" in app
 
 
 def test_personal_model_is_badged_switchable_and_resettable():

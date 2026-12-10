@@ -14,6 +14,7 @@ import { isAllowedObjectKey } from "./objectKey";
 import { handleAgent } from "./agent/handle";
 import { handleLive } from "./live/handle";
 import { runScheduledAbilities } from "./abilities/scheduled";
+import { ELEVENLABS_DAILY_CRON, checkElevenLabsQuota, type VoiceBudgetEnv } from "./voice/budget";
 import { withFreshness } from "./freshness";
 
 export { ContainerProxy };
@@ -415,6 +416,10 @@ export default {
     ctx.waitUntil(
       runScheduledAbilities(env as unknown as Record<string, unknown>, controller.scheduledTime || Date.now()),
     );
+    // Daily ElevenLabs account-quota check (its own Cron Trigger below).
+    if (controller.cron === ELEVENLABS_DAILY_CRON) {
+      ctx.waitUntil(checkElevenLabsQuota(env as unknown as VoiceBudgetEnv));
+    }
   },
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);

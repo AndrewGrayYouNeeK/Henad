@@ -17,6 +17,7 @@ from src.workspace.store import SqlError, utc_now
 
 _SCHEMA = Path(__file__).with_name("schema.sql")
 _PLAN_SCHEMA = Path(__file__).with_name("plan_schema.sql")
+_BUDGET_SCHEMA = Path(__file__).with_name("budget_schema.sql")
 
 # A paid period that Stripe has not renewed keeps working this long, so a late
 # webhook never cuts a subscriber off in the middle of a conversation.
@@ -24,10 +25,13 @@ PERIOD_GRACE = timedelta(days=2)
 ACTIVE_STATUSES = frozenset({"active", "trialing"})
 
 
-def sql_statements(script: str | None = None, *, plan: bool = False) -> list[str]:
-    """Split the voice schema (or the Henad Plus schema) into statements."""
+def sql_statements(
+    script: str | None = None, *, plan: bool = False, budget: bool = False
+) -> list[str]:
+    """Split the voice schema (or the plan / budget schema) into statements."""
     if script is None:
-        text = (_PLAN_SCHEMA if plan else _SCHEMA).read_text(encoding="utf-8")
+        source = _BUDGET_SCHEMA if budget else _PLAN_SCHEMA if plan else _SCHEMA
+        text = source.read_text(encoding="utf-8")
     else:
         text = script
     uncommented = "\n".join(
@@ -64,6 +68,21 @@ class VoiceStore:
     def migrate(self) -> None:
         self.sql.script(sql_statements())
         self.sql.script(sql_statements(plan=True))
+        self.sql.script(sql_statements(budget=True))
+        try:
+            self.sql.query("SELECT plan_id FROM voice_plans LIMIT 1", ())
+        except Exception:  # noqa: BLE001 - column missing on pre-0026 databases
+            self.sql.query(
+                "ALTER TABLE voice_plans ADD COLUMN plan_id TEXT NOT NULL DEFAULT 'plus'",
+                (),
+            )
+        try:
+            self.sql.query("SELECT paid_chars FROM voice_global_usage LIMIT 1", ())
+        except Exception:  # noqa: BLE001 - column missing on early budget tables
+            self.sql.query(
+                "ALTER TABLE voice_global_usage ADD COLUMN paid_chars INTEGER NOT NULL DEFAULT 0",
+                (),
+            )
 
     def account(self, user_id: str) -> dict[str, int]:
         rows = self.sql.query(
@@ -118,6 +137,128 @@ class VoiceStore:
             "spent": int(row["spent"]),
         }
 
+    def spend_up_to(self, user_id: str, chars: int) -> tuple[dict[str, int], int]:
+        """Deduct at most ``chars`` (free first). Returns (balance, taken).
+
+        A started voice unit may run past zero: it spends whatever is left
+        and the balance simply lands on zero instead of going negative.
+        """
+        current = self.account(user_id)
+        take = min(current["free_remaining"] + current["purchased_remaining"], chars)
+        if take <= 0:
+            return current, 0
+        spent = self.spend(user_id, take)
+        return (spent if spent is not None else self.account(user_id)), take
+
+    def global_chars(self, period_key: str) -> int:
+        rows = self.sql.query(
+            "SELECT chars FROM voice_global_usage WHERE period_key = ?",
+            (period_key,),
+        )
+        return int(rows[0]["chars"]) if rows else 0
+
+    def global_paid_chars(self, period_key: str) -> int:
+        rows = self.sql.query(
+            "SELECT paid_chars FROM voice_global_usage WHERE period_key = ?",
+            (period_key,),
+        )
+        return int(rows[0]["paid_chars"]) if rows else 0
+
+    def add_global_chars(
+        self, period_key: str, chars: int, *, paid_chars: int = 0
+    ) -> int:
+        """Count characters actually sent to ElevenLabs in this window.
+
+        ``paid_chars`` is the part funded by a paid plan's own allowance;
+        the rest drew from the shared base pool.
+        """
+        if chars <= 0:
+            return self.global_chars(period_key)
+        self.sql.query(
+            """
+            INSERT INTO voice_global_usage (period_key, chars, paid_chars, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(period_key) DO UPDATE SET
+                chars = chars + excluded.chars,
+                paid_chars = paid_chars + excluded.paid_chars,
+                updated_at = excluded.updated_at
+            """,
+            (period_key, chars, min(chars, max(0, paid_chars)), utc_now()),
+        )
+        return self.global_chars(period_key)
+
+    def active_paid_allowances(self) -> dict[str, Any]:
+        """Active paid subscriptions and the monthly chars they add to the cap."""
+        rows = self.sql.query("SELECT * FROM voice_plans", ())
+        total = 0
+        count = 0
+        by_plan: dict[str, int] = {}
+        for raw in rows:
+            row = dict(raw)
+            if not plan_is_active(row):
+                continue
+            plan_id = str(row.get("plan_id") or "plus")
+            total += int(row.get("allowance_total") or 0)
+            count += 1
+            by_plan[plan_id] = by_plan.get(plan_id, 0) + 1
+        return {"total_chars": total, "subscriptions": count, "by_plan": by_plan}
+
+    def record_budget_warning(self, period_key: str, chars: int, cap: int) -> bool:
+        """Record the 80% warning for a window. True only the first time."""
+        try:
+            self.sql.query(
+                "INSERT INTO voice_budget_alerts (period_key, warned_at, chars, cap)"
+                " VALUES (?, ?, ?, ?)",
+                (period_key, utc_now(), chars, cap),
+            )
+        except SqlError:
+            return False
+        return True
+
+    def budget_warning(self, period_key: str) -> dict[str, Any] | None:
+        rows = self.sql.query(
+            "SELECT * FROM voice_budget_alerts WHERE period_key = ?",
+            (period_key,),
+        )
+        return dict(rows[0]) if rows else None
+
+    def start_unit(
+        self, unit_id: str, user_id: str, kind: str, ceiling: int
+    ) -> dict[str, Any]:
+        """Create a voice unit once; later segments reuse the first row."""
+        self.sql.query(
+            """
+            INSERT OR IGNORE INTO voice_units
+            (unit_id, user_id, kind, ceiling, chars, created_at)
+            VALUES (?, ?, ?, ?, 0, ?)
+            """,
+            (unit_id, user_id, kind, ceiling, utc_now()),
+        )
+        row = self.unit(unit_id, user_id)
+        if row is None:  # pragma: no cover - insert-or-ignore just wrote it
+            raise SqlError("Voice unit could not be recorded.")
+        return row
+
+    def unit(self, unit_id: str, user_id: str) -> dict[str, Any] | None:
+        rows = self.sql.query(
+            "SELECT * FROM voice_units WHERE unit_id = ? AND user_id = ?",
+            (unit_id, user_id),
+        )
+        if not rows:
+            return None
+        row = dict(rows[0])
+        row["ceiling"] = int(row["ceiling"])
+        row["chars"] = int(row["chars"])
+        return row
+
+    def add_unit_chars(self, unit_id: str, user_id: str, chars: int) -> int:
+        self.sql.query(
+            "UPDATE voice_units SET chars = chars + ? WHERE unit_id = ? AND user_id = ?",
+            (chars, unit_id, user_id),
+        )
+        row = self.unit(unit_id, user_id)
+        return int(row["chars"]) if row else chars
+
     def plan(self, user_id: str) -> dict[str, Any] | None:
         """The subscriber row, with ``active`` worked out from status and period."""
         rows = self.sql.query(
@@ -151,6 +292,7 @@ class VoiceStore:
         period_end: str,
         cancel_at_period_end: bool,
         monthly_chars: int,
+        plan_id: str = "plus",
     ) -> bool:
         """Record the subscription. Returns True when a new period's allowance landed.
 
@@ -158,14 +300,22 @@ class VoiceStore:
         replayed webhooks, the checkout sync, and renewals can arrive in any
         order without ever granting twice.
         """
+        existing = self.plan(user_id)
+        if (
+            existing
+            and existing.get("stripe_subscription_id")
+            and str(existing["stripe_subscription_id"]) != subscription_id
+            and status not in ACTIVE_STATUSES
+        ):
+            return False  # Late event for an older subscription; keep the newer one.
         now = utc_now()
         self.sql.query(
             """
             INSERT INTO voice_plans
             (user_id, stripe_customer_id, stripe_subscription_id, status,
              period_start, period_end, cancel_at_period_end,
-             allowance_total, allowance_remaining, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+             allowance_total, allowance_remaining, updated_at, plan_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
             ON CONFLICT(user_id) DO UPDATE SET
                 stripe_customer_id = COALESCE(excluded.stripe_customer_id,
                                               voice_plans.stripe_customer_id),
@@ -174,6 +324,7 @@ class VoiceStore:
                 period_start = excluded.period_start,
                 period_end = excluded.period_end,
                 cancel_at_period_end = excluded.cancel_at_period_end,
+                plan_id = excluded.plan_id,
                 updated_at = excluded.updated_at
             """,
             (
@@ -185,6 +336,7 @@ class VoiceStore:
                 period_end,
                 1 if cancel_at_period_end else 0,
                 now,
+                plan_id,
             ),
         )
         if status not in ACTIVE_STATUSES:
@@ -274,22 +426,6 @@ class VoiceStore:
         )
         return rows
 
-    def daily_chars(self, day: str) -> int:
-        rows = self.sql.query(
-            "SELECT chars FROM voice_daily WHERE day = ?",
-            (day,),
-        )
-        return int(rows[0]["chars"]) if rows else 0
-
-    def add_daily_chars(self, day: str, chars: int) -> None:
-        self.sql.query(
-            """
-            INSERT INTO voice_daily (day, chars) VALUES (?, ?)
-            ON CONFLICT(day) DO UPDATE SET chars = chars + excluded.chars
-            """,
-            (day, chars),
-        )
-
     def cache_get(self, digest: str) -> bytes | None:
         key = audio_cache_key(digest)
         if not valid_object_key(key):
@@ -335,7 +471,3 @@ def parse_stamp(value: Any) -> datetime | None:
     except ValueError:
         return None
     return stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
-
-
-def utc_day() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")

@@ -77,7 +77,7 @@ def test_plus_checkout_is_gated_in_native_app():
     assert "function isNativeApp()" in app_js
     # Both purchase entry points refuse to run inside the apps.
     assert app_js.count("isNativeApp()") >= 4
-    subscribe = app_js.split("async function startSubscribe()")[1].split("}")[0]
+    subscribe = app_js.split("async function startSubscribe(planId)")[1].split("}")[0]
     assert "isNativeApp()" in subscribe
 
 

@@ -151,6 +151,28 @@ def truncate_speech(text: str, limit: int) -> str:
     return window.strip()
 
 
+def limit_to_ceiling(text: str, ceiling: int) -> str:
+    """Cut ``text`` at ``ceiling``, finishing the sentence that crosses it.
+
+    Used when a voice unit reaches its per-unit ceiling: the sentence in
+    progress is spoken whole, then voice stops. A sentence with no end in
+    sight falls back to a word-boundary cut at the ceiling.
+    """
+    if ceiling < 1:
+        raise ValueError("ceiling must be at least 1.")
+    if len(text) <= ceiling:
+        return text
+    ends = [match.end() for match in re.finditer(r"[.!?]", text[ceiling - 1 :])]
+    if ends:
+        return text[: ceiling - 1 + ends[0]].strip()
+    return truncate_speech(text, ceiling)
+
+
+def chunk_for_speech(text: str, *, limit: int = 2_000) -> list[str]:
+    """Sentence-sized chunks of at most ``limit`` characters, in order."""
+    return split_for_speech(text, limit=limit)
+
+
 def split_for_speech(
     text: str, *, target: int = _CHUNK_TARGET, limit: int = _CHUNK_LIMIT
 ) -> list[str]:

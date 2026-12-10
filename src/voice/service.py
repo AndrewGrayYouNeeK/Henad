@@ -1,11 +1,12 @@
 """Henad's voice: metered read-aloud in the owner's cloned voice.
 
 Text on Henad is always free. Only audio playback spends characters. Each
-account gets a small one-time free allowance. The paid Henad Plus subscription
-includes a monthly voice allowance, so there is nothing else to buy and voice
-just works once someone subscribes. Checkout may run in Stripe test mode and
-will not charge a real card. Signed-out visitors get no Henad voice. The owner account
-is unlimited.
+account gets a one-time 5,000-character free trial (no monthly refill). The
+paid plans (Henad Plus, Henad Pro) each include a monthly voice allowance,
+so there is nothing else to buy. Checkout builds prices inline in Stripe
+test mode and will not charge a real card. Signed-out visitors get no Henad
+voice. The owner account is unlimited per user but still counts toward the
+global monthly ElevenLabs budget.
 """
 
 from __future__ import annotations
@@ -28,22 +29,26 @@ from src.accounts.actor import Actor
 from src.voice.alignment import merge_alignments, parse_alignment
 from src.voice.config import (
     AFTER_DARK_KEY,
+    UNIT_CEILINGS,
     VoiceConfig,
     VoicePlan,
     VoiceSettings,
     api_key,
     load_voice_config,
+    normalize_unit_kind,
+    plan_by_id,
     stripe_is_test_mode,
     stripe_secret,
+    unit_ceiling,
     voice_enabled,
     webhook_secret,
 )
-from src.voice.store import ACTIVE_STATUSES, VoiceStore, parse_stamp, utc_day
+from src.voice.store import ACTIVE_STATUSES, VoiceStore, parse_stamp
 from src.voice.text import (
     NORMALIZER_VERSION,
+    limit_to_ceiling,
     speech_text,
     split_for_speech,
-    truncate_speech,
 )
 from src.workspace.bindings import StorageError
 from src.workspace.errors import WorkspaceError
@@ -290,6 +295,77 @@ def _require_available(cfg: VoiceConfig) -> None:
         )
 
 
+def global_period(now: datetime | None = None, billing_day: int = 1) -> tuple[str, str]:
+    """(start, next_start) ISO dates of the monthly global-budget window.
+
+    The window opens on ``billing_day`` (clamped to 1..28 by config). Before
+    that day in a month, the window is the one that opened last month.
+    """
+    at = now or datetime.now(timezone.utc)
+    day = min(28, max(1, billing_day))
+    start = at.replace(day=day)
+    if at.day < day:
+        start = (start.replace(day=1) - timedelta(days=1)).replace(day=day)
+    if start.month == 12:
+        nxt = start.replace(year=start.year + 1, month=1)
+    else:
+        nxt = start.replace(month=start.month + 1)
+    return start.strftime("%Y-%m-%d"), nxt.strftime("%Y-%m-%d")
+
+
+def _budget_snapshot(store: VoiceStore, cfg: VoiceConfig) -> dict[str, Any]:
+    """Effective global budget: base pool plus active paid allowances.
+
+    Paid subscriptions add their full monthly allowance to both the cap and
+    the new-unit start threshold. Usage is split by funding: characters a
+    paid allowance paid for count against that added capacity, everything
+    else (free trials, the owner) against the base pool.
+    """
+    period, resets = global_period(billing_day=cfg.global_billing_day)
+    active = store.active_paid_allowances()
+    # Sum the monthly allowance granted to each active paid subscription
+    # (60,000 per Plus, 150,000 per Pro at current plan prices).
+    allowances = int(active["total_chars"])
+    used = store.global_chars(period)
+    paid_used = store.global_paid_chars(period)
+    cap = cfg.global_base_pool + allowances
+    return {
+        "period_start": period,
+        "resets_on": resets,
+        "billing_day": cfg.global_billing_day,
+        "used": used,
+        "paid_used": paid_used,
+        "base_used": max(0, used - paid_used),
+        "paid_allowances": allowances,
+        "paid_subscriptions": int(active["subscriptions"]),
+        "base_pool": cfg.global_base_pool,
+        "cap": cap,
+        "limit": cfg.global_start_limit + allowances,
+        "start_limit_base": cfg.global_start_limit,
+        "warn_percent": cfg.global_warn_percent,
+        "warn_at": (cap * cfg.global_warn_percent) // 100,
+        "warning": store.budget_warning(period) is not None,
+    }
+
+
+def _global_status(store: VoiceStore, cfg: VoiceConfig) -> dict[str, Any]:
+    return _budget_snapshot(store, cfg)
+
+
+def _global_budget_message(cfg: VoiceConfig) -> str:
+    _period, resets = global_period(billing_day=cfg.global_billing_day)
+    return (
+        "Henad's voice has reached this month's site-wide budget, so new "
+        f"voice is pausing until {resets}. Text on Henad stays free."
+    )
+
+
+def _plan_for_row(cfg: VoiceConfig, row: dict[str, Any] | None) -> VoicePlan:
+    """The catalogue plan a subscriber row belongs to (Plus for old rows)."""
+    found = plan_by_id(cfg.plans, str(row.get("plan_id") or "") if row else None)
+    return found or cfg.plan
+
+
 def _member_row(store: VoiceStore, actor: Actor, cfg: VoiceConfig) -> dict[str, int]:
     return store.ensure_account(actor.user_id, cfg.free_chars)
 
@@ -362,6 +438,22 @@ def apply_stripe_subscription(
     start_iso, end_iso = _iso(start), _iso(end)
     if not start_iso or not end_iso:
         return None
+    known = store.plan(uid)
+    # Out-of-order guard: a late non-active event (e.g. a delayed
+    # customer.subscription.deleted) for an older subscription must not
+    # revoke the newer subscription now stored for this user.
+    if (
+        known
+        and known.get("stripe_subscription_id")
+        and str(known["stripe_subscription_id"]) != sub_id
+        and str(sub.get("status") or "incomplete") not in ACTIVE_STATUSES
+    ):
+        return None
+    plan = (
+        plan_by_id(cfg.plans, str(metadata.get("nf_plan_id") or ""))
+        or (plan_by_id(cfg.plans, str(known.get("plan_id") or "")) if known else None)
+        or cfg.plan
+    )
     store.apply_subscription(
         uid,
         customer_id=_id_of(sub.get("customer")),
@@ -372,7 +464,8 @@ def apply_stripe_subscription(
         cancel_at_period_end=bool(
             sub.get("cancel_at_period_end") or sub.get("cancel_at")
         ),
-        monthly_chars=cfg.plan.monthly_chars,
+        monthly_chars=plan.monthly_chars,
+        plan_id=plan.id,
     )
     return uid
 
@@ -419,6 +512,7 @@ def _plan_summary(row: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     return {
         "active": row["active"],
+        "plan_id": str(row.get("plan_id") or "plus"),
         "status": row["status"],
         "period_end": row["period_end"],
         "cancel_at_period_end": row["cancel_at_period_end"],
@@ -429,68 +523,73 @@ def _plan_summary(row: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def voice_status(actor: Actor | None, config: dict[str, Any] | None) -> dict[str, Any]:
-    """Balance, plan, and usage. Signed-out visitors can look, not listen."""
+    """Balance, plans, and usage. Signed-out visitors can look, not listen."""
     cfg = load_voice_config(config)
     available = voice_enabled()
-    plan = cfg.plan.as_dict()
     checkout_available = stripe_secret() is not None
     checkout_test_mode = stripe_is_test_mode()
+    base: dict[str, Any] = {
+        "voice": available,
+        "checkout_test_mode": checkout_test_mode,
+        "voices": cfg.choices(),
+        # Single source of truth for any frontend: every plan with its
+        # name, price, monthly characters, and features.
+        "plans": cfg.plans_list(),
+        "unit_ceilings": dict(UNIT_CEILINGS),
+    }
     if actor is None:
         return {
+            **base,
             "signed_in": False,
-            "voice": available,
             "owner_unlimited": False,
             "subscribed": False,
             "checkout_available": checkout_available,
-            "checkout_test_mode": checkout_test_mode,
-            "max_chars_per_request": cfg.max_chars_per_request,
-            "voices": cfg.choices(),
-            "plan": plan,
+            "plan": cfg.plan.as_dict(),
             "message": (
                 "Create a free account to hear Henad. Reading the site in text stays free."
             ),
         }
     store = voice_store()
+    global_status = _global_status(store, cfg)
     if actor.is_owner:
         return {
+            **base,
             "signed_in": True,
             "role": "owner",
-            "voice": available,
             "owner_unlimited": True,
             "subscribed": False,
             "checkout_available": False,
-            "checkout_test_mode": checkout_test_mode,
-            "max_chars_per_request": cfg.max_chars_per_request,
-            "voices": cfg.choices(),
-            "plan": plan,
+            "plan": cfg.plan.as_dict(),
             "balance": None,
+            "global": global_status,
             "message": "The owner account is unlimited.",
             "usage": [],
         }
     row = _member_row(store, actor, cfg)
     sub = current_plan(store, cfg, actor.user_id)
     subscribed = bool(sub and sub["active"])
+    own_plan = _plan_for_row(cfg, sub) if subscribed else cfg.plan
     plan_left = sub["allowance_remaining"] if subscribed and sub else 0
-    day = utc_day()
     if subscribed:
-        message = f"{cfg.plan.name} includes Henad's voice. Text is always free."
+        message = f"{own_plan.name} includes Henad's voice. Text is always free."
     else:
+        plus, pro = cfg.paid_plans[0], cfg.paid_plans[-1]
         message = (
-            f"Text on Henad is always free. {cfg.plan.name} adds Henad's voice: "
-            f"{cfg.plan.monthly_chars:,} characters every month."
+            "Text on Henad is always free. Your free account includes a one-time "
+            f"{cfg.free_chars:,}-character voice trial. {plus.name} "
+            f"(${plus.price_usd:.0f}/month) adds {plus.monthly_chars:,} voice "
+            f"characters every month; {pro.name} (${pro.price_usd:.0f}/month) "
+            f"adds {pro.monthly_chars:,}."
         )
     return {
+        **base,
         "signed_in": True,
         "role": "member",
-        "voice": available,
         "owner_unlimited": False,
         "subscribed": subscribed,
         "subscription": _plan_summary(sub),
         "checkout_available": checkout_available and not subscribed,
-        "checkout_test_mode": checkout_test_mode,
-        "max_chars_per_request": cfg.max_chars_per_request,
-        "voices": cfg.choices(),
-        "plan": plan,
+        "plan": own_plan.as_dict(),
         "balance": {
             "free": row["free_remaining"],
             "purchased": row["purchased_remaining"],
@@ -498,27 +597,38 @@ def voice_status(actor: Actor | None, config: dict[str, Any] | None) -> dict[str
             "total": row["free_remaining"] + row["purchased_remaining"] + plan_left,
             "spent": row["spent"],
         },
-        "daily": {
-            "used": store.daily_chars(day),
-            "limit": cfg.daily_char_limit,
-        },
+        "global": global_status,
         "usage": store.usage_history(actor.user_id, 20),
         "message": message,
     }
 
 
-def _out_of_voice(cfg: VoiceConfig, sub: dict[str, Any] | None) -> str:
+def _out_of_voice(
+    cfg: VoiceConfig, sub: dict[str, Any] | None, plan: VoicePlan | None = None
+) -> str:
     if sub is not None:
+        own = plan or _plan_for_row(cfg, sub)
         renews = str(sub.get("period_end") or "")[:10]
         when = f" It renews on {renews}." if renews else ""
+        upgrade = ""
+        if own.id == "plus":
+            pro = plan_by_id(cfg.plans, "pro")
+            if pro is not None:
+                upgrade = (
+                    f" Or move to {pro.name} (${pro.price_usd:.0f}/month, "
+                    f"{pro.monthly_chars:,} characters a month) for more voice now."
+                )
         return (
-            f"You have used this month's {cfg.plan.monthly_chars:,} characters of "
-            f"Henad's voice.{when} Text on Henad stays free."
+            f"You have used this month's {own.monthly_chars:,} characters of "
+            f"Henad's voice on {own.name}.{when}{upgrade} Text on Henad stays free."
         )
+    plus, pro = cfg.paid_plans[0], cfg.paid_plans[-1]
     return (
-        "You are out of free Henad voice. Subscribe to "
-        f"{cfg.plan.name} (${cfg.plan.price_usd:.0f}/month) and voice is included. "
-        "Text on Henad stays free."
+        "Your free voice trial is used up, so voice stops here and text takes "
+        f"over. Text on Henad stays free. {plus.name} "
+        f"(${plus.price_usd:.0f}/month) includes {plus.monthly_chars:,} voice "
+        f"characters every month, and {pro.name} (${pro.price_usd:.0f}/month) "
+        f"includes {pro.monthly_chars:,}."
     )
 
 
@@ -529,16 +639,40 @@ def _unavailable_voice() -> WorkspaceError:
     )
 
 
+def _count_global(
+    store: VoiceStore, cfg: VoiceConfig, chars: int, *, paid_chars: int
+) -> None:
+    """Count a fresh synthesis globally; warn the owner once at the threshold."""
+    before = _budget_snapshot(store, cfg)
+    period = str(before["period_start"])
+    after_used = store.add_global_chars(period, chars, paid_chars=paid_chars)
+    if before["used"] < int(before["warn_at"]) <= after_used:
+        if store.record_budget_warning(period, after_used, int(before["cap"])):
+            logger.warning(
+                "voice global budget at %s%%: %s of %s chars in window %s",
+                cfg.global_warn_percent,
+                after_used,
+                before["cap"],
+                period,
+            )
+
+
 def speak(
     actor: Actor,
     text: str,
     config: dict[str, Any] | None,
     voice: str | None = None,
+    unit_id: str | None = None,
+    unit_kind: str | None = None,
 ) -> dict[str, Any]:
-    """Synthesize (or replay) audio, charging member credit only on a fresh call.
+    """Synthesize (or replay) audio, charging only on a fresh ElevenLabs call.
 
-    ``voice`` picks Henad (the default) or the second voice. Both draw on the same
-    character balance, and each voice has its own cached clips.
+    ``voice`` picks Henad (the default) or the second voice; both draw on the
+    same balance. A *unit* (one reply, one dual-host run, one live exchange)
+    is checked once when it starts: at zero balance (or at the global soft
+    limit) no voice starts, but a started unit keeps playing past zero up
+    to its per-unit ceiling, finishing its current sentence at the ceiling.
+    Characters are counted globally only when actually sent to ElevenLabs.
     """
     cfg = load_voice_config(config)
     chosen = cfg.voice_id_for(voice)
@@ -546,8 +680,6 @@ def speak(
         raise WorkspaceError(422, "Pick Henad or " + cfg.alt_voice_name + ".")
     after_dark = voice == AFTER_DARK_KEY
     if after_dark:
-        # Owner powers only (owner account + fresh second factor, or the
-        # local owner), enforced here as well as in the Worker.
         if not actor.is_owner:
             raise WorkspaceError(403, "Owner only.")
         cfg = replace(
@@ -565,25 +697,18 @@ def speak(
     else:
         cfg = replace(cfg, voice_id=chosen)
     _require_available(cfg)
-    cleaned = truncate_speech(speech_text(text), cfg.max_chars_per_request)
+    cleaned = speech_text(text)
     if not cleaned:
         raise WorkspaceError(422, "Text to speak must not be empty.")
     if after_dark and explicit_for_voice(cleaned):
         raise WorkspaceError(422, "That reply is text-only.")
-    if len(cleaned) > cfg.max_chars_per_request:
-        raise WorkspaceError(
-            422,
-            "Voice requests are limited to "
-            f"{cfg.max_chars_per_request} characters. This one is {len(cleaned)}.",
-        )
+    kind = normalize_unit_kind(unit_kind)
+    ceiling = unit_ceiling(kind)
     store = voice_store()
     digest = _cache_digest(cfg, cleaned)
     try:
         cached = store.cache_get(digest)
         if cached is not None:
-            # Same text, same audio: the owner pays nothing twice and neither do visitors.
-            # Timing cached beside the clip replays with it; clips cached
-            # before timing existed simply report none and are estimated.
             cached_alignment: dict[str, Any] | None = None
             try:
                 raw_alignment = store.cache_get_alignment(digest)
@@ -601,91 +726,140 @@ def speak(
                 "alignment": cached_alignment,
                 "balance": None if actor.is_owner else store.account(actor.user_id),
             }
-        day = utc_day()
-        subscribed = False
-        if actor.is_owner:
-            balance = None
-        else:
-            row = _member_row(store, actor, cfg)
-            sub = current_plan(store, cfg, actor.user_id)
-            subscribed = bool(sub and sub["active"])
-            plan_left = sub["allowance_remaining"] if subscribed and sub else 0
-            # Subscribers pay for their own voice, so the site-wide daily cap
-            # that protects the free tier never gets in their way.
-            if cfg.daily_char_limit and not subscribed:
-                if store.daily_chars(day) + len(cleaned) > cfg.daily_char_limit:
-                    raise WorkspaceError(
-                        429,
-                        "The site's daily Henad voice budget is spent. Try again tomorrow. "
-                        "Text stays free.",
-                    )
-                if len(cleaned) > cfg.daily_char_limit:
-                    raise WorkspaceError(
-                        422,
-                        "The request is longer than the site's daily Henad voice budget.",
-                    )
-            total = row["free_remaining"] + row["purchased_remaining"] + plan_left
-            if total < len(cleaned):
-                raise WorkspaceError(
-                    402, _out_of_voice(cfg, sub if subscribed else None)
+        budget = _budget_snapshot(store, cfg)
+        unit_row: dict[str, Any] | None = None
+        if unit_id:
+            unit_row = store.unit(unit_id, actor.user_id)
+        starting = unit_row is None
+        sub_start: dict[str, Any] | None = None
+        if not actor.is_owner:
+            sub_start = current_plan(store, cfg, actor.user_id)
+        paid_funded = bool(
+            sub_start
+            and sub_start["active"]
+            and int(sub_start["allowance_remaining"]) > 0
+        )
+        if starting:
+            # The one balance check for the whole unit. Paid users start
+            # against the capacity their allowance adds, so free use of the
+            # base pool never pauses them; everyone else starts against
+            # the base pool's start limit.
+            if paid_funded:
+                if (
+                    budget["paid_used"] >= budget["paid_allowances"]
+                    or budget["used"] >= budget["cap"]
+                ):
+                    raise WorkspaceError(429, _global_budget_message(cfg))
+            elif budget["base_used"] >= budget["start_limit_base"]:
+                raise WorkspaceError(429, _global_budget_message(cfg))
+            if not actor.is_owner:
+                row = _member_row(store, actor, cfg)
+                subscribed = bool(sub_start and sub_start["active"])
+                plan_left = (
+                    sub_start["allowance_remaining"] if subscribed and sub_start else 0
                 )
+                total = row["free_remaining"] + row["purchased_remaining"] + plan_left
+                if total <= 0:
+                    raise WorkspaceError(
+                        402,
+                        _out_of_voice(cfg, sub_start if subscribed else None),
+                    )
+            if unit_id:
+                unit_row = store.start_unit(unit_id, actor.user_id, kind, ceiling)
+        else:
+            # In progress: start limits and the balance no longer apply,
+            # but the cap (and each pool's end, reserve included) is hard.
+            reserve = cfg.global_base_pool - cfg.global_start_limit
+            if paid_funded or (sub_start and sub_start["active"]):
+                if (
+                    budget["paid_used"] >= budget["paid_allowances"] + reserve
+                    or budget["used"] >= budget["cap"]
+                ):
+                    raise WorkspaceError(429, _global_budget_message(cfg))
+            elif (
+                budget["base_used"] >= cfg.global_base_pool
+                or budget["used"] >= budget["cap"]
+            ):
+                raise WorkspaceError(429, _global_budget_message(cfg))
+            ceiling = int(unit_row["ceiling"]) if unit_row else ceiling
+        already = int(unit_row["chars"]) if unit_row else 0
+        remaining = ceiling - already
+        if remaining <= 0:
+            raise WorkspaceError(402, _out_of_voice(cfg, None))
+        spoken_text = cleaned
+        truncated = False
+        if len(cleaned) > remaining:
+            spoken_text = limit_to_ceiling(cleaned, remaining)
+            truncated = True
+        if not spoken_text:
+            raise WorkspaceError(422, "Text to speak must not be empty.")
+    except WorkspaceError:
+        raise
     except (SqlError, StorageError) as exc:
         raise _unavailable_voice() from exc
     if synthesize_speech is _SYNTHESIZE_SPEECH:
-        audio, alignment = synthesize_speech_with_alignment(cleaned, cfg)
+        audio, alignment = synthesize_speech_with_alignment(spoken_text, cfg)
     else:
-        audio, alignment = synthesize_speech(cleaned, cfg), None
+        audio, alignment = synthesize_speech(spoken_text, cfg), None
+    chars = len(spoken_text)
     try:
         store.cache_put(digest, audio)
         if alignment is not None:
             store.cache_put_alignment(digest, json.dumps(alignment).encode("utf-8"))
+        if unit_id:
+            store.add_unit_chars(unit_id, actor.user_id, chars)
         if actor.is_owner:
+            _count_global(store, cfg, chars, paid_chars=0)
             store.record_usage(
-                actor.user_id,
-                SPEAK_USAGE_KIND,
-                len(cleaned),
-                cached=False,
-                balance=None,
+                actor.user_id, SPEAK_USAGE_KIND, chars, cached=False, balance=None
             )
             return {
                 "audio": audio,
                 "cached": False,
-                "chars": len(cleaned),
-                "text": cleaned,
+                "chars": chars,
+                "text": spoken_text,
                 "alignment": alignment,
                 "balance": None,
+                "truncated": truncated,
+                "unit_kind": kind,
             }
-        # A subscriber's monthly allowance goes first, then the free allowance.
-        from_plan = store.spend_plan(actor.user_id, len(cleaned)) if subscribed else 0
-        remainder = len(cleaned) - from_plan
+        sub = current_plan(store, cfg, actor.user_id)
+        subscribed = bool(sub and sub["active"])
+        # A started unit may run past zero: spend what is left, plan first,
+        # then the free trial, and let the balance land on zero. The part
+        # the plan paid for is backed by the capacity that plan adds.
+        remainder = chars
+        paid_chars = 0
+        if subscribed:
+            paid_chars = store.spend_plan(actor.user_id, remainder)
+            remainder -= paid_chars
+        _count_global(store, cfg, chars, paid_chars=paid_chars)
         balance = store.account(actor.user_id)
-        if remainder:
-            spent = store.spend(actor.user_id, remainder)
-            if spent is None:  # pragma: no cover - the check above makes this a race
-                raise WorkspaceError(402, _out_of_voice(cfg, None))
-            balance = spent
-        if not subscribed:
-            store.add_daily_chars(day, len(cleaned))
+        if remainder > 0:
+            balance, _taken = store.spend_up_to(actor.user_id, remainder)
         store.record_usage(
-            actor.user_id, SPEAK_USAGE_KIND, len(cleaned), cached=False, balance=balance
+            actor.user_id, SPEAK_USAGE_KIND, chars, cached=False, balance=balance
         )
         return {
             "audio": audio,
             "cached": False,
-            "chars": len(cleaned),
-            "text": cleaned,
+            "chars": chars,
+            "text": spoken_text,
             "alignment": alignment,
             "balance": balance,
+            "truncated": truncated,
+            "unit_kind": kind,
         }
     except (SqlError, StorageError):
-        # The audio is ready; a cache or ledger write should not drop the reply.
         return {
             "audio": audio,
             "cached": False,
-            "chars": len(cleaned),
-            "text": cleaned,
+            "chars": chars,
+            "text": spoken_text,
             "alignment": alignment,
             "balance": None,
+            "truncated": truncated,
+            "unit_kind": kind,
         }
 
 
@@ -761,10 +935,16 @@ def _safe_stripe_message(exc: stripe.StripeError) -> str:
 
 
 def create_checkout(
-    actor: Actor, config: dict[str, Any] | None, base_url: str
+    actor: Actor,
+    config: dict[str, Any] | None,
+    base_url: str,
+    plan_id: str | None = None,
 ) -> dict[str, Any]:
-    """One Subscribe button, one Stripe Checkout. Nothing else is sold."""
+    """A Subscribe button per paid plan, each one Stripe Checkout (inline price)."""
     cfg = load_voice_config(config)
+    plan = plan_by_id(cfg.plans, plan_id) if plan_id else cfg.plan
+    if plan is None or plan.price_usd <= 0:
+        raise WorkspaceError(422, "Pick Henad Plus or Henad Pro.")
     if actor.is_owner:
         raise WorkspaceError(409, "The owner account already has unlimited voice.")
     secret = stripe_secret()
@@ -772,7 +952,7 @@ def create_checkout(
         return {
             "available": False,
             "detail": (
-                f"Subscribing to {cfg.plan.name} is coming soon. "
+                f"Subscribing to {plan.name} is coming soon. "
                 "Text on the site stays free."
             ),
         }
@@ -783,15 +963,16 @@ def create_checkout(
     except (SqlError, StorageError) as exc:
         raise _unavailable_voice() from exc
     if sub is not None and sub["active"]:
+        current = _plan_for_row(cfg, sub)
         raise WorkspaceError(
-            409, f"You are already subscribed to {cfg.plan.name}. Voice is included."
+            409, f"You are already subscribed to {current.name}. Voice is included."
         )
-    session = create_checkout_session(cfg.plan, actor, secret, base_url)
+    session = create_checkout_session(plan, actor, secret, base_url)
     return {
         "available": True,
         "id": session["id"],
         "url": session["url"],
-        "plan": cfg.plan.as_dict(),
+        "plan": plan.as_dict(),
     }
 
 

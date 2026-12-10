@@ -437,12 +437,49 @@
           );
         }
       }
+      const vb = data.voice_budget || {};
+      const elq = data.elevenlabs || {};
+      const fmt = (value) => Number(value || 0).toLocaleString("en-US");
+      const voiceBanner = vb.warning
+        ? el("p", { class: "nx-msg nx-err", text: `Voice budget warning: ${fmt(vb.used)} of ${fmt(vb.cap)} characters used this month (past ${vb.warn_percent || 80}%). New voice stops starting at ${fmt(vb.limit)}; it resets ${vb.resets_on || "next month"}.` })
+        : null;
+      const quotaBanner =
+        elq.status === "missing_permission"
+          ? el("p", { class: "nx-msg nx-err", text: "ElevenLabs quota cannot be read: the API key lacks the user_read permission. Grant user_read to the key to enable the daily quota check." })
+          : elq.warn_80 || elq.projected_over || elq.status === "billing_error" || elq.status === "quota_error"
+            ? el("p", { class: "nx-msg nx-err", text: `ElevenLabs warning: ${elq.detail || `${fmt(elq.character_count)} of ${fmt(elq.character_limit)} characters used${elq.projected_over ? "; projected month-end or committed allowances exceed the limit — upgrade or top up" : ""}.`}` })
+            : null;
+      const quotaText =
+        elq.status === "ok"
+          ? `ElevenLabs account: ${fmt(elq.character_count)} of ${fmt(elq.character_limit)} characters (${elq.used_percent ?? "?"}%, tier ${elq.tier || "unknown"}), resets ${elq.next_reset ? new Date(elq.next_reset).toLocaleDateString() : "unknown"}. Checked ${elq.checked_at ? new Date(elq.checked_at).toLocaleString() : "never"}.`
+          : `ElevenLabs quota: ${elq.detail || elq.status || "not checked yet."}`;
+      const quotaCheck = el("button", {
+        class: "btn secondary btn-small",
+        type: "button",
+        text: "Check ElevenLabs quota now",
+        on: {
+          click: async (event) => {
+            event.target.disabled = true;
+            await call("/owner/elevenlabs", { method: "POST", body: "{}" });
+            const fresh = await call("/owner/usage?days=30");
+            if (fresh.ok) draw(fresh.data);
+          },
+        },
+      });
       body.replaceChildren(
         el("p", { class: "hint", text: "Last 30 days. Counts only — no one's personal info." }),
+        voiceBanner,
+        quotaBanner,
+        el("section", { class: "nx-section" }, [
+          el("h3", { text: "Voice budget" }),
+          el("p", { class: "hint", text: `This month: ${fmt(vb.used)} characters sent to ElevenLabs (base pool ${fmt(vb.base_used)}, paid allowances ${fmt(vb.paid_used)} of ${fmt(vb.paid_allowances)} from ${vb.paid_subscriptions || 0} paid subscriptions). Cap ${fmt(vb.cap)}; new voice stops starting at ${fmt(vb.limit)}; resets ${vb.resets_on || ""}.` }),
+          el("p", { class: "hint", text: quotaText }),
+          el("div", { class: "nx-row" }, [quotaCheck]),
+        ]),
         el("div", { class: "nx-tiles" }, [
           tile("accounts", totals.accounts || 0),
           tile("active this week", totals.active_7d || 0),
-          tile("Plus subscribers", subs.active || 0),
+          tile("Paid subscribers", subs.active || 0),
           tile("new subscribers", subs.new_in_range || 0),
           tile("canceled", (subs.canceled_in_range || 0) + (subs.canceling ? ` (+${subs.canceling} ending)` : "")),
           tile("AI + voice cost (rough)", money((totals.ai_cost_usd || 0) + (totals.voice_cost_usd || 0))),

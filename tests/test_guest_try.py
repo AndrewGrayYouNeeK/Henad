@@ -77,7 +77,9 @@ def test_homepage_is_lean_and_presets_and_tools_moved(client):
     assert "3 free text messages" in html
     assert "$9 a month" in html
     assert "5,000 characters of voice" in html
-    assert "40,000 voice characters" in html or "40,000 characters" in html
+    assert "60,000 voice characters" in html or "60,000 characters" in html
+    assert "$19 a month" in html
+    assert "150,000 characters" in html
 
 
 def test_tools_page_keeps_presets_and_heavy_tools(client):
