@@ -38,6 +38,7 @@ from src.workspace.service import (
     predict_starter,
     rename_dataset,
     replace_dataset,
+    reset_personal_model,
     resolve_actor,
     signup,
     update_config,
@@ -187,6 +188,16 @@ def workspace_starter_train(
     actor = _actor(request, authorization)
     config = _app_config()
     return _call(lambda: enqueue_starter(actor, starter_id, config))
+
+
+@router.post("/workspace/personal-model/reset", tags=["workspace"])
+def workspace_reset_personal_model(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Wipe only the caller's own trained-model state; shared models stay."""
+    actor = _actor(request, authorization)
+    return _call(lambda: reset_personal_model(actor))
 
 
 @router.get("/workspace/datasets", tags=["workspace"])

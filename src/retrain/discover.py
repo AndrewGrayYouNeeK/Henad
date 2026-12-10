@@ -121,11 +121,37 @@ def _load_path(path: Path, root: Path) -> tuple[DatasetSpec | None, str | None]:
     try:
         if not _is_enabled(loaded):
             return None, None
+        _reject_workspace_data(loaded)
         dataset_id = _dataset_id(loaded, path)
         fetch = resolve_fetch(loaded, dataset_id, path.stem, root)
     except ValueError as exc:
         return None, f"{path}: {exc}"
     return DatasetSpec(dataset_id, path, root, fetch), None
+
+
+def _reject_workspace_data(cfg: dict[str, Any]) -> None:
+    """Never retrain the shared champions on per-user workspace data.
+
+    User uploads and trained checkpoints live under workspace object keys
+    (``users/<id>/…``) and the local workspace directory (``data/workspaces``).
+    A config pointing there is excluded with an error, so member data can
+    only reach the main model when the owner deliberately copies it into a
+    repo dataset and commits that config — never automatically.
+    """
+    data = cfg.get("data")
+    if not isinstance(data, dict):
+        return
+    raw = data.get("path")
+    if not isinstance(raw, str) or not raw.strip():
+        return
+    parts = [
+        part for part in raw.replace("\\", "/").split("/") if part not in {"", "."}
+    ]
+    if "workspaces" in parts or (parts and parts[0] == "users"):
+        raise ValueError(
+            "data.path points at per-user workspace data; "
+            "shared retraining only uses datasets committed to the repo."
+        )
 
 
 def _is_enabled(cfg: dict[str, Any]) -> bool:

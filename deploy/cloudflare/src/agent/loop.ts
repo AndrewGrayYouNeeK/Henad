@@ -20,6 +20,7 @@ import {
   liteScope,
   LIMIT_NOTICE,
   LITE_RESERVE_NEURONS,
+  replyModeNote,
   resolveAiCaps,
   resolveLiteModels,
   resolveChatModels,
@@ -34,6 +35,7 @@ import {
   type AiLike,
   type ChatMode,
   type D1Like,
+  type ReplyMode,
 } from "../live/ai";
 import { detectMarketKind, isWeatherAsk } from "../live/kind";
 import { routeClearIntent } from "./intent";
@@ -148,6 +150,8 @@ export type AgentLoopDeps = {
   extraSystem?: string;
   /** Hard cap on output tokens for every model call this turn (the co-host's short opener). */
   maxAnswerTokens?: number;
+  /** Fast / Expert pace from the composer switch; null keeps legacy behaviour. */
+  replyMode?: ReplyMode | null;
   /**
    * Answer from the model alone, with no tool calls (the co-host's opener and
    * follow-up note: Henad fetches the live data, so she does not re-fetch it).
@@ -354,13 +358,18 @@ export function buildAgentInputs(options: {
   host?: HostId;
   /** Never let a call write more than this many tokens. */
   maxTokensCap?: number;
+  /** Answer-step budget (Expert raises it above AGENT_ANSWER_MAX_TOKENS). */
+  answerBudget?: number;
+  /** Fast / Expert pace; Expert asks supporting models for deeper reasoning. */
+  replyMode?: ReplyMode | null;
 }): Record<string, unknown> {
   const { model, system, question, history, toolNotes, mode, allowTools } = options;
   const prior = historyForModel(history, options.host);
+  const answerBudget = options.answerBudget ?? AGENT_ANSWER_MAX_TOKENS;
   const budget = options.multiStep
-    ? Math.max(AGENT_PLAN_STEP_MAX_TOKENS, toolNotes.length ? AGENT_ANSWER_MAX_TOKENS : 0)
+    ? Math.max(AGENT_PLAN_STEP_MAX_TOKENS, toolNotes.length ? answerBudget : 0)
     : toolNotes.length
-      ? AGENT_ANSWER_MAX_TOKENS
+      ? answerBudget
       : AGENT_STEP_MAX_TOKENS;
   const maxTokens = options.maxTokensCap && options.maxTokensCap > 0 ? Math.min(budget, options.maxTokensCap) : budget;
   if (usesResponsesApi(model)) {
@@ -376,7 +385,7 @@ export function buildAgentInputs(options: {
     // that field; the JSON protocol in the system prompt is the tool channel.
     return {
       input,
-      reasoning: { effort: "low" },
+      reasoning: { effort: options.replyMode === "expert" ? "medium" : "low" },
       max_output_tokens: maxTokens,
     };
   }
@@ -395,6 +404,9 @@ export function buildAgentInputs(options: {
   if (allowTools) inputs.tools = toolsForChatCompletions();
   inputs.temperature = mode === "unhinged" ? 0.9 : NORMAL_TEMPERATURE;
   Object.assign(inputs, chatModelExtras(model));
+  if (options.replyMode === "expert" && inputs.reasoning_effort === "low") {
+    inputs.reasoning_effort = "medium";
+  }
   return inputs;
 }
 
@@ -521,6 +533,9 @@ async function runModelStep(
     multiStep,
     host: deps.host,
     maxTokensCap: deps.maxAnswerTokens,
+    answerBudget:
+      deps.replyMode === "expert" ? 900 : deps.replyMode === "fast" ? 320 : undefined,
+    replyMode: deps.replyMode ?? null,
   });
   const raw = await deps.ai.run(model, inputs);
   const text = extractModelText(raw);
@@ -1028,7 +1043,8 @@ export async function runAgentTurn(
   const sanitize = (text: string) => sanitizeAgentAnswer(text, host);
   const finalText = (raw: unknown) => finalAnswerText(raw, host);
   const extraSystem = deps.extraSystem?.trim() ? `\n\n${deps.extraSystem.trim()}` : "";
-  const system = `${promptForModel(agentSystemPrompt(mode, allowTools, deps.memoryPrompt, host), host, models.primary)}\n\n${todayNote(deps.now)}${extraSystem}`;
+  const paceNote = replyModeNote(deps.replyMode ?? null);
+  const system = `${promptForModel(agentSystemPrompt(mode, allowTools, deps.memoryPrompt, host), host, models.primary)}\n\n${todayNote(deps.now)}${extraSystem}${paceNote ? `\n\n${paceNote}` : ""}`;
   const toolNotes: string[] = [];
   const toolLog: Array<Record<string, unknown>> = [];
   const toolsUsed: string[] = [];

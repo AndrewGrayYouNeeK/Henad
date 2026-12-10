@@ -387,6 +387,121 @@ def test_training_queue_cannot_touch_another_user_or_the_owner(workspace_client)
     assert [row["id"] for row in owners] == ["owner"]
 
 
+def test_personal_model_reset_only_wipes_callers_private_state(workspace_client):
+    client, root = workspace_client
+    store = runtime.store
+    assert store is not None
+    starter_bytes_before = (
+        REPO_ROOT / "starters" / "models" / "weather.pt"
+    ).read_bytes()
+
+    def seed_private(email: str, tag: str) -> str:
+        user = store.user_by_email(email)
+        assert user is not None
+        user_id = str(user["id"])
+        model_id = f"mdl_reset_{tag}"
+        key = f"users/{user_id}/models/{model_id}.pt"
+        store.put_blob(key, f"private-{tag}".encode())
+        store.insert_model(
+            {
+                "id": model_id,
+                "user_id": user_id,
+                "name": f"My model {tag}",
+                "object_key": key,
+                "shared": 0,
+                "starter_id": None,
+                "config_json": "{}",
+                "metrics_json": None,
+                "job_id": None,
+                "created_at": "2026-01-01T00:00:00+00:00",
+            }
+        )
+        return model_id
+
+    _signup(client, "reset.a@example.com")
+    a_upload = client.post(
+        "/workspace/datasets?name=mine.csv",
+        content=_numeric_csv(),
+        headers={"Content-Type": "text/csv"},
+    )
+    assert a_upload.status_code == 201, a_upload.text
+    a_model = seed_private("reset.a@example.com", "a")
+    _signup(client, "reset.b@example.com")
+    b_model = seed_private("reset.b@example.com", "b")
+
+    # Unauthenticated calls cannot reset anything.
+    client.cookies.clear()
+    assert client.post("/workspace/personal-model/reset").status_code == 401
+
+    _login(client, "reset.a@example.com")
+    reset = client.post("/workspace/personal-model/reset")
+    assert reset.status_code == 200, reset.text
+    body = reset.json()
+    assert body["status"] == "reset"
+    assert body["shared_untouched"] is True
+    assert body["removed"]["models"] == 1
+    assert body["removed"]["datasets"] == 1
+
+    a_models = client.get("/workspace/models").json()["models"]
+    assert a_models and all(model["shared"] for model in a_models)
+    assert all(model["id"] != a_model for model in a_models)
+    a_datasets = client.get("/workspace/datasets").json()["datasets"]
+    assert a_datasets and all(dataset["shared"] for dataset in a_datasets)
+    # A second reset is a no-op: the personal model is already blank.
+    again = client.post("/workspace/personal-model/reset").json()
+    assert again["removed"]["models"] == 0
+    assert again["removed"]["datasets"] == 0
+
+    # The other account's private model and blob survive untouched.
+    _login(client, "reset.b@example.com")
+    b_models = client.get("/workspace/models").json()["models"]
+    assert any(model["id"] == b_model and not model["shared"] for model in b_models)
+    b_user = store.user_by_email("reset.b@example.com")
+    assert b_user is not None
+    assert store.get_blob(f"users/{b_user['id']}/models/{b_model}.pt") == b"private-b"
+
+    # Shared starter weights are byte-identical after both resets.
+    assert (
+        REPO_ROOT / "starters" / "models" / "weather.pt"
+    ).read_bytes() == starter_bytes_before
+    with _db(root) as connection:
+        shared = connection.execute(
+            "SELECT COUNT(*) AS n FROM models WHERE shared = 1"
+        ).fetchone()
+    assert int(shared["n"]) > 0
+
+
+def test_shared_retrain_never_discovers_workspace_data(tmp_path: Path):
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "sneaky.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "model": {"name": "time_series_transformer"},
+                "training": {"epochs": 1},
+                "data": {
+                    "source": "csv",
+                    "path": "data/workspaces/objects/users/usr_x/datasets/dst_y",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (config_dir / "ok.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "model": {"name": "time_series_transformer"},
+                "training": {"epochs": 1},
+                "data": {"source": "csv", "path": "data/temps.csv"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    specs, errors = discover(config_dir)
+    assert [spec.id for spec in specs] == ["ok"]
+    assert any("workspace" in error for error in errors)
+
+
 def _numeric_csv(
     column: str = "temp", rows: int = 40, extra: list[str] | None = None
 ) -> bytes:

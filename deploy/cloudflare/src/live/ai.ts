@@ -40,7 +40,44 @@ export const PER_IP_DAILY_NEURONS = 3200;
 export const PRIMARY_RESERVE_NEURONS = 80;
 export const FALLBACK_RESERVE_NEURONS = 20;
 export const RESERVE_NEURONS = PRIMARY_RESERVE_NEURONS;
-export const MAX_OUTPUT_TOKENS = 160;
+/**
+ * Output-token caps by reply pace (see `reply_mode` on the chat APIs).
+ * The old plain-live cap was 160, which cut normal answers mid-sentence.
+ * Fast stays short; Expert (and legacy clients that send no pace) get room
+ * for a full answer. These are ceilings, not targets: models stop when the
+ * answer is done, and the daily neuron safety cap (25,000/day, ~$5/month
+ * past the included allocation) still bounds total spend either way.
+ */
+export const FAST_MAX_OUTPUT_TOKENS = 320;
+export const EXPERT_MAX_OUTPUT_TOKENS = 800;
+export const MAX_OUTPUT_TOKENS = EXPERT_MAX_OUTPUT_TOKENS;
+
+/** Reply pace from the Grok-style Fast / Expert switch. */
+export type ReplyMode = "fast" | "expert";
+
+/**
+ * Parse `reply_mode`. Anything else (including a missing field) is `null`,
+ * the legacy pace: old clients keep the exact behaviour they had before.
+ */
+export function parseReplyMode(value: unknown): ReplyMode | null {
+  if (value === "fast" || value === "expert") return value;
+  return null;
+}
+
+export function maxOutputTokensFor(replyMode: ReplyMode | null): number {
+  return replyMode === "fast" ? FAST_MAX_OUTPUT_TOKENS : EXPERT_MAX_OUTPUT_TOKENS;
+}
+
+/** Extra system-prompt line that makes the pace change how the model writes. */
+export function replyModeNote(replyMode: ReplyMode | null): string {
+  if (replyMode === "fast") {
+    return "Reply pace: Fast. Be brief: lead with the answer in one to three short sentences and stop. No lists, no extras, no follow-up offers.";
+  }
+  if (replyMode === "expert") {
+    return "Reply pace: Expert. Give the fuller answer: cover the key reasoning, the main caveat or alternative, and a useful next step when there is one. Still lead with the answer and stay plain-spoken.";
+  }
+  return "";
+}
 export const PRIMARY_INPUT_NEURONS_PER_M = 31818;
 export const PRIMARY_OUTPUT_NEURONS_PER_M = 68182;
 export const FALLBACK_INPUT_NEURONS_PER_M = 4119;
@@ -655,15 +692,17 @@ export function chatInputs(
   system: string,
   content: string,
   mode: ChatMode,
+  replyMode: ReplyMode | null = null,
 ): Record<string, unknown> {
+  const maxTokens = maxOutputTokensFor(replyMode);
   if (usesResponsesApi(model)) {
     return {
       input: [
         { role: "system", content: system },
         { role: "user", content },
       ],
-      reasoning: { effort: "low" },
-      max_output_tokens: MAX_OUTPUT_TOKENS,
+      reasoning: { effort: replyMode === "expert" ? "medium" : "low" },
+      max_output_tokens: maxTokens,
     };
   }
   const inputs: Record<string, unknown> = {
@@ -671,10 +710,13 @@ export function chatInputs(
       { role: "system", content: system },
       { role: "user", content },
     ],
-    max_tokens: MAX_OUTPUT_TOKENS,
+    max_tokens: maxTokens,
   };
   inputs.temperature = mode === "unhinged" ? UNHINGED_TEMPERATURE : NORMAL_TEMPERATURE;
   Object.assign(inputs, chatModelExtras(model));
+  if (replyMode === "expert" && inputs.reasoning_effort === "low") {
+    inputs.reasoning_effort = "medium";
+  }
   return inputs;
 }
 
@@ -726,8 +768,9 @@ async function completeChat(
   system: string,
   content: string,
   mode: ChatMode,
+  replyMode: ReplyMode | null = null,
 ): Promise<{ text: string; neurons: number; modelId: string }> {
-  const result = await ai.run(model, chatInputs(model, system, content, mode));
+  const result = await ai.run(model, chatInputs(model, system, content, mode, replyMode));
   const text = extractModelText(result);
   if (!text) throw new Error("empty model response");
   const prompt = `${system}\n${content}`;
@@ -740,14 +783,16 @@ export async function runChatModel(
   mode: ChatMode = "normal",
   facts = "",
   models: { primary?: string; fallback?: string } = {},
+  replyMode: ReplyMode | null = null,
 ): Promise<{ text: string; neurons: number; modelId: string }> {
   const clean = sanitizeQuestion(question);
   const content = userContent(clean, facts, mode);
-  const system = systemPromptFor(mode);
+  const note = replyModeNote(replyMode);
+  const system = note ? `${systemPromptFor(mode)}\n\n${note}` : systemPromptFor(mode);
   const primary = models.primary?.trim() || PRIMARY_MODEL;
   const fallback = models.fallback?.trim() || FALLBACK_MODEL;
   try {
-    return await completeChat(ai, primary, system, content, mode);
+    return await completeChat(ai, primary, system, content, mode, replyMode);
   } catch (error) {
     if (fallback === primary) throw error;
     const details = errorDetails(error);
@@ -760,7 +805,7 @@ export async function runChatModel(
       }),
     );
   }
-  return completeChat(ai, fallback, system, content, mode);
+  return completeChat(ai, fallback, system, content, mode, replyMode);
 }
 
 export { CAP_MESSAGE };

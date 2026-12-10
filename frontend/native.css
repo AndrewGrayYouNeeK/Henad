@@ -64,3 +64,10 @@
 .native-app .chip {
   min-height: 44px;
 }
+
+/* Premium is not sold in the native apps yet (no in-app purchase), so the
+ * Get Premium entry and plans popup stay out of the apps entirely. */
+.native-app .premium-entry,
+.native-app #premium-modal {
+  display: none !important;
+}

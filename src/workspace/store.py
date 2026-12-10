@@ -681,6 +681,68 @@ class WorkspaceStore:
         )
         return int(rows[0]["n"]) if rows else 0
 
+    def reset_user_personalization(self, user_id: str) -> dict[str, int]:
+        """Delete one account's private training state. Nothing shared is touched.
+
+        Private (``shared = 0``) datasets, models, configs, jobs and
+        predictions for this user only are removed, along with the private
+        model/dataset blobs (``delete_blob`` already refuses ``bases/`` keys).
+        Shared starter rows stay, and a starter config the user edited goes
+        back to its template body instead of being deleted. Other accounts —
+        including the owner account's rows — are never matched.
+        """
+        removed = {
+            "datasets": 0,
+            "models": 0,
+            "configs": 0,
+            "jobs": 0,
+            "predictions": 0,
+        }
+        datasets = self.sql.query(
+            "SELECT id, object_key FROM datasets WHERE user_id = ? AND shared = 0",
+            (user_id,),
+        )
+        for row in datasets:
+            self.delete_blob(str(row["object_key"]))
+        self.sql.query(
+            "DELETE FROM datasets WHERE user_id = ? AND shared = 0", (user_id,)
+        )
+        removed["datasets"] = len(datasets)
+        models = self.sql.query(
+            "SELECT id, object_key FROM models WHERE user_id = ? AND shared = 0",
+            (user_id,),
+        )
+        for row in models:
+            self.delete_blob(str(row["object_key"]))
+        self.sql.query(
+            "DELETE FROM models WHERE user_id = ? AND shared = 0", (user_id,)
+        )
+        removed["models"] = len(models)
+        configs = self.sql.query(
+            "SELECT id FROM configs WHERE user_id = ? AND starter_id IS NULL",
+            (user_id,),
+        )
+        self.sql.query(
+            "DELETE FROM configs WHERE user_id = ? AND starter_id IS NULL",
+            (user_id,),
+        )
+        removed["configs"] = len(configs)
+        # An edited starter template returns to the shared template text.
+        self.sql.query(
+            "UPDATE configs SET body = NULL, updated_at = ? "
+            "WHERE user_id = ? AND starter_id IS NOT NULL AND body IS NOT NULL",
+            (utc_now(), user_id),
+        )
+        jobs = self.sql.query("SELECT id FROM jobs WHERE user_id = ?", (user_id,))
+        self.sql.query("DELETE FROM jobs WHERE user_id = ?", (user_id,))
+        removed["jobs"] = len(jobs)
+        predictions = self.sql.query(
+            "SELECT id FROM predictions WHERE user_id = ?", (user_id,)
+        )
+        self.sql.query("DELETE FROM predictions WHERE user_id = ?", (user_id,))
+        removed["predictions"] = len(predictions)
+        return removed
+
     def jobs_using_dataset(self, user_id: str, dataset_id: str) -> int:
         rows = self.sql.query(
             """

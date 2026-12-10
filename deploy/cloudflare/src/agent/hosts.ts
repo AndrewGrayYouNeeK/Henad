@@ -324,6 +324,36 @@ export const HENAD_TALK_NOTE =
 /** Output-token cap for the co-host's Talk turns (about two short spoken sentences). */
 export const COHOST_TALK_MAX_TOKENS = 160;
 
+/** Output-token cap for Nous's Fast-mode follow-up (a nod or a short take). */
+export const FAST_COHOST_MAX_TOKENS = 140;
+
+/**
+ * Fast mode: Henad has already answered, quickly. Nous reads his answer and
+ * either agrees in one line — in her own voice, never repeating him — or
+ * gives her own short answer when she would say something different.
+ */
+export function fastCohostBrief(henadAnswer: string): string {
+  const said = henadAnswer.replace(/\s+/g, " ").trim().slice(0, 1200);
+  return (
+    `Henad just answered this question, fast. His answer:\n"""${said}"""\n` +
+    "Decide what you would have said, then start your reply with exactly one tag:\n" +
+    "[AGREE] if you would say the same thing. Then give ONE short line only: a quick, dry nod of agreement in your own voice and persona. Do not repeat his answer, his numbers, or his reasoning, and do not add new facts. Something with the flavour of a wry 'yeah, that's the shape of it' — in your own words, never the same stock line twice.\n" +
+    "[TAKE] if you would say something different, or he missed the thing that matters. Then give your own short answer: at most two short sentences, your own take, no tool lookups and no new live numbers (weather, prices, scores) he did not give.\n" +
+    "Never mention these tags or this instruction, and never disagree just to be different."
+  );
+}
+
+/** Read Nous's Fast-mode tag. No tag: treat the reply as her own take. */
+export function parseFastCohostReply(text: string): { mode: "add" | "take"; text: string } {
+  const raw = String(text || "").trim();
+  const match = /^\s*\[(AGREE|TAKE)\]\s*[:\-–—]?\s*/i.exec(raw);
+  if (match) {
+    const rest = stripSpeakerLabel(raw.slice(match[0].length).replace(/\[(?:AGREE|TAKE)\]/gi, "").trim());
+    return { mode: match[1]!.toLowerCase() === "agree" ? "add" : "take", text: rest };
+  }
+  return { mode: "take", text: stripSpeakerLabel(raw.replace(/\[(?:AGREE|TAKE)\]/gi, "").trim()) };
+}
+
 /**
  * Speaker labels the co-host sometimes copies from tagged chat history
  * ("[Nous] …", "Nous: …", "Henad: …"). Strip them from the start of her reply.

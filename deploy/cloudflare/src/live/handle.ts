@@ -8,6 +8,7 @@ import {
   addExtraNeurons,
   ipScope,
   chatMode,
+  parseReplyMode,
   resolveAiCaps,
   resolveChatModels,
   runChatModel,
@@ -17,6 +18,7 @@ import {
   type AiQuotaEnv,
   type ChatMode,
   type D1Like,
+  type ReplyMode,
 } from "./ai";
 import { enforceCreatorAnswer } from "../agent/safety";
 import { scrubTrainingTalk } from "./humor";
@@ -45,6 +47,11 @@ function questionFrom(request: Request, url: URL, body: Record<string, unknown> 
 function modeFrom(url: URL, body: Record<string, unknown> | null) {
   const raw = typeof body?.mode === "string" ? body.mode : url.searchParams.get("mode");
   return chatMode(raw);
+}
+
+function replyModeFrom(url: URL, body: Record<string, unknown> | null): ReplyMode | null {
+  const raw = body?.reply_mode ?? body?.replyMode ?? url.searchParams.get("reply_mode");
+  return parseReplyMode(raw);
 }
 
 function factsFrom(url: URL, body: Record<string, unknown> | null): string {
@@ -83,6 +90,7 @@ async function answerAsk(
   question: string,
   mode: ChatMode = "normal",
   facts = "",
+  replyMode: ReplyMode | null = null,
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -109,7 +117,7 @@ async function answerAsk(
     return json({ text: reserved.message, capped: true, reason: reserved.reason });
   }
   try {
-    const result = await runChatModel(env.AI, clean, mode, facts, models);
+    const result = await runChatModel(env.AI, clean, mode, facts, models, replyMode);
     if (result.neurons > caps.reserve) {
       const extra = result.neurons - caps.reserve;
       await addExtraNeurons(env.WORKSPACES_DB, "global", extra);
@@ -127,6 +135,7 @@ async function answerAsk(
     const text = scrubTrainingTalk(clean, enforceCreatorAnswer(clean, result.text, "henad") || result.text);
     return json({
       text,
+      ...(replyMode ? { reply_mode: replyMode } : {}),
       model: true,
       model_id: owner ? result.modelId : "",
       voice_resting: voiceResting,
@@ -173,7 +182,7 @@ export async function handleLive(request: Request, env: LiveEnv): Promise<Respon
   }
   if (path === "/live/ask") {
     if (request.method !== "POST" && request.method !== "GET") return json({ error: "Method not allowed." }, 405);
-    return answerAsk(request, env, question, modeFrom(url, body), factsFrom(url, body));
+    return answerAsk(request, env, question, modeFrom(url, body), factsFrom(url, body), replyModeFrom(url, body));
   }
   return json({ error: "Not found." }, 404);
 }
