@@ -1915,6 +1915,32 @@ function createTalkPlaylist() {
         });
         continue;
       }
+      // Give a second host's line a brief moment to land so the pair can
+      // play as one overlapping conversation instead of two separate clips.
+      if (!closed && items.length === 1 && conversationPlayer) {
+        await new Promise((resolve) => window.setTimeout(resolve, 450));
+        if (!speechIsLive(mine)) return;
+      }
+      if (items.length >= 2 && conversationPlayer) {
+        const batch = items.splice(0, items.length);
+        const outcome = await speakConversationTurn(
+          batch.map((queued) => ({ text: queued.text, voice: queued.voice, element: queued.element || null })),
+          mine,
+        );
+        if (!speechIsLive(mine)) return;
+        if (outcome === "conversation") continue;
+        if (outcome === "stale") return;
+        // Fall back to playing the batch one clip at a time.
+        let batchOutcome = "ended";
+        for (const queued of batch) {
+          batchOutcome = await speakTalkSegment(queued.text, queued.voice, false, queued.element || null);
+          if (!speechIsLive(mine)) return;
+          if (batchOutcome !== "ended" && batchOutcome !== "skipped") break;
+        }
+        if (batchOutcome === "error" && talk.voiceFailStreak < VOICE_FAIL_LIMIT) continue;
+        if (batchOutcome !== "ended" && batchOutcome !== "skipped") return;
+        continue;
+      }
       const item = items.shift();
       const outcome = await speakTalkSegment(item.text, item.voice, false, item.element || null);
       if (!speechIsLive(mine)) return;
@@ -2822,6 +2848,176 @@ const talkAudioQueue = window.HenadTalkQueue.createAudioQueue({
   onPlaybackEnd: () => setTalkMicMuted(false),
 });
 
+/* Overlapping two-host playback (interruptions, slight overlaps, listener
+   sounds, shared laughs) on one shared Web Audio context. The context is
+   only created/resumed inside a real tap (see onAudioGesture), which is
+   what mobile Safari and the iOS wrapper require; when it is unavailable
+   the sequential one-clip-at-a-time path below is used unchanged. */
+const conversationPlayer =
+  window.HenadOverlapPlayer && typeof window.HenadOverlapPlayer.createPlayer === "function"
+    ? window.HenadOverlapPlayer.createPlayer({ window })
+    : null;
+
+/** Session cache for the little listener/laugh clips: fetched once, replayed. */
+const soundBlobCache = new Map();
+
+/** Show a listener sound ("hmm", "mm-mm", a chuckle) on the listener's card. */
+function showHostReaction(hostId, display) {
+  if (!display) return;
+  const log = chatLog();
+  if (!log) return;
+  const selector =
+    hostId === "cohost" ? ".host-cohost, .dt-msg-cohost" : ".host-henad, .dt-msg-henad";
+  const cards = log.querySelectorAll(selector);
+  const card = cards[cards.length - 1];
+  if (!card) return;
+  let chip = card.querySelector(".host-reaction");
+  if (!chip) {
+    chip = document.createElement("span");
+    chip.className = "host-reaction";
+    (card.querySelector(".host-name, .dt-msg-meta") || card).append(chip);
+  }
+  chip.textContent = display;
+  chip.classList.add("is-on");
+  window.clearTimeout(chip._nfTimer);
+  chip._nfTimer = window.setTimeout(() => chip.classList.remove("is-on"), 1500);
+}
+
+/** Fetch one voice clip (main line or little sound) with its word timing. */
+async function fetchVoiceClip(spoken, voice) {
+  let response = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await fetch("/voice/speak", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ text: spoken, voice, timestamps: true }),
+      });
+    } catch {
+      response = null;
+    }
+    if (response && (response.ok || response.status < 500)) break;
+    if (attempt === 0) await new Promise((resolve) => window.setTimeout(resolve, VOICE_RETRY_MS));
+  }
+  if (!response) return { status: 0 };
+  if (!response.ok) return { status: response.status };
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    try {
+      const payload = await response.json();
+      if (payload && typeof payload.audio_base64 === "string") {
+        return { blob: audioBlobFromBase64(payload.audio_base64), alignment: payload.alignment || null };
+      }
+    } catch {
+      return { status: 0 };
+    }
+    return { status: 0 };
+  }
+  return { blob: await response.blob(), alignment: null };
+}
+
+/** Merge cues that arrived with the generated messages into the local plan. */
+function mergeServerCues(plans, lines) {
+  if (!window.HenadConversation) return;
+  lines.forEach((line, index) => {
+    const cue = line && line.cue;
+    const plan = plans[index];
+    if (!cue || !plan) return;
+    if (cue.backchannel) {
+      const normalized = window.HenadConversation.normalizeCue({ ...cue.backchannel, role: "backchannel" });
+      if (normalized) {
+        plan.backchannels = [{ ...normalized, by: cue.backchannel.by === "cohost" ? "cohost" : "henad" }];
+      }
+    }
+    if (cue.interruptsPrev) {
+      plan.interruptsPrev = cue.interruptsPrev;
+      plan.overlapSec = 0;
+    } else if (cue.overlapSec) {
+      plan.overlapSec = cue.overlapSec;
+    }
+    if (cue.laughWith) {
+      const normalized = window.HenadConversation.normalizeCue({ ...cue.laughWith, role: "laugh" });
+      if (normalized) plan.laughWith = { ...normalized, hosts: ["henad", "cohost"] };
+    }
+  });
+}
+
+/**
+ * Play a two-host exchange with the human touches: the next host sometimes
+ * starts a beat early, sometimes cuts the other off mid-sentence, the
+ * listener makes quiet sounds (doubtful ones when their coming line
+ * disagrees), and now and then they laugh together. Returns
+ * "conversation" when it played, "fallback" when the caller should use
+ * the sequential path, or "stale" when this turn was superseded.
+ */
+async function speakConversationTurn(segments, mine) {
+  const lines = segments.map((seg) => ({
+    host: seg.voice === "female" ? "cohost" : "henad",
+    text: String(seg.text || ""),
+    spoken: speechPlainText(seg.text).slice(0, MAX_VOICE_CHARS),
+    element: seg.element || null,
+    cue: seg.cue || null,
+  }));
+  if (lines.length < 2 || !window.HenadConversation || !conversationPlayer) return "fallback";
+  if (!speechIsLive(mine) || talk.voiceOff || voiceLimitedNow()) return "fallback";
+  const plans = window.HenadConversation.planConversation(lines, {
+    seed: `${mine}:${lines.map((l) => l.text).join("|")}`,
+  });
+  mergeServerCues(plans, lines);
+  const clips = [];
+  for (const line of lines) {
+    if (!line.spoken) return "fallback";
+    const got = await fetchVoiceClip(line.spoken, line.host === "cohost" ? "female" : "gq");
+    if (!speechIsLive(mine)) return "stale";
+    if (!got.blob) {
+      // Out of voice (401/402/429) or a failed clip: the sequential path
+      // says the right thing to the user, so let it take over.
+      if (got.status === 401 || got.status === 402 || got.status === 429) return "fallback";
+      return "fallback";
+    }
+    clips.push({ ...line, blob: got.blob, alignment: got.alignment });
+  }
+  if (talk.active) setTalkState("speaking");
+  else setHenadMotion("talking");
+  const soundClipFor = async (event) => {
+    const voice = event.by === "cohost" ? "female" : "gq";
+    const key = `${voice}:${event.text}`;
+    if (soundBlobCache.has(key)) return soundBlobCache.get(key);
+    const got = await fetchVoiceClip(event.text, voice);
+    if (!got.blob) return null;
+    soundBlobCache.set(key, got.blob);
+    return got.blob;
+  };
+  let played;
+  try {
+    played = await talkAudioQueue.play(() =>
+      conversationPlayer.playConversation({
+        clips,
+        plans,
+        playbackRate: TALK_PLAYBACK_RATE,
+        soundClipFor,
+        onEvent: (event) => {
+          if (event.type === "sound") {
+            showHostReaction(event.by, event.skeptical ? `${event.display}…` : event.display);
+          } else if (event.type === "line-scheduled") {
+            markSpeakingHost(event.host === "cohost" ? "female" : "gq");
+          } else if (event.type === "interrupted") {
+            showHostReaction(event.by, "—");
+          }
+        },
+      }),
+    );
+  } catch {
+    played = "error";
+  }
+  markSpeakingHost(null);
+  if (!speechIsLive(mine)) return "stale";
+  if (played !== "ended") return "fallback";
+  talk.voiceFailStreak = 0;
+  return "conversation";
+}
+
 function setTalkMicMuted(muted) {
   const mic = talk.mic;
   if (mic) {
@@ -2888,6 +3084,8 @@ function onAudioGesture(event) {
   if (event.type === "pointerup" && event.pointerType === "mouse") return;
   if (event.type === "keydown" && event.key === "Escape") return;
   if (!talk.audioUnlocked) unlockTalkAudio();
+  // The overlapping-playback context gets its one unlock on the same tap.
+  if (conversationPlayer) conversationPlayer.unlock();
   const ctx = talk.mic && talk.mic.ctx;
   if (ctx && ctx.state === "suspended") {
     try {
@@ -2913,6 +3111,7 @@ function stopTalkAudio() {
   // pause (which never reaches here) keeps the current word lit instead.
   clearVoiceHighlight();
   const audio = talk.audio;
+  if (conversationPlayer) conversationPlayer.stop();
   talk.audio = null;
   if (!audio) {
     clearTalkObjectUrl();
@@ -3345,6 +3544,22 @@ async function speakTalkTurn(textOrSegments) {
     return;
   }
   const mine = talk.active ? talk.turn : speechGen;
+  // Two hosts talking: try the overlapping human-conversation playback
+  // first (interruptions, overlaps, listener sounds, shared laughs). Any
+  // problem — no Web Audio, no tap unlock yet, a failed clip — falls back
+  // to the sequential path below, unchanged.
+  const voices = new Set(segments.map((seg) => seg.voice || selectedVoice()));
+  if (segments.length >= 2 && voices.size >= 2 && conversationPlayer) {
+    const outcome = await speakConversationTurn(segments, mine);
+    if (!speechIsLive(mine)) return;
+    if (outcome === "conversation") {
+      await new Promise((resolve) => window.setTimeout(resolve, TALK_AFTER_SPEECH_MS));
+      if (talk.active && mine === talk.turn && talk.state !== "listening") startListening();
+      else if (!talk.active && !henadQuestionBusy) setHenadMotion("idle");
+      return;
+    }
+    if (outcome === "stale") return;
+  }
   for (let index = 0; index < segments.length; index += 1) {
     const last = index === segments.length - 1;
     const outcome = await speakTalkSegment(
@@ -3367,6 +3582,7 @@ window.henadSpeakHosts = (lines) =>
       text: String((line && line.text) || ""),
       voice: hostVoiceKey(line && line.host === "cohost" ? "cohost" : "henad"),
       element: (line && line.element) || null,
+      cue: (line && line.cue) || null,
     })),
   );
 

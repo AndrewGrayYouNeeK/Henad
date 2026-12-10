@@ -63,6 +63,7 @@ export function dualSystemPrompt(host: HostId, chatMode: ChatMode = "normal", pr
     `You are ${name}, one of two AI hosts on Henad. You and ${other} are working through the person's question together. ` +
     `${dualRole(host, preset)} ` +
     SHARED_RULES +
+    `${NATURAL_SPEECH_NOTE} ` +
     `${NO_RANDOM_JOKES} ` +
     `${hostIdentityInstruction(host)} ` +
     HARD_LIMITS +
@@ -109,6 +110,19 @@ function frame(host: HostId, ctx: RoundContext): string {
   }
   return parts.join("\n\n");
 }
+
+/**
+ * Sounding human in text the voices will speak: fillers, false starts and
+ * trailing off belong *in* the generated words occasionally (the voices say
+ * them naturally), while breaths/laughs/listener sounds are added at
+ * playback from the cached sound library — never written as stage directions.
+ */
+export const NATURAL_SPEECH_NOTE =
+  "Sound like a person thinking out loud, occasionally — not every turn: now and then start with a breath of a filler (\"Um, \", \"Well, \"), " +
+  "use a false start and correct yourself (\"it's— well, actually...\"), trail off when a point fades (\"which is... yeah.\"), " +
+  "or pause to think (\"Hmm, let me think...\"). Vary it, match the feeling of the moment, and never repeat the same opener twice in a row. " +
+  "React to what the other host actually said; never oppose them just to oppose, and never declare a winner. " +
+  "Do not write stage directions, bracketed sounds or sound effects in your reply.";
 
 const TAIL_NOTE =
   "After your reply, add one last line that starts with @@ followed by compact JSON (the person never sees it).";

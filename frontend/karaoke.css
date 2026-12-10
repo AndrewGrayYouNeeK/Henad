@@ -66,8 +66,62 @@
   outline-offset: 2px;
 }
 
+/* Cut off mid-sentence: the line visibly ends where the other host came in.
+   Words that never got spoken stay on screen for reading, but faded and
+   struck, with a clear "cut off" marker after the spoken part. */
+.karaoke-word.is-unspoken {
+  opacity: 0.38;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.karaoke-interrupted::after {
+  content: " — cut off";
+  font-size: 0.78em;
+  font-style: italic;
+  opacity: 0.65;
+  white-space: nowrap;
+}
+
+/* A quiet listener sound ("hmm", "mm-mm", a chuckle) from the host who is
+   not speaking: a small floating chip on their card while it plays. */
+.host-reaction {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-style: italic;
+  vertical-align: middle;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+
+.host-reaction.is-on {
+  opacity: 0.9;
+  transform: translateY(0);
+}
+
+.host-henad .host-reaction,
+.dt-msg-henad .host-reaction {
+  background: rgba(255, 176, 84, 0.16);
+  color: rgb(255, 196, 110);
+}
+
+.host-cohost .host-reaction,
+.dt-msg-cohost .host-reaction {
+  background: rgba(255, 122, 192, 0.16);
+  color: rgb(255, 158, 210);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .karaoke-word {
+    transition: none;
+  }
+
+  .host-reaction {
     transition: none;
   }
 }

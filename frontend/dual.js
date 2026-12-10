@@ -306,6 +306,7 @@
     const rounds = new Map();
     const messageNodes = new Map();
     const spoken = [];
+    const spokenById = new Map();
     const speakNow = (hostId, text, element) => {
       if (typeof window.henadDualSpeak === "function") window.henadDualSpeak(hostId, text, element);
     };
@@ -358,8 +359,10 @@
       const bubble = card.querySelector(".bubble") || card.appendChild(el("div", "bubble"));
       linked(bubble, m.text);
       card.dataset.speech = m.text;
-      if (hostId === "henad") spoken.unshift({ host: hostId, text: m.text });
-      else spoken.push({ host: hostId, text: m.text });
+      const entry = { host: hostId, text: m.text, cue: m.cue || null };
+      if (hostId === "henad") spoken.unshift(entry);
+      else spoken.push(entry);
+      if (m.message_id) spokenById.set(m.message_id, entry);
       const lock = el("div", "dt-lock-row");
       lock.append(el("div", "dt-lock", "Locked once written"), playControl(hostId, m.text, `Play ${hostName(hostId)}'s first take`));
       card.append(lock);
@@ -383,7 +386,9 @@
         return;
       }
       const r = roundBox(m.round);
-      spoken.push({ host: hostId, text: m.text });
+      const spokenEntry = { host: hostId, text: m.text, cue: m.cue || null };
+      spoken.push(spokenEntry);
+      if (m.message_id) spokenById.set(m.message_id, spokenEntry);
       const row = el("div", `dt-msg dt-msg-${hostId}`);
       row.append(avatar(hostId));
       const bubble = el("div", "dt-msg-bubble");
@@ -416,6 +421,16 @@
         if (!entry || typeof entry.stage !== "string") return;
         if (entry.stage === "dual_notice") {
           if (entry.notice) notice(entry.notice);
+          return;
+        }
+        if (entry.stage === "dual_cues" && entry.cues) {
+          // Playback cues for the exchange (interruptions, overlaps,
+          // listener sounds): attach them to the lines they belong to so
+          // "Play the conversation" can use them.
+          for (const [messageId, cue] of Object.entries(entry.cues)) {
+            const target = spokenById.get(messageId);
+            if (target) target.cue = cue;
+          }
           return;
         }
         if (entry.stage === "dual_message" && entry.message) {
@@ -503,7 +518,7 @@
       const lines = [];
       for (const m of dual.messages || []) {
         if (m.type === "FINAL_POSITION" || !m.text) continue;
-        lines.push({ host: m.speaker === "cohost" ? "cohost" : "henad", text: m.text });
+        lines.push({ host: m.speaker === "cohost" ? "cohost" : "henad", text: m.text, cue: m.cue || null });
       }
       const answer = dual.synthesis && dual.synthesis.answer;
       const chosen = presetFor(dual.preset);

@@ -153,6 +153,10 @@
 
   function createController(doc, win) {
     let active = null;
+    // Overlapping lines each get their own track so two hosts can be lit at
+    // once; `active` stays the newest line track, which the follow-scroll
+    // and the Follow voice button keep referring to.
+    const tracks = new Map();
     let followButton = null;
 
     function reducedMotion() {
@@ -337,6 +341,7 @@
           "karaoke-active",
           "karaoke-host-henad",
           "karaoke-host-cohost",
+          "karaoke-interrupted",
         );
         try {
           state.root.normalize();
@@ -417,11 +422,12 @@
       state.raf = 0;
     }
 
-    function runLoop() {
-      if (!active || active.paused || active.raf) return;
-      const state = active;
+    function runLoop(state) {
+      const current = state || active;
+      if (!current || current.paused || current.raf) return;
+      state = current;
       const tick = () => {
-        if (active !== state) return;
+        if (tracks.get(state.id) !== state) return;
         state.raf = 0;
         const audio = state.audio;
         if (!audio) return;
@@ -450,6 +456,12 @@
         if (state.timings && state.timings.length) {
           applyIndex(state, indexAtTime(state.timings, audio.currentTime));
         }
+        if (state.cutAtSec != null && audio.currentTime >= state.cutAtSec) {
+          // Cut off mid-sentence: freeze here, with the words that never
+          // got spoken visibly marked as unspoken (markInterrupted).
+          markInterrupted(state.id);
+          return;
+        }
         if (!audio.ended) state.raf = win.requestAnimationFrame(tick);
       };
       state.raf = win.requestAnimationFrame(tick);
@@ -462,29 +474,72 @@
       state.audio.removeEventListener("ended", state.onEnded);
     }
 
-    function clear() {
-      if (!active) {
+    function clear(trackId) {
+      if (trackId != null) {
+        const state = tracks.get(trackId);
+        if (!state) return;
+        tracks.delete(trackId);
+        cancelLoop(state);
+        detachAudio(state);
+        unwrap(state);
+        if (active === state) {
+          active = [...tracks.values()].pop() || null;
+          if (!active && followButton) followButton.hidden = true;
+        }
+        return;
+      }
+      if (!tracks.size) {
+        active = null;
         if (followButton) followButton.hidden = true;
         return;
       }
-      const state = active;
+      for (const state of [...tracks.values()]) {
+        cancelLoop(state);
+        detachAudio(state);
+        unwrap(state);
+      }
+      tracks.clear();
       active = null;
-      cancelLoop(state);
-      detachAudio(state);
-      unwrap(state);
       if (followButton) followButton.hidden = true;
     }
 
+    /** Freeze a track where it was cut off: unspoken words stay visible but
+     * clearly marked, and the highlight never advances past the cut. */
+    function markInterrupted(trackId) {
+      const state = tracks.get(trackId || "main");
+      if (!state || state.cutApplied) return;
+      state.cutApplied = true;
+      cancelLoop(state);
+      if (state.spans) {
+        state.spans.forEach((span, i) => {
+          span.classList.toggle("is-current", i === state.index);
+          if (i > state.index) span.classList.add("is-unspoken");
+        });
+      }
+      if (state.root) state.root.classList.add("karaoke-interrupted");
+    }
+
     function start(options) {
-      clear();
+      startTrack("main", options);
+    }
+
+    function startTrack(trackId, options) {
+      const id = trackId || "main";
+      // The legacy single-line entry point replaces everything, as before;
+      // a named track only replaces itself, so overlapping lines coexist.
+      if (id === "main") clear();
+      else clear(id);
       const opts = options || {};
       if (!opts.audio || !String(opts.text || "").trim()) return;
       const state = {
+        id,
         audio: opts.audio,
         text: String(opts.text || ""),
         host: opts.host === "cohost" ? "cohost" : "henad",
         alignment: opts.alignment || null,
         element: opts.element || null,
+        cutAtSec: typeof opts.cutAtSec === "number" ? opts.cutAtSec : null,
+        cutApplied: false,
         root: null,
         spans: null,
         timings: null,
@@ -498,20 +553,23 @@
         onEnded: null,
       };
       state.onPause = () => {
-        if (active !== state) return;
+        if (tracks.get(state.id) !== state) return;
         // A stop resolves and clears right after pausing; a plain pause
         // freezes here with the current word still highlighted.
         state.paused = true;
         cancelLoop(state);
       };
       state.onPlay = () => {
-        if (active !== state) return;
+        if (tracks.get(state.id) !== state) return;
         state.paused = false;
-        runLoop();
+        runLoop(state);
       };
       state.onEnded = () => {
+        if (state.cutApplied) return;
         if (active === state) clear();
+        else clear(state.id);
       };
+      tracks.set(id, state);
       active = state;
       const container = scrollContainer();
       bindContainer(container);
@@ -519,7 +577,7 @@
       state.audio.addEventListener("pause", state.onPause);
       state.audio.addEventListener("play", state.onPlay);
       state.audio.addEventListener("ended", state.onEnded);
-      if (!state.paused) runLoop();
+      if (!state.paused) runLoop(state);
     }
 
     function pause() {
@@ -536,10 +594,13 @@
 
     return {
       start,
+      startTrack,
       clear,
+      clearTrack: (trackId) => clear(trackId),
+      markInterrupted,
       pause,
       resume,
-      isActive: () => Boolean(active),
+      isActive: () => tracks.size > 0,
       isFollowing: () => Boolean(active && active.following),
       _findTarget: findTarget,
     };
@@ -557,6 +618,9 @@
   if (typeof document !== "undefined" && typeof window !== "undefined") {
     const controller = createController(document, window);
     api.start = controller.start;
+    api.startTrack = controller.startTrack;
+    api.clearTrack = controller.clearTrack;
+    api.markInterrupted = controller.markInterrupted;
     api.clear = controller.clear;
     api.clearActive = controller.clear;
     api.pause = controller.pause;
