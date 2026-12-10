@@ -1,20 +1,27 @@
 """Scheduled retraining: discovery, gates, artifacts, and a tiny end-to-end run."""
 
+import datetime
 import json
+import random
 import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 import yaml
 
+from src.data.prepare import load_series_split
+from src.data.windows import prepare_csv_series
 from src.retrain.__main__ import main
 from src.retrain.artifacts import (
+    SCHEMA_VERSION,
     _trim_records,
     append_history,
     export_release,
     import_release,
+    merge_release_dirs,
     promote_checkpoint,
     publish_release,
     pull_release,
@@ -38,7 +45,9 @@ from src.retrain.run import (
     run_fetch,
     supervise,
 )
+from src.utils.config import load_config
 from src.utils.paths import REPO_ROOT
+from src.utils.seeding import seed_all
 
 
 def _write_config(directory: Path, name: str, body: dict) -> Path:
@@ -315,7 +324,7 @@ class TestRun:
         assert result.decision != "error"
         assert csv_path.is_file()
         document = json.loads(result.forecast_path.read_text(encoding="utf-8"))
-        assert document["schema_version"] == 1
+        assert document["schema_version"] == SCHEMA_VERSION == 2
         assert document["dataset_id"] == "series"
         assert document["held_out"]["split"] == "temporal"
         assert document["metric"] == "mae"
@@ -418,6 +427,169 @@ class TestRun:
         assert argv[argv.index("--max-epochs") + 1] == "4"
 
 
+def _weather_like_config(tmp_path: Path) -> Path:
+    """Two raw columns where one has pre-validation gaps (weather's shape).
+
+    Raw ``feature_columns`` are 2 wide; ``missing_indicators`` makes the
+    trained windows 3 wide, exactly the weather 8-vs-10 mismatch at a
+    smaller scale.
+    """
+    csv_path = tmp_path / "weather_like.csv"
+    start = datetime.date(2020, 1, 1)
+    lines = ["date,value,snow"]
+    for index in range(60):
+        day = start + datetime.timedelta(days=index)
+        snow = "" if index < 20 else str(float(index % 5))
+        lines.append(f"{day.isoformat()},{100.0 + index},{snow}")
+    csv_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    body = _series_config(tmp_path)
+    body["model"]["input_dim"] = 3
+    body["data"] = {
+        "source": "csv",
+        "path": str(csv_path),
+        "date_column": "date",
+        "feature_columns": ["value", "snow"],
+        "target_column": "value",
+        "seq_len": 8,
+        "val_split": 0.25,
+        "split_mode": "temporal",
+        "missing_indicators": True,
+    }
+    return _write_config(tmp_path, "weather_like.yaml", body)
+
+
+class TestWeatherFeatureParity:
+    def test_retrain_split_matches_prepare_csv_series(self, tmp_path: Path):
+        path = _weather_like_config(tmp_path)
+        spec, error = load_dataset_file(path)
+        assert error is None and spec is not None
+        cfg = load_config(path)
+        series = load_series_split(cfg, val_fraction=0.25)
+        prepared = prepare_csv_series(cfg["data"])
+        assert series.inputs.shape[-1] == 3
+        assert torch.equal(series.inputs, prepared.inputs)
+        assert series.train_index == prepared.train_index.tolist()
+        assert series.val_index == prepared.val_index.tolist()
+
+    def test_retrain_weather_like_config_scores_without_shape_error(
+        self, tmp_path: Path
+    ):
+        path = _weather_like_config(tmp_path)
+        spec, error = load_dataset_file(path)
+        assert error is None and spec is not None
+        result = run_dataset(spec, _options(tmp_path))
+        assert result.decision != "error", result.error
+        document = json.loads(result.forecast_path.read_text(encoding="utf-8"))
+        assert document["forecast"] is not None
+        assert document["provenance"]["seed"] == 0
+        assert document["provenance"]["epochs"] == 1
+        assert document["provenance"]["data_hash"].startswith("sha256:")
+        assert document["provenance"]["data_fetched_at"]
+        assert document["provenance"]["n_train"] == document["held_out"]["n_train"]
+        history = json.loads(
+            (tmp_path / "champions" / "metrics-history.json").read_text()
+        )
+        assert history["schema_version"] == 2
+        record = history["records"][-1]
+        assert record["schema_version"] == 2
+        assert record["n_train"] == document["held_out"]["n_train"]
+        assert record["n_val"] == document["held_out"]["n_val"]
+        assert record["seed"] == 0
+        assert record["epochs"] == 1
+        assert "git_sha" in record
+        assert record["data_hash"].startswith("sha256:")
+        assert record["data_fetched_at"]
+
+
+class TestPartialFailure:
+    def _two_dataset_dir(self, tmp_path: Path) -> Path:
+        good = _series_config(tmp_path)
+        _write_config(tmp_path, "series.yaml", good)
+        bad = _series_config(tmp_path)
+        bad["dataset"] = {"id": "broken"}
+        bad["data"] = dict(bad["data"], path=str(tmp_path / "missing.csv"))
+        _write_config(tmp_path, "broken.yaml", bad)
+        return tmp_path / "config"
+
+    def test_main_succeeds_when_only_some_datasets_fail(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ):
+        config_dir = self._two_dataset_dir(tmp_path)
+        code = main(
+            [
+                "--config-dir",
+                str(config_dir),
+                "--datasets",
+                "series,broken",
+                "--champions-dir",
+                str(tmp_path / "champions"),
+                "--forecasts-dir",
+                str(tmp_path / "forecasts"),
+                "--max-epochs",
+                "1",
+                "--in-process",
+            ]
+        )
+        out = capsys.readouterr().out
+        assert code == 0
+        assert "Retrain summary: 1 succeeded, 1 failed" in out
+        history = json.loads(
+            (tmp_path / "champions" / "metrics-history.json").read_text()
+        )
+        by_id = {record["dataset_id"]: record for record in history["records"]}
+        assert by_id["broken"]["decision"] == "error"
+        assert by_id["broken"]["error"]
+        assert by_id["broken"]["data_fetched_at"]
+        assert by_id["series"]["decision"] != "error"
+
+    def test_main_fails_when_every_dataset_fails(self, tmp_path: Path):
+        config_dir = self._two_dataset_dir(tmp_path)
+        code = main(
+            [
+                "--config-dir",
+                str(config_dir),
+                "--datasets",
+                "broken",
+                "--champions-dir",
+                str(tmp_path / "champions"),
+                "--forecasts-dir",
+                str(tmp_path / "forecasts"),
+                "--max-epochs",
+                "1",
+                "--in-process",
+            ]
+        )
+        assert code == 1
+
+
+class TestWorkflowShards:
+    def test_matrix_covers_exactly_the_enabled_datasets(self):
+        workflow = yaml.safe_load(
+            (REPO_ROOT / ".github" / "workflows" / "retrain.yml").read_text()
+        )
+        include = workflow["jobs"]["retrain"]["strategy"]["matrix"]["include"]
+        sharded = [
+            item.strip()
+            for entry in include
+            for item in entry["datasets"].split(",")
+            if item.strip()
+        ]
+        assert len(sharded) == len(set(sharded)), "dataset id in two shards"
+        specs, errors = discover(REPO_ROOT / "config")
+        assert errors == []
+        assert set(sharded) == {spec.id for spec in specs}
+        assert "weather_refit" not in sharded
+        assert workflow["jobs"]["retrain"]["timeout-minutes"] < 60
+        assert workflow["jobs"]["publish"]["timeout-minutes"] < 60
+
+    def test_seed_all_is_reproducible(self):
+        seed_all(7)
+        first = (random.random(), float(np.random.rand()), float(torch.rand(1)))
+        seed_all(7)
+        second = (random.random(), float(np.random.rand()), float(torch.rand(1)))
+        assert first == second
+
+
 class TestArtifacts:
     def test_release_round_trip_and_index_merge(self, tmp_path: Path):
         champions = tmp_path / "champions"
@@ -457,6 +629,44 @@ class TestArtifacts:
         assert "champion-default.pt" in names
         (release / "notes.txt").write_text("skip", encoding="utf-8")
         assert "notes.txt" not in {path.name for path in release_files(release)}
+
+    def test_merge_release_dirs_dedupes_shared_history(self, tmp_path: Path):
+        base = {"dataset_id": "default", "decision": "kept_champion"}
+        sources = []
+        for shard, dataset_id in (("a", "weather"), ("b", "fx")):
+            source = tmp_path / shard
+            source.mkdir()
+            (source / f"champion-{dataset_id}.pt").write_bytes(b"weights")
+            (source / f"forecast-{dataset_id}.json").write_text("{}\n")
+            (source / "metrics-history.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "records": [base, {"dataset_id": dataset_id}],
+                    }
+                )
+            )
+            (source / "forecasts-index.json").write_text(
+                json.dumps({"datasets": [{"id": dataset_id}]})
+            )
+            sources.append(source)
+        merged = merge_release_dirs(sources, tmp_path / "merged")
+        history = json.loads((merged / "metrics-history.json").read_text())
+        assert history["schema_version"] == 2
+        assert [r["dataset_id"] for r in history["records"]] == [
+            "default",
+            "weather",
+            "fx",
+        ]
+        index = json.loads((merged / "forecasts-index.json").read_text())
+        assert [entry["id"] for entry in index["datasets"]] == ["fx", "weather"]
+        assert (merged / "champion-weather.pt").is_file()
+        assert {path.name for path in release_files(merged)} >= {
+            "metrics-history.json",
+            "forecasts-index.json",
+            "champion-fx.pt",
+            "forecast-weather.json",
+        }
 
     def test_history_keeps_the_newest_records(self, tmp_path: Path):
         path = tmp_path / "metrics-history.json"

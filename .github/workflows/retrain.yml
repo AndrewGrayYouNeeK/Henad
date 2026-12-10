@@ -3,8 +3,27 @@ name: Retrain champions
 # Weekly retrain, plus a manual run. Each enabled config under config/ is
 # fetched, trained, and promoted only when it beats the champion and the
 # baselines. Checkpoints and forecast JSON live on the rolling "champions"
-# GitHub Release, not in git. The job cap and the epoch cap keep a private
-# repo inside the free Actions minute allowance.
+# GitHub Release, not in git.
+#
+# The old single job ran every dataset serially and timed out at the
+# 60-minute job limit (2026-12-07). The retrain job is now sharded by
+# dataset group: each shard trains only its own datasets, in parallel with
+# the others, and fits well under its 30-minute cap (the whole serial set
+# took ~21 minutes on 2026-11-30, so the largest shard is a few minutes of
+# training plus setup/fetch). Shards never publish: they upload their
+# release assets as artifacts, and the single `publish` job merges them
+# (src.retrain.artifacts.merge_release_dirs) and publishes once, so shards
+# cannot race on metrics-history.json / forecasts-index.json.
+#
+# Weekly set (38 enabled configs before this change, 37 after):
+# dropped `weather_refit` (config/weather_refit.yaml now sets
+# `retrain.enabled: false`). It is a one-off holdout refit with no
+# validation window to promote on and no fetch of its own, not a weekly
+# champion; `python -m src.evaluation.holdout --config
+# config/weather_refit.yaml` still loads it directly. No other enabled id
+# was dropped: every other id produced a non-error decision in the
+# 2026-11-30 run. tests/test_retrain.py asserts this matrix lists exactly
+# the enabled dataset ids, so a new config fails CI until it is sharded.
 on:
   schedule:
     - cron: "0 6 * * 1"
@@ -39,13 +58,108 @@ concurrency:
 
 jobs:
   retrain:
+    name: retrain (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: core
+            datasets: "default,weather"
+          - shard: realworld
+            datasets: "air_ozone_berlin,air_pm25_berlin,earthquakes_m45"
+          - shard: space-1
+            datasets: "comet_perihelia,discoveries_centaur,discoveries_comet,discoveries_main_belt,discoveries_neo,discoveries_tno,discoveries_trojan,earth_0_05au_per_1000,earth_closest_au,earth_known_0_05au,earth_large_h22"
+          - shard: space-2
+            datasets: "earth_within_0_05au,earth_within_1ld,fireball_count,fireball_energy,jupiter_approaches,jupiter_distance,mars_approaches,mars_distance,mercury_approaches,mercury_distance,moon_closest_au"
+          - shard: space-3
+            datasets: "moon_large_h22,moon_within_0_05au,moon_within_1ld,neptune_distance,pluto_distance,reentries,saturn_distance,uranus_distance,venus_approaches,venus_distance"
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       MAX_EPOCHS: ${{ github.event_name == 'workflow_dispatch' && inputs.max_epochs || '8' }}
-      DATASETS: ${{ github.event_name == 'workflow_dispatch' && inputs.datasets || 'all' }}
+      REQUESTED_DATASETS: ${{ github.event_name == 'workflow_dispatch' && inputs.datasets || 'all' }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+      SHARD_DATASETS: ${{ matrix.datasets }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Scope this shard to the requested datasets
+        id: scope
+        run: |
+          python3 - <<'PY'
+          import os
+          requested = os.environ["REQUESTED_DATASETS"].strip()
+          shard = [item.strip() for item in os.environ["SHARD_DATASETS"].split(",") if item.strip()]
+          if requested in ("", "all"):
+              effective = shard
+          else:
+              wanted = [item.strip() for item in requested.split(",") if item.strip()]
+              # A requested token may be a config path; it runs on the shard
+              # whose list contains its stem. An unknown id runs on no shard
+              # and the publish job then reports that it found no assets.
+              effective = [item for item in shard if item in wanted]
+              for token in wanted:
+                  stem = token.rsplit("/", 1)[-1].removesuffix(".yaml").removesuffix(".yml")
+                  if stem in shard and stem not in effective:
+                      effective.append(stem)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"datasets={','.join(effective)}\n")
+          PY
+
+      - name: Set up Python
+        if: steps.scope.outputs.datasets != '' || env.DRY_RUN == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        if: steps.scope.outputs.datasets != '' || env.DRY_RUN == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Retrain this shard (no publish)
+        if: steps.scope.outputs.datasets != ''
+        run: |
+          set -euo pipefail
+          cmd=(
+            python -m src.retrain
+            --max-epochs "$MAX_EPOCHS"
+            --dataset-timeout 600
+            --datasets "${{ steps.scope.outputs.datasets }}"
+          )
+          if [[ "$DRY_RUN" == "true" ]]; then
+            cmd+=(--dry-run)
+          else
+            cmd+=(--release-dir release-assets --pull-release)
+          fi
+          "${cmd[@]}"
+
+      - name: Upload shard release assets
+        if: always() && steps.scope.outputs.datasets != '' && env.DRY_RUN != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: retrain-${{ matrix.shard }}
+          path: |
+            forecasts/**
+            release-assets/**
+          if-no-files-found: warn
+          retention-days: 90
+
+  publish:
+    name: Merge shards and publish champions
+    needs: retrain
+    # Run even when a shard failed (partial failure): publish what the
+    # successful shards produced. merge_release_dirs / publish_release
+    # failing (no assets at all, gh errors) is an infrastructure failure
+    # and fails this job. Dry runs publish nothing.
+    if: always() && needs.retrain.result != 'cancelled' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
 
@@ -60,25 +174,26 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Retrain and publish champions
+      - name: Download shard assets
+        uses: actions/download-artifact@v7
+        with:
+          pattern: retrain-*
+          path: shard-assets
+
+      - name: Merge shard assets and publish champions
         run: |
-          set -euo pipefail
-          cmd=(
-            python -m src.retrain
-            --max-epochs "$MAX_EPOCHS"
-            --dataset-timeout 600
-          )
-          if [[ "$DRY_RUN" == "true" ]]; then
-            cmd+=(--dry-run)
-          else
-            cmd+=(--release-dir release-assets --pull-release --publish)
-          fi
-          if [[ "$DATASETS" == "all" ]]; then
-            cmd+=(--all)
-          else
-            cmd+=(--datasets "$DATASETS")
-          fi
-          "${cmd[@]}"
+          python - <<'PY'
+          from pathlib import Path
+
+          from src.retrain.artifacts import merge_release_dirs, publish_release
+
+          sources = sorted(Path("shard-assets").glob("*/release-assets"))
+          if not sources:
+              raise SystemExit("No shard release assets to publish.")
+          merged = merge_release_dirs(sources, Path("release-assets"))
+          publish_release(merged)
+          print(f"Published merged assets from {len(sources)} shard(s).")
+          PY
 
       - name: Upload forecast summaries
         if: always()
@@ -86,7 +201,6 @@ jobs:
         with:
           name: latest-forecasts
           path: |
-            forecasts/**
             release-assets/forecast-*.json
             release-assets/forecasts-index.json
             release-assets/metrics-history.json

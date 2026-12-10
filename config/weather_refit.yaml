@@ -4,6 +4,11 @@
 # run cannot stop early on the test period. Score it once:
 #   python -m src.evaluation.holdout --config config/weather_refit.yaml --split test
 # The blend weight matches config/weather.yaml and is not fit on these days.
+# Not a weekly champion dataset: it has no validation window to promote on
+# (val_split 0, test-only split) and no fetch of its own, so the scheduled
+# retrain leaves it alone. The holdout command above loads it directly.
+retrain:
+  enabled: false
 
 model:
   name: time_series_transformer

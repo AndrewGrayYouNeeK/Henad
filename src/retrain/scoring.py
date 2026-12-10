@@ -5,14 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 import torch
 
 from src.data.prepare import load_series
+from src.data.windows import prepare_csv_tail_window
 from src.inference.predictor import Predictor
 from src.models.registry import build_model
 from src.retrain.baselines import regression_metrics
-from src.utils.paths import resolve_repo_path
 
 
 class ScoreError(RuntimeError):
@@ -113,18 +112,15 @@ def _predictor(checkpoint: Path, device: torch.device) -> Predictor:
 def _csv_tail(data: dict[str, Any]) -> torch.Tensor:
     path = data.get("path")
     columns = data.get("feature_columns", ["value"])
-    seq_len = int(data.get("seq_len", 64))
     if not isinstance(path, str) or not path.strip():
         raise ScoreError("data.path is required to forecast a CSV series.")
     if not isinstance(columns, list) or not all(
         isinstance(col, str) for col in columns
     ):
         raise ScoreError("data.feature_columns must be a list of column names.")
-    frame = pd.read_csv(resolve_repo_path(path))
-    missing = [col for col in columns if col not in frame.columns]
-    if missing:
-        raise ScoreError(f"Missing columns in CSV: {missing}")
-    features = frame[columns].to_numpy(dtype="float32")
-    if len(features) < seq_len:
-        raise ScoreError("CSV must contain at least seq_len rows to forecast.")
-    return torch.tensor(features[-seq_len:], dtype=torch.float32)
+    try:
+        # Same builder as training: raw columns alone would be 8-wide for
+        # weather where the checkpoint expects 10 (missingness indicators).
+        return prepare_csv_tail_window(data)
+    except (OSError, ValueError, KeyError) as exc:
+        raise ScoreError(str(exc)) from exc

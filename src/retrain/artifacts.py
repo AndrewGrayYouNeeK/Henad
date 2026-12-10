@@ -24,7 +24,10 @@ from pathlib import Path
 from typing import Any
 
 RELEASE_TAG = "champions"
-SCHEMA_VERSION = 1
+# v2 (backward compatible): forecast/history records may carry provenance
+# fields (n_train, n_val, seed, epochs, git_sha, data_hash, data_fetched_at).
+# v1 records simply lack those keys; readers must use ``.get`` for them.
+SCHEMA_VERSION = 2
 HISTORY_NAME = "metrics-history.json"
 INDEX_NAME = "index.json"
 RELEASE_INDEX_NAME = "forecasts-index.json"
@@ -162,6 +165,64 @@ def write_index(
     }
     write_json(forecasts_dir / INDEX_NAME, document)
     return document
+
+
+def merge_release_dirs(source_dirs: list[Path], out_dir: Path) -> Path:
+    """Merge per-shard release directories into one publishable directory.
+
+    Champion and forecast files are per-dataset, so they are copied (a later
+    source wins on a duplicate id, which should not happen across shards).
+    ``metrics-history.json`` and ``forecasts-index.json`` are shared files:
+    history records are concatenated with exact duplicates removed (every
+    shard starts from the same pulled base history), and index entries are
+    merged by dataset id. Used by the single publish job after the sharded
+    retrain jobs, so parallel shards never race on the rolling release.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    records: list[Any] = []
+    seen_records: set[str] = set()
+    index_entries: dict[str, dict[str, Any]] = {}
+    for source in source_dirs:
+        if not source.is_dir():
+            continue
+        for asset in sorted(source.iterdir()):
+            if not asset.is_file():
+                continue
+            if asset.name.startswith(_ID_PREFIX) and asset.name.endswith(".pt"):
+                shutil.copy2(asset, out_dir / asset.name)
+            elif asset.name.startswith(_FORECAST_PREFIX) and asset.name.endswith(
+                ".json"
+            ):
+                shutil.copy2(asset, out_dir / asset.name)
+        history = source / HISTORY_NAME
+        if history.is_file():
+            loaded = json.loads(history.read_text(encoding="utf-8"))
+            items = loaded.get("records") if isinstance(loaded, dict) else None
+            for record in items if isinstance(items, list) else []:
+                key = json.dumps(record, sort_keys=True, default=str)
+                if key not in seen_records:
+                    seen_records.add(key)
+                    records.append(record)
+        index = source / RELEASE_INDEX_NAME
+        if index.is_file():
+            loaded = json.loads(index.read_text(encoding="utf-8"))
+            datasets = loaded.get("datasets") if isinstance(loaded, dict) else None
+            for item in datasets if isinstance(datasets, list) else []:
+                if isinstance(item, dict) and isinstance(item.get("id"), str):
+                    index_entries[item["id"]] = item
+    write_json(
+        out_dir / HISTORY_NAME,
+        {"schema_version": SCHEMA_VERSION, "records": _trim_records(records)},
+    )
+    write_json(
+        out_dir / RELEASE_INDEX_NAME,
+        {
+            "schema_version": SCHEMA_VERSION,
+            "generated_at": utc_now(),
+            "datasets": [index_entries[key] for key in sorted(index_entries)],
+        },
+    )
+    return out_dir
 
 
 def release_files(release_dir: Path) -> list[Path]:
