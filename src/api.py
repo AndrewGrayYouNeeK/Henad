@@ -472,6 +472,57 @@ def api_docs_page() -> FileResponse:
     return FileResponse(page)
 
 
+# Public, no-login pages: example transcripts and the secondary tools page.
+_EXAMPLE_PAGES = {
+    "debate-car-loan-or-invest": "debate-car-loan.html",
+    "synthesis-downtown-car-ban": "synthesis-downtown-cars.html",
+    "independent-move-for-pay": "independent-move-for-pay.html",
+}
+
+
+@app.get("/examples", include_in_schema=False)
+def examples_index() -> FileResponse:
+    page = FRONTEND_DIR / "examples" / "index.html"
+    if not page.exists():
+        raise HTTPException(status_code=404, detail="Examples not found.")
+    return FileResponse(page)
+
+
+@app.get("/examples/{slug}", include_in_schema=False)
+def example_page(slug: str) -> FileResponse:
+    filename = _EXAMPLE_PAGES.get(slug)
+    if filename is None:
+        raise HTTPException(status_code=404, detail="Example not found.")
+    page = FRONTEND_DIR / "examples" / filename
+    if not page.exists():
+        raise HTTPException(status_code=404, detail="Example not found.")
+    return FileResponse(page)
+
+
+@app.get("/tools", include_in_schema=False)
+def tools_page() -> FileResponse:
+    page = FRONTEND_DIR / "tools.html"
+    if not page.exists():
+        raise HTTPException(status_code=404, detail="Tools page not found.")
+    return FileResponse(page)
+
+
+@app.get("/robots.txt", include_in_schema=False)
+def robots_txt() -> FileResponse:
+    page = FRONTEND_DIR / "robots.txt"
+    if not page.exists():
+        raise HTTPException(status_code=404, detail="robots.txt not found.")
+    return FileResponse(page, media_type="text/plain")
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap_xml() -> FileResponse:
+    page = FRONTEND_DIR / "sitemap.xml"
+    if not page.exists():
+        raise HTTPException(status_code=404, detail="sitemap.xml not found.")
+    return FileResponse(page, media_type="application/xml")
+
+
 @app.get("/starters", tags=["starters"])
 def public_starters() -> dict[str, Any]:
     """Catalog of shipped sample models. No account required."""

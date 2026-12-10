@@ -156,9 +156,14 @@ describe("front door", () => {
       expect(isPublicPath("GET", path)).toBe(true);
     }
     expect(isPublicPath("GET", "/agent/reports/abc123")).toBe(true);
-    for (const path of ["/agent/chat", "/live/ask", "/train", "/experiments", "/predict", "/agent/reports", "/auth/owner"]) {
+    for (const path of ["/live/ask", "/train", "/experiments", "/predict", "/agent/reports", "/auth/owner"]) {
       expect(isPublicPath("POST", path)).toBe(false);
     }
+    // Guest trial: only spending a guest text message and reading the guest
+    // allowance are public; the handler counts and caps those calls itself.
+    expect(isPublicPath("POST", "/agent/chat")).toBe(true);
+    expect(isPublicPath("GET", "/agent/guest/status")).toBe(true);
+    expect(isPublicPath("GET", "/agent/chat")).toBe(false);
     const denied = authRequired();
     expect(denied.status).toBe(401);
     expect(await denied.json()).toMatchObject({ auth_required: true });

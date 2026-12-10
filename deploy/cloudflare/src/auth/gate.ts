@@ -65,6 +65,7 @@ const PUBLIC_EXACT = new Set([
   "/favicon.ico",
   "/manifest.webmanifest",
   "/robots.txt",
+  "/sitemap.xml",
   "/health",
   "/docs",
   "/redoc",
@@ -80,6 +81,15 @@ const PUBLIC_EXACT = new Set([
 const PUBLIC_PREFIXES = ["/assets/", "/docs/", "/openapi/", "/youneek/"];
 
 export function isPublicPath(method: string, pathname: string): boolean {
+  // Guest trial: anonymous callers may spend up to 3 text messages and read
+  // how many they have left. Guest spending is counted inside the agent
+  // handler (device cookie + IP + global pool); every other /agent route
+  // stays account-only, and voice is never public.
+  if (method === "POST" && pathname === "/agent/chat") return true;
+  if (method === "GET" && pathname === "/agent/guest/status") return true;
+  // Public example transcripts and the secondary tools page (no login).
+  if (method === "GET" && (pathname === "/examples" || pathname.startsWith("/examples/"))) return true;
+  if (method === "GET" && pathname === "/tools") return true;
   if (PUBLIC_EXACT.has(pathname)) return true;
   if (PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))) return true;
   // Shared forecast reports are read-only links people send each other.

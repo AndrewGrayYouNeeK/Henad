@@ -6,7 +6,7 @@
     <title>Henad™ and Nous — The architecture of understanding</title>
     <meta
       name="description"
-      content="Two minds. Three ways to think. One deeper understanding. Henad™ and Nous — free to chat with a free account."
+      content="Two minds. Three ways to think. One deeper understanding. Henad™ and Nous — try 3 free text messages with no account; text stays free with a free account."
     />
     <meta name="application-name" content="Henad and Nous" />
     <meta name="apple-mobile-web-app-title" content="Henad and Nous" />
@@ -49,6 +49,7 @@
     <link rel="stylesheet" href="/assets/dual.css?v=modes-4" />
     <link rel="stylesheet" href="/assets/compare-export.css?v=compare-1" />
     <link rel="stylesheet" href="/assets/landing-home.css?v=home-5" />
+    <link rel="stylesheet" href="/assets/mode-demo.css?v=demo-1" />
     <link rel="stylesheet" href="/assets/native.css?v=native-1" />
     <link rel="stylesheet" href="/assets/karaoke.css?v=karaoke-1" />
   </head>
@@ -64,7 +65,8 @@
         </a>
         <nav class="landing-links" aria-label="Site">
           <a href="#think">How they think</a>
-          <a href="#tools">Tools</a>
+          <a href="/examples">Examples</a>
+          <a href="/tools">Tools</a>
           <a href="#home-pricing">Pricing</a>
           <a href="/docs">API</a>
           <a href="/app" class="btn secondary btn-small" data-open-gate="login">Log in</a>
@@ -89,7 +91,36 @@
           <button class="chip" type="button" data-landing-action="image">A chart</button>
           <button class="chip" type="button" data-landing-action="talk">Talk</button>
         </nav>
-        <p class="landing-note" id="landing-more"><strong>Chat is free.</strong> Type a question here — you will create a free account, or sign in, to send it. What you type is kept.</p>
+        <p class="landing-note" id="landing-more"><strong>Try it free — no account needed.</strong> Type a question here and use your 3 free text messages in the app. After that, a free account keeps text free. Voice needs a free account. What you type is kept.</p>
+        <section class="mode-demo" id="mode-demo" aria-label="One question in Independent, Debate and Synthesis">
+          <p class="mode-demo-label">One question, three ways to think — see it, don&rsquo;t just read about it</p>
+          <h2 class="mode-demo-q">&ldquo;Should I pay off a 6.9% car loan early, or put $400 a month into an index fund?&rdquo;</h2>
+          <div class="mode-demo-tabs" role="tablist" aria-label="How they think">
+            <button type="button" role="tab" id="demo-tab-independent" aria-controls="demo-panel-independent" aria-selected="true" data-demo-tab="independent">Independent</button>
+            <button type="button" role="tab" id="demo-tab-debate" aria-controls="demo-panel-debate" aria-selected="false" tabindex="-1" data-demo-tab="debate">Debate</button>
+            <button type="button" role="tab" id="demo-tab-synthesis" aria-controls="demo-panel-synthesis" aria-selected="false" tabindex="-1" data-demo-tab="synthesis">Synthesis</button>
+          </div>
+          <div class="mode-demo-panel" role="tabpanel" id="demo-panel-independent" aria-labelledby="demo-tab-independent" data-demo-panel="independent">
+            <div class="mode-demo-grid">
+              <article class="mode-demo-card mode-demo-henad"><h3>Henad™</h3><p data-demo-line>The loan — because &ldquo;invest it instead&rdquo; assumes the $400 actually gets invested every month, including the month the car needs tires. A paid loan is a guaranteed 6.9%; a fund is a likely return with ugly months in it.</p></article>
+              <article class="mode-demo-card mode-demo-nous"><h3>Nous</h3><p data-demo-line>Known: 6.9% is a guaranteed cost. A guess: that a fund beats it over exactly three years. Cushion first, then the loan — unless the investing is automatic and untouchable. Then the maths favours investing, narrowly.</p></article>
+            </div>
+            <p class="mode-demo-caption">Two answers, written without seeing each other. No combined report.</p>
+          </div>
+          <div class="mode-demo-panel" role="tabpanel" id="demo-panel-debate" aria-labelledby="demo-tab-debate" data-demo-panel="debate" hidden>
+            <div class="mode-demo-grid">
+              <article class="mode-demo-card mode-demo-henad"><h3>Henad™ <span>locked take</span></h3><p data-demo-line>Pay the loan. The hidden assumption in &ldquo;invest it&rdquo; is that future-you keeps investing when life gets loud.</p></article>
+              <article class="mode-demo-card mode-demo-nous"><h3>Nous <span>locked take</span></h3><p data-demo-line>The loan, unless a cushion exists and investing is automatic. Over three years, &ldquo;usually beats 6.9%&rdquo; is a hope, not a plan.</p></article>
+            </div>
+            <article class="mode-demo-card mode-demo-exchange"><h3>The challenge</h3><p data-demo-line>Henad™: &ldquo;Your &lsquo;unless&rsquo; is doing all the work.&rdquo; Nous: &ldquo;And your &lsquo;guaranteed return&rsquo; hides the liquidity cost.&rdquo; Then each gives a final position — cushion, loan, then invest — still split on keeping a small investing habit running alongside.</p></article>
+            <p class="mode-demo-caption">They challenge each other, then give final positions. No winner is declared.</p>
+          </div>
+          <div class="mode-demo-panel" role="tabpanel" id="demo-panel-synthesis" aria-labelledby="demo-tab-synthesis" data-demo-panel="synthesis" hidden>
+            <article class="mode-demo-card mode-demo-synth"><h3>One combined result</h3><p data-demo-line>Build one month of cushion, kill the 6.9% loan, then invest the freed payment automatically. They agree the cushion comes first and 6.9% is too expensive to ignore. Still split on: all $400 to the loan, or a small investing habit alongside. Confidence: medium — your rate, cushion and job stability move it.</p></article>
+            <p class="mode-demo-caption">Independent answers combined into one result, disagreements preserved.</p>
+          </div>
+          <p class="mode-demo-foot">Fictional example — showing it cost nothing and made no live call. <a href="/examples/debate-car-loan-or-invest">Read the full Debate transcript</a> · <a href="/app">Ask your own question — 3 free messages</a></p>
+        </section>
         <div id="landing-need-account" class="landing-need-account" hidden>
           <p id="landing-need-account-lead">To send this, create a free account or sign in. Your question stays with you.</p>
           <blockquote id="landing-need-account-q"></blockquote>
@@ -131,19 +162,7 @@
               <p>Independent mode is two unread replies. Debate and Synthesis also start with two independent first takes; only Debate then lets them challenge each other.</p>
             </article>
           </div>
-          <p class="home-lead" style="margin-top:22px;margin-bottom:0">Ten presets reuse that same engine, with different roles: Debate Room, Investigator vs Analyst, Prediction Challenge, Security Investigator, Developer vs Code Reviewer, Research Team, What-If Engine, Early Warning System, Two-Person Conversation, and The Final Verdict.</p>
-          <ul class="preset-list">
-            <li>Debate Room</li>
-            <li>Investigator vs Analyst</li>
-            <li>Prediction Challenge</li>
-            <li>Security Investigator</li>
-            <li>Developer vs Code Reviewer</li>
-            <li>Research Team</li>
-            <li>What-If Engine</li>
-            <li>Early Warning System</li>
-            <li>Two-Person Conversation</li>
-            <li>The Final Verdict</li>
-          </ul>
+          <p class="home-lead" style="margin-top:22px;margin-bottom:0">Ten more presets reuse that same engine with different roles for the hosts. They live in the app&rsquo;s chat-mode menu — and on the <a href="/tools">tools and modes page</a>, so this page can stay about the two hosts.</p>
         </section>
 
         <section class="home-section" id="hosts" aria-labelledby="hosts-heading">
@@ -174,39 +193,17 @@
         </section>
 
         <section class="home-section" id="tools" aria-labelledby="tools-heading">
-          <h2 id="tools-heading">Intelligence tools</h2>
-          <p class="home-lead">Forecasting, simulations, training, live data, and image analysis stay in the product. They live here, next to the two hosts — not instead of them.</p>
-          <div class="tool-list">
-            <article class="home-card">
-              <h3>Forecasting</h3>
-              <p>Ask what comes next on a sample series, or on numbers you train. Forecasts include a range and a plain-English read of recent accuracy versus simple baselines.</p>
-            </article>
-            <article class="home-card">
-              <h3>Simulations and what-ifs</h3>
-              <p>Roll a series forward under a shock, a drift, or two named scenarios — for example a cold snap versus a warm drift — and compare them to the baseline.</p>
-            </article>
-            <article class="home-card">
-              <h3>CSV training</h3>
-              <p>Upload your own series in a private workspace and train a small capped model on it. Training needs a free account and stays under published caps.</p>
-            </article>
-            <article class="home-card">
-              <h3>Live data</h3>
-              <p>Weather, markets, crypto, the moon, and near-Earth space. The hosts look this up when you ask; they are not allowed to invent a live number.</p>
-            </article>
-            <article class="home-card">
-              <h3>Image and chart analysis</h3>
-              <p>Attach a screenshot, a table, or a photo. Henad™ describes it, can read chart numbers into a series, and can sketch what comes next.</p>
-            </article>
-            <article class="home-card">
-              <h3>Talk</h3>
-              <p>Hands-free conversation, and read-aloud in each host’s voice. Text is always free. Voice uses your allowance, or Henad Plus.</p>
-            </article>
+          <h2 id="tools-heading">More in the app</h2>
+          <p class="home-lead">Forecasting, CSV training, simulations, live data and image analysis are all still in the product — they just don&rsquo;t lead the homepage any more. Find the ten presets and every tool on one secondary page, or in the app&rsquo;s menus.</p>
+          <div class="home-cta" style="justify-content:flex-start">
+            <a class="btn primary" href="/tools">See modes, presets and tools</a>
+            <a class="btn secondary" href="/examples">Read example transcripts</a>
           </div>
         </section>
 
         <section class="home-section" id="examples" aria-labelledby="examples-heading">
           <h2 id="examples-heading">What you can ask</h2>
-          <p class="home-lead">Concrete questions the two hosts can work through today. These are examples, not results, and not testimonials.</p>
+          <p class="home-lead">Concrete questions the two hosts can work through today. These are examples, not results, and not testimonials. Read full fictional transcripts — no login needed: <a href="/examples/debate-car-loan-or-invest">a Debate on a car loan</a>, <a href="/examples/synthesis-downtown-car-ban">a Synthesis on a downtown car ban</a>, and <a href="/examples/independent-move-for-pay">an Independent take on moving for pay</a>.</p>
           <ul class="example-list">
             <li><strong>“Should I pay off a 6.9% car loan early, or put $400 a month into an index fund?”</strong> <span>A Debate or Final Verdict: two locked first takes, a cross-examination, then one report of where they still split.</span></li>
             <li><strong>“Review this function: def avg(xs): return sum(xs)/len(xs). Is it ready to ship?”</strong> <span>Developer vs Code Reviewer: one builds, one reviews, then a must-fix list. No claim that the code was run on your machine unless you ask the runner.</span></li>
@@ -238,19 +235,19 @@
 
         <section class="home-section" id="home-pricing" aria-labelledby="home-pricing-heading">
           <h2 id="home-pricing-heading">Free and Henad Plus</h2>
-          <p class="home-lead">Prices and limits below are the ones in the product today. Chat is free, and it requires an account.</p>
+          <p class="home-lead">Prices and limits below are the ones in the product today. Start as a guest, then keep text free with a free account.</p>
           <div class="price-grid">
             <article class="price-card">
               <h3>Free</h3>
               <p class="price-amount">$0</p>
               <ul>
-                <li>A free account is required to chat, including asking both hosts and using Dual Thinking.</li>
-                <li>Text replies stay free, within a daily chat allowance. After that, answers continue in shorter text and voice rests until the daily reset.</li>
+                <li>No account needed to start: 3 free text messages in the app, from both hosts. Voice is account-only.</li>
+                <li>A free account keeps text free, within a daily chat allowance. After that, answers continue in shorter text and voice rests until the daily reset.</li>
                 <li>Members can run Dual Thinking five times a day.</li>
                 <li>“Compare both answers” is free: see where Henad™ and Nous agree and where they diverge, side by side. No winner is declared.</li>
                 <li>Sample models and some live-data API endpoints can be called without signing in.</li>
                 <li>Training on your CSV needs a free account and stays under published caps.</li>
-                <li>A free account starts with 5,000 characters of GQ voice, one time.</li>
+                <li>A free account starts with 5,000 characters of voice, one time.</li>
               </ul>
             </article>
             <article class="price-card featured">
@@ -277,10 +274,10 @@
 
         <section class="home-section home-invite" id="invite" aria-labelledby="invite-heading">
           <h2 id="invite-heading">Ask both of them something that matters.</h2>
-          <p class="home-lead">Create a free account, put both hosts on the question, and read the evidence yourself. No one is declared the winner for you.</p>
+          <p class="home-lead">Put both hosts on the question and read the evidence yourself. No one is declared the winner for you. Start with 3 free messages — no account needed.</p>
           <div class="home-cta">
-            <a class="btn primary" href="/app" data-open-gate="signup">Create a free account</a>
-            <a class="btn secondary" href="#try">Ask from the top</a>
+            <a class="btn primary" href="/app">Try 3 free messages</a>
+            <a class="btn secondary" href="/examples">Read example transcripts</a>
           </div>
         </section>
       </div>
@@ -440,6 +437,20 @@
           <noscript>
             <p class="notice">The chat needs JavaScript to talk to the model.</p>
           </noscript>
+
+          <div id="guest-banner" class="guest-banner" role="status" hidden>
+            <span id="guest-banner-text">You&rsquo;re trying Henad as a guest.</span>
+            <button type="button" class="btn primary btn-small" id="guest-banner-signup">Create a free account</button>
+          </div>
+          <div id="guest-prompt" class="guest-prompt" role="dialog" aria-labelledby="guest-prompt-title" hidden>
+            <h2 id="guest-prompt-title">You&rsquo;ve used your 3 free messages</h2>
+            <p id="guest-prompt-copy">That was the guest trial — both hosts, all three ways of thinking, no account. Create a free account to keep going: text stays free, and your account starts with a voice allowance. Voice is account-only, so Talk and listening unlock there too.</p>
+            <div class="guest-prompt-actions">
+              <button type="button" class="btn primary" id="guest-prompt-signup">Create a free account</button>
+              <button type="button" class="btn secondary" id="guest-prompt-login">Sign in</button>
+              <button type="button" class="btn secondary" id="guest-prompt-dismiss">Not now</button>
+            </div>
+          </div>
 
           <div class="chat-stage" id="chat-stage">
             <div class="empty-greeting" id="empty-greeting">
@@ -1267,8 +1278,8 @@
             </h1>
             <p class="hero-copy">
               Ask Henad™ and Nous in plain English, forecast your series, and
-              use live data and training tools. Chat is free. A free account
-              is required to chat.
+              use live data and training tools. Guests get 3 free text
+              messages; after that a free account keeps text free.
             </p>
             <div class="hero-cta">
               <button class="btn primary back-to-chat" type="button" data-view="chat">Try it free</button>
@@ -1277,7 +1288,7 @@
               </button>
             </div>
             <p class="hero-pricing-note">
-              Chat is free, and a free account is required. Henad Plus ($9/month) adds GQ voice.
+              Try 3 free text messages as a guest. A free account keeps text free; Henad Plus ($9/month) adds voice.
             </p>
           </section>
 
@@ -1324,10 +1335,10 @@
             <h2 id="pricing-heading">What's free, and what's in Henad Plus</h2>
             <ul>
               <li>
-                <strong>Chat is free, and a free account is required.</strong>
-                Type a question on the homepage, then create an account or sign
-                in to send it. Sample models and some live-data API endpoints
-                can be used without signing in.
+                <strong>Chat is free: 3 guest messages, then a free account.</strong>
+                Type a question on the homepage and send it as a guest, or
+                create a free account to keep going. Sample models and some
+                live-data API endpoints can be used without signing in.
               </li>
               <li>
                 <strong>Training</strong>
@@ -1600,6 +1611,7 @@
     <script src="/assets/karaoke.js?v=karaoke-1"></script>
     <script src="/assets/native-bridge.js?v=native-1"></script>
     <script src="/assets/app.js?v=voice-1"></script>
+    <script src="/assets/mode-demo.js?v=demo-1"></script>
     <script src="/assets/dual.js?v=home-4"></script>
     <script src="/assets/compare-export.js?v=compare-1"></script>
     <script src="/assets/world-encoder.js?v=header-icon-1"></script>

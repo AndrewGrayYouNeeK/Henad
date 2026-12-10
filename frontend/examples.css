@@ -1,0 +1,70 @@
+/* Public example transcripts + secondary tools page. Standalone so these
+   pages render fast with no app JavaScript. */
+:root {
+  --bg: #0b0c0f;
+  --panel: #14161c;
+  --panel-2: #1a1d26;
+  --border: #2a2e3a;
+  --text: #eef0f4;
+  --muted: #a7adbb;
+  --henad: #ffb054;
+  --nous: #ff7ac0;
+  --radius: 18px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.65;
+}
+a { color: var(--henad); }
+.ex-shell { width: min(880px, 100% - 32px); margin: 0 auto; padding: 20px 0 64px; }
+.ex-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 10px 0 22px; flex-wrap: wrap;
+}
+.ex-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); font-weight: 600; }
+.ex-brand img { width: 44px; height: auto; }
+.ex-nav { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.95rem; }
+.ex-nav a { color: var(--muted); text-decoration: none; }
+.ex-nav a:hover { color: var(--text); }
+.ex-kicker { color: var(--nous); text-transform: uppercase; letter-spacing: 0.09em; font-size: 0.78rem; font-weight: 600; margin: 18px 0 8px; }
+h1 { font-size: clamp(1.9rem, 5vw, 2.7rem); line-height: 1.15; margin: 0 0 14px; font-weight: 600; }
+h2 { font-size: 1.35rem; margin: 36px 0 10px; }
+.ex-lede { color: var(--muted); font-size: 1.08rem; margin: 0 0 8px; }
+.ex-question {
+  background: var(--panel-2); border: 1px solid var(--border); border-left: 4px solid var(--henad);
+  border-radius: var(--radius); padding: 18px 20px; font-size: 1.12rem; margin: 22px 0;
+}
+.ex-note { color: var(--muted); font-size: 0.92rem; border: 1px dashed var(--border); border-radius: 12px; padding: 12px 14px; }
+.turn { border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; margin: 14px 0; background: var(--panel); }
+.turn h3 { margin: 0 0 6px; font-size: 1.05rem; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.turn p { margin: 8px 0; }
+.turn ul { margin: 8px 0; padding-left: 1.2em; }
+.avatar { width: 34px; height: 34px; object-fit: contain; border-radius: 50%; }
+.turn-henad { border-top: 3px solid var(--henad); }
+.turn-henad h3 { color: var(--henad); }
+.turn-nous { border-top: 3px solid var(--nous); }
+.turn-nous h3 { color: var(--nous); }
+.turn-synth { border-top: 3px solid #c9a6ff; }
+.role { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.07em; }
+.side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.side-by-side .turn { margin: 0; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0; }
+.split > div { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+.ex-cta { background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; margin: 36px 0 0; text-align: center; }
+.btn { display: inline-block; border-radius: 999px; padding: 12px 22px; text-decoration: none; font-weight: 600; margin: 6px; }
+.btn-primary { background: var(--henad); color: #171106; }
+.btn-secondary { border: 1px solid var(--border); color: var(--text); }
+.ex-cards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 20px 0; }
+.ex-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; text-decoration: none; color: var(--text); }
+.ex-card p { color: var(--muted); margin: 6px 0 0; }
+.ex-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; list-style: none; padding: 0; }
+.ex-list li { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+footer { color: var(--muted); font-size: 0.88rem; margin-top: 48px; text-align: center; }
+@media (max-width: 720px) {
+  .side-by-side, .split, .ex-cards, .ex-list { grid-template-columns: 1fr; }
+  .ex-shell { width: calc(100% - 24px); }
+}
