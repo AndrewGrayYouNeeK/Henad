@@ -27,8 +27,10 @@ import stripe
 from src.accounts.actor import Actor
 from src.voice.alignment import merge_alignments, parse_alignment
 from src.voice.config import (
+    AFTER_DARK_KEY,
     VoiceConfig,
     VoicePlan,
+    VoiceSettings,
     api_key,
     load_voice_config,
     stripe_is_test_mode,
@@ -63,6 +65,21 @@ _SUBSCRIPTION_EVENTS = frozenset(
 
 SPEAK_USAGE_KIND = "speak"
 PLAN_USAGE_KIND = "plan"
+
+# After Dark voice guard: explicit replies stay text-only and are never
+# sent to ElevenLabs (see the policy note in the Worker's afterDark.ts).
+_EXPLICIT_FOR_VOICE = re.compile(
+    r"\b(?:erect\w*|penetrat\w*|orgasm\w*|ejaculat\w*|genital\w*|vagina\w*|"
+    r"penis|clitor\w*|masturbat\w*|intercourse|blow ?job|hand ?job|fuck\w*|"
+    r"cock|pussy|cum(?:ming|s)?\b|hard[- ]on|wet for you|inside (?:me|you))\b",
+    re.IGNORECASE,
+)
+
+
+def explicit_for_voice(text: str) -> bool:
+    """True when a line must stay text-only rather than be spoken."""
+    return bool(_EXPLICIT_FOR_VOICE.search(text or ""))
+
 
 _ELEVENLABS_URL = (
     "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/with-timestamps"
@@ -527,11 +544,32 @@ def speak(
     chosen = cfg.voice_id_for(voice)
     if chosen is None:
         raise WorkspaceError(422, "Pick Henad or " + cfg.alt_voice_name + ".")
-    cfg = replace(cfg, voice_id=chosen)
+    after_dark = voice == AFTER_DARK_KEY
+    if after_dark:
+        # Owner powers only (owner account + fresh second factor, or the
+        # local owner), enforced here as well as in the Worker.
+        if not actor.is_owner:
+            raise WorkspaceError(403, "Owner only.")
+        cfg = replace(
+            cfg,
+            voice_id=chosen,
+            model_id="eleven_flash_v2_5",
+            settings=VoiceSettings(
+                stability=0.45,
+                similarity_boost=0.75,
+                style=0.35,
+                use_speaker_boost=True,
+                speed=0.95,
+            ),
+        )
+    else:
+        cfg = replace(cfg, voice_id=chosen)
     _require_available(cfg)
     cleaned = truncate_speech(speech_text(text), cfg.max_chars_per_request)
     if not cleaned:
         raise WorkspaceError(422, "Text to speak must not be empty.")
+    if after_dark and explicit_for_voice(cleaned):
+        raise WorkspaceError(422, "That reply is text-only.")
     if len(cleaned) > cfg.max_chars_per_request:
         raise WorkspaceError(
             422,

@@ -133,6 +133,16 @@ import {
   type ContainerFetcher,
 } from "./tools";
 import {
+  AFTER_DARK_VOICE_KEY,
+  afterDarkAllowed,
+  afterDarkModels,
+  afterDarkRequested,
+  afterDarkSystemPrompt,
+  afterDarkVoiceAllowed,
+  isAfterDarkRefusal,
+  isNativeClient,
+} from "./afterDark";
+import {
   guestCookieFrom,
   guestCookieHeader,
   guestLimitMessage,
@@ -280,6 +290,7 @@ async function answerAgentChat(
   dualPreset: DualPreset | null = null,
   isGuest = false,
   guestBox: { decision?: GuestDecision } = {},
+  afterDark = false,
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -292,6 +303,19 @@ async function answerAgentChat(
     });
   }
   const identity = await identityFor(request, env);
+  if (afterDark) {
+    // Server-side owner gate, before any guest message or model is spent.
+    // Nous alone: Henad, Dual/Debate, Talk and Unhinged never take part.
+    if (!afterDarkAllowed(identity, { native: isNativeClient(request) })) {
+      return json({ error: "Owner only.", after_dark: false }, 403);
+    }
+    hostChoice = "cohost";
+    dualMode = null;
+    dualPreset = null;
+    talkTurn = false;
+    streamReply = false;
+    mode = "normal";
+  }
   if (isGuest && !identity.signedIn) {
     // Voice, files and image generation stay account-only for guests, and
     // refusing them here means they never spend a free message.
@@ -359,7 +383,7 @@ async function answerAgentChat(
     activeThreadId = null;
   }
 
-  const reminderAsk = fileIds.length ? null : reminderIntent(clean);
+  const reminderAsk = afterDark || fileIds.length ? null : reminderIntent(clean);
   if (reminderAsk) {
     if (isGuest && !identity.signedIn) {
       return json({ text: "Reminders need a free account, so I can't save that as a guest. Create a free account and ask again — text stays free.", signup_required: true });
@@ -367,14 +391,14 @@ async function answerAgentChat(
     return answerReminderRequest(env, identity, ip, clean, activeThreadId, reminderAsk, timeZone);
   }
 
-  if (env.WORKSPACES && !fileIds.length && isImageRequest(clean)) {
+  if (!afterDark && env.WORKSPACES && !fileIds.length && isImageRequest(clean)) {
     if (isGuest && !identity.signedIn) {
       return json({ text: "Making images needs a free account. Create one to try it — text stays free.", signup_required: true });
     }
     return answerImageRequest(env, identity, ip, clean, activeThreadId);
   }
 
-  if (env.WORKSPACES) {
+  if (!afterDark && env.WORKSPACES) {
     try {
       const files = await filesForTurn(env.WORKSPACES_DB, identity.scope, fileIds, activeThreadId);
       if (files.length) {
@@ -477,6 +501,13 @@ async function answerAgentChat(
           limit_resets_at: answer.result.limitResetsAt,
         }
       : {}),
+    ...(afterDark && answer.host === "cohost"
+      ? {
+          after_dark: true,
+          voice: AFTER_DARK_VOICE_KEY,
+          voice_allowed: afterDarkVoiceAllowed(answer.result.text),
+        }
+      : {}),
     ...(answer.result.chart ? { chart: answer.result.chart } : {}),
     ...(answer.result.csv ? { csv: answer.result.csv } : {}),
     ...(answer.result.steps ? { steps: answer.result.steps } : {}),
@@ -504,6 +535,24 @@ async function answerAgentChat(
     } catch {
       // Ignore persistence failures after a successful answer.
     }
+  };
+
+  /** After Dark: Nous alone, no tools, trying each willing model in turn. */
+  const runAfterDark = async (): Promise<HostAnswer> => {
+    const models = afterDarkModels();
+    let last: HostAnswer | null = null;
+    for (const [index, model] of models.entries()) {
+      const result = await runFor(
+        "cohost",
+        afterDarkSystemPrompt(),
+        { primary: model, fallback: model },
+        undefined,
+        true,
+      );
+      last = { host: "cohost", result, stage: "single" };
+      if (!isAfterDarkRefusal(result.text) || index === models.length - 1) return last;
+    }
+    return last!;
   };
 
   /**
@@ -800,6 +849,11 @@ async function answerAgentChat(
     let answers: HostAnswer[];
     if (hostChoice === "both") {
       answers = await runBoth(async () => undefined);
+    } else if (afterDark) {
+      const one = await runAfterDark();
+      logAnswer(one);
+      await persist(one);
+      answers = [one];
     } else {
       const host: HostId = hostChoice === "cohost" ? "cohost" : "henad";
       const one: HostAnswer = { host, result: await runFor(host), stage: "single" };
@@ -1535,6 +1589,7 @@ export async function handleAgent(
       presetFrom(body?.dual_preset ?? body?.dual),
       isGuest,
       guestBox,
+      afterDarkRequested(body?.after_dark),
     );
     if (!isGuest || !guestBox.decision) return response;
     const headers = new Headers(response.headers);
