@@ -1,4 +1,5 @@
 """Tests for the frozen forecast evaluation (eval/forecast)."""
+
 from __future__ import annotations
 
 import hashlib
@@ -63,7 +64,14 @@ def test_results_file_windows_and_methods() -> None:
     results = json.loads((ROOT / "eval/forecast/results.json").read_text())
     assert results["validation"]["n"] == 2625
     assert results["test"]["n"] == 3281
-    expected = {"persistence", "seasonal_naive", "climatology", "anomaly_ar", "ridge", "gradient_boosting"}
+    expected = {
+        "persistence",
+        "seasonal_naive",
+        "climatology",
+        "anomaly_ar",
+        "ridge",
+        "gradient_boosting",
+    }
     assert expected <= set(results["test"]["methods"])
     for method in expected:
         assert set(results["test"]["methods"][method]) == {"mae", "rmse", "mase"}
