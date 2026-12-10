@@ -55,7 +55,22 @@ export type DualMessage = {
 
 export type PublicDualMessage = Omit<DualMessage, "meta"> & { meta?: DualMeta };
 
-/** "collaborative" / "debate"; anything else (including "independent") means today's relay. */
+/**
+ * What each host sees, by mode (see also `dual/independent.ts` and the
+ * "What each host sees" section in `deploy/cloudflare/README.md`):
+ * - Independent (`dualModeFrom` returns null): each host sees only the
+ *   user's message, the pre-turn history snapshot, and its own persona.
+ *   Neither sees anything the other produced this turn.
+ * - Debate / Collaborative / Synthesis: the first takes follow the same
+ *   blind rule, in parallel. Only after both first takes are locked do
+ *   Debate/Collaborative rounds show each host the other's take, and a
+ *   synthesis may read both answers once both are final.
+ * Prior-turn answers from both hosts inside the pre-turn history are
+ * visible to both hosts in every mode: the user already saw them.
+ *
+ * "collaborative" / "debate" / "synthesis" select Dual Thinking; anything
+ * else (including "independent") is Independent mode, never a relay.
+ */
 export function dualModeFrom(raw: unknown): DualMode | null {
   if (typeof raw !== "string") return null;
   const value = raw.trim().toLowerCase();

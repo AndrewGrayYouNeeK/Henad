@@ -45,6 +45,41 @@ export const AGENT_TOOL_NAMES = [
 
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 
+/**
+ * Tools that read or write per-account shared state (memory, saved
+ * scenarios, workspace series, reports, alerts). In an isolated turn
+ * (Independent mode, and the blind first takes of the other dual modes)
+ * both hosts run at once, so one host could otherwise write a fact,
+ * scenario or series mid-turn and the other could read it back — carrying
+ * current-turn model output across the isolation boundary. Isolated turns
+ * block these tools entirely; external/deterministic tools (live data,
+ * forecast on a named series, web/wiki) stay available because their
+ * results are keyed by the tool arguments, not by a host's answer.
+ */
+export const SHARED_STATE_TOOL_NAMES = [
+  "remember_fact",
+  "recall_memory",
+  "forget_memory",
+  "save_scenario",
+  "list_scenarios",
+  "run_scenario",
+  "list_user_series",
+  "rename_user_series",
+  "delete_user_series",
+  "retrain_user_series",
+  "create_report",
+  "create_alert",
+  "list_alerts",
+  "check_alerts",
+  "generate_synthetic_series",
+] as const satisfies readonly AgentToolName[];
+
+const SHARED_STATE_TOOL_SET = new Set<string>(SHARED_STATE_TOOL_NAMES);
+
+export function isSharedStateTool(name: string): boolean {
+  return SHARED_STATE_TOOL_SET.has(name);
+}
+
 export type ParsedToolCall = {
   id: string;
   name: AgentToolName;
