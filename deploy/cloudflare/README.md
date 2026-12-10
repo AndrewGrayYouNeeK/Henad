@@ -65,3 +65,7 @@ class uses it to apply `sleepAfter`.
 - **Usage dashboard** (`GET /owner/usage`, `POST /owner/email`) returns counts
   only and answers 404 to anyone but a role=owner session with a fresh second
   factor.
+- **What's changed** (`GET /owner/changes`, same owner gate) lists open PRs
+  (pending, not live) and recently merged PRs for the public
+  `AndrewGrayYouNeeK/Henad` repo from the unauthenticated GitHub API,
+  cached for ten minutes. No token or secret is needed.

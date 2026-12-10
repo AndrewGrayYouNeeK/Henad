@@ -34,3 +34,8 @@
 .nx-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.75rem; }
 .nx-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .nx-notes { margin: 0; padding-left: 18px; color: var(--muted); font-size: 0.8rem; display: flex; flex-direction: column; gap: 4px; }
+.nx-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.nx-changes li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 0.95rem; }
+.nx-changes a { color: inherit; }
+.nx-changes .nx-change-meta { color: var(--muted); font-size: 0.8rem; }
+.nx-badge { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }

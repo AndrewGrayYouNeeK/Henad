@@ -4,6 +4,7 @@ import { handleHandoff, legacyHandoffPage } from "./auth/handoff";
 import { handleAuthRoute } from "./auth/routes";
 import { resolveSession } from "./auth/session";
 import type { EmailBinding } from "./auth/email";
+import { handleChangesRoute } from "./owner/changes";
 import { handleOwnerRoute } from "./owner/usage";
 import { handleModelLabRoute } from "./owner/modelLab";
 import { handleTrainingRoute } from "./owner/training";
@@ -433,6 +434,8 @@ export default {
     if (trainingResponse) return trainingResponse;
     const ownerResponse = await handleOwnerRoute(request, env);
     if (ownerResponse) return ownerResponse;
+    const changesResponse = await handleChangesRoute(request, env);
+    if (changesResponse) return changesResponse;
     const modelLabResponse = await handleModelLabRoute(request, env);
     if (modelLabResponse) return modelLabResponse;
     if (!isPublicPath(request.method, url.pathname)) {

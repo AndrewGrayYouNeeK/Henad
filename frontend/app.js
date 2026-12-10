@@ -29,6 +29,10 @@ const state = {
   csvTrainJobId: null,
   voiceResting: false,
   toldVoiceResting: false,
+  // Owner "View as user" preview: { as, realAccount, realVoiceStatus,
+  // realGuest } while active, otherwise null. The real account is only
+  // ever held in memory here; nothing about it is sent or stored.
+  preview: null,
   lastPca: null,
   lastRegimes: null,
   lastDiffusion: null,
@@ -4063,6 +4067,10 @@ async function confirmCheckout(sessionId) {
 }
 
 async function refreshVoiceStatus() {
+  if (state.preview) {
+    renderVoicePanel();
+    return;
+  }
   if (state.checkoutSession && state.account) {
     const sessionId = state.checkoutSession;
     state.checkoutSession = null;
@@ -4084,6 +4092,10 @@ async function startSubscribe() {
     message.textContent =
       "Henad Plus is not sold in the app yet. Text stays free here.";
     showToolView("voice");
+    return;
+  }
+  if (state.preview) {
+    message.textContent = "This is a preview. Exit preview to subscribe as yourself.";
     return;
   }
   if (!state.account) {
@@ -4171,6 +4183,7 @@ function refreshAuthModal() {
 }
 
 async function refreshAccount() {
+  if (state.preview) return state.account;
   try {
     state.account = await fetchJson("/auth/me");
   } catch (error) {
@@ -4315,6 +4328,17 @@ function renderWorkspaceLists(datasets, models, predictions) {
 async function refreshWorkspace() {
   const note = document.getElementById("workspace-note");
   const signedInBox = document.getElementById("workspace-signed-in");
+  if (state.preview) {
+    // Never load the owner's private workspace into a user preview.
+    signedInBox.hidden = state.preview.as !== "member";
+    note.hidden = false;
+    note.textContent =
+      state.preview.as === "member"
+        ? "Preview: a signed-in member sees their own datasets, models and predictions here. Yours are not shown in preview."
+        : "Sign in to see your sample datasets, models, and predictions.";
+    if (state.preview.as === "member") renderWorkspaceLists([], [], []);
+    return;
+  }
   if (!state.account) {
     signedInBox.hidden = true;
     note.hidden = false;
@@ -4404,6 +4428,14 @@ async function refreshWorkspace() {
 async function refreshExperiments() {
   const body = document.getElementById("experiments-body");
   const note = document.getElementById("experiments-note");
+  if (state.preview) {
+    body.replaceChildren();
+    note.textContent =
+      state.preview.as === "member"
+        ? "Preview: a signed-in member sees their own training runs here."
+        : "Sign in to see your training runs here.";
+    return;
+  }
   if (!state.account) {
     body.replaceChildren();
     note.textContent = "Sign in to see your training runs here.";
@@ -5775,6 +5807,9 @@ function renderToolNav() {
 }
 
 function isVerifiedOwner() {
+  // Previewing as a member/guest must hide every owner-only surface,
+  // even though the signed-in session underneath is still the owner's.
+  if (state.preview) return false;
   return Boolean(state.account && state.account.owner_powers === "yes");
 }
 
@@ -6127,6 +6162,12 @@ document.getElementById("talk-toggle").addEventListener("click", onTalkClick);
 
 document.getElementById("chat-form").addEventListener("submit", (event) => {
   event.preventDefault();
+  if (state.preview) {
+    // Sending would run as the owner underneath, so preview stays
+    // view-only: it shows limits and gates without acting as anyone.
+    reportError(new Error("This is a preview — exit preview (top of the page) to send as yourself."));
+    return;
+  }
   // Unlock autoplay inside the send tap/Enter gesture so typed answers can speak.
   unlockTalkAudio();
   const input = document.getElementById("chat-input");
@@ -6563,7 +6604,27 @@ document.getElementById("csv-train-file").addEventListener("change", (event) => 
 
 const sidebarToggle = document.getElementById("sidebar-toggle");
 const sidebarBackdrop = document.getElementById("sidebar-backdrop");
+const panelRightToggle = document.getElementById("panel-right-toggle");
+const panelRightBackdrop = document.getElementById("panel-right-backdrop");
 const isMobile = () => window.matchMedia("(max-width: 900px)").matches;
+const LEFT_PANEL_KEY = "henadPanelLeftCollapsed";
+const RIGHT_PANEL_KEY = "henadPanelRightCollapsed";
+
+function panelPref(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function savePanelPref(key, collapsed) {
+  try {
+    localStorage.setItem(key, collapsed ? "1" : "0");
+  } catch {
+    // Storage blocked: the panels still toggle for this page view.
+  }
+}
 
 function setSidebarControls() {
   const expanded = isMobile()
@@ -6573,37 +6634,232 @@ function setSidebarControls() {
   if (sidebarBackdrop) {
     sidebarBackdrop.hidden = !(isMobile() && document.body.classList.contains("sidebar-open"));
   }
+  const rightExpanded = isMobile()
+    ? document.body.classList.contains("panel-right-open")
+    : !document.body.classList.contains("panel-right-collapsed");
+  if (panelRightToggle) panelRightToggle.setAttribute("aria-expanded", rightExpanded ? "true" : "false");
+  if (panelRightBackdrop) {
+    panelRightBackdrop.hidden = !(isMobile() && document.body.classList.contains("panel-right-open"));
+  }
 }
 
-sidebarToggle.addEventListener("click", () => {
+function setLeftPanel(collapsed) {
   if (isMobile()) {
-    const open = document.body.classList.toggle("sidebar-open");
-    sidebarToggle.setAttribute("aria-expanded", open ? "true" : "false");
-    if (sidebarBackdrop) sidebarBackdrop.hidden = !open;
+    document.body.classList.toggle("sidebar-open", !collapsed);
   } else {
-    const collapsed = document.body.classList.toggle("sidebar-collapsed");
-    sidebarToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    document.body.classList.toggle("sidebar-collapsed", collapsed);
   }
-});
+  savePanelPref(LEFT_PANEL_KEY, collapsed);
+  setSidebarControls();
+}
 
-document.getElementById("sidebar-close").addEventListener("click", () => {
+function setRightPanel(collapsed) {
   if (isMobile()) {
-    document.body.classList.remove("sidebar-open");
-    sidebarToggle.setAttribute("aria-expanded", "false");
-    if (sidebarBackdrop) sidebarBackdrop.hidden = true;
+    document.body.classList.toggle("panel-right-open", !collapsed);
   } else {
-    document.body.classList.add("sidebar-collapsed");
-    sidebarToggle.setAttribute("aria-expanded", "false");
+    document.body.classList.toggle("panel-right-collapsed", collapsed);
   }
-});
+  savePanelPref(RIGHT_PANEL_KEY, collapsed);
+  setSidebarControls();
+}
+
+function toggleLeftPanel() {
+  const collapsed = isMobile()
+    ? document.body.classList.contains("sidebar-open")
+    : !document.body.classList.contains("sidebar-collapsed");
+  setLeftPanel(collapsed);
+}
+
+function toggleRightPanel() {
+  const collapsed = isMobile()
+    ? document.body.classList.contains("panel-right-open")
+    : !document.body.classList.contains("panel-right-collapsed");
+  setRightPanel(collapsed);
+}
+
+function restorePanelPrefs() {
+  // Desktop remembers hidden/shown; mobile always starts as a closed
+  // drawer so a remembered "open" never covers a fresh page load.
+  if (!isMobile()) {
+    if (panelPref(LEFT_PANEL_KEY) === "1") document.body.classList.add("sidebar-collapsed");
+    if (panelPref(RIGHT_PANEL_KEY) === "1" || panelPref(RIGHT_PANEL_KEY) === null) {
+      document.body.classList.add("panel-right-collapsed");
+    }
+  } else if (panelPref(RIGHT_PANEL_KEY) === null) {
+    document.body.classList.add("panel-right-collapsed");
+  }
+  setSidebarControls();
+}
+
+function renderPanelRightNav() {
+  const nav = document.getElementById("panel-right-nav");
+  if (!nav || !toolsApi.TOOL_REGISTRY) return;
+  nav.replaceChildren();
+  for (const tool of toolsApi.TOOL_REGISTRY) {
+    if (tool.id === "chat") continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tool-nav-btn";
+    button.textContent = `${tool.icon || "·"} ${tool.name}`;
+    button.addEventListener("click", () => {
+      if (isMobile()) setRightPanel(true);
+      activateTool(tool);
+    });
+    nav.append(button);
+  }
+}
+
+sidebarToggle.addEventListener("click", toggleLeftPanel);
+if (panelRightToggle) panelRightToggle.addEventListener("click", toggleRightPanel);
+
+document.getElementById("sidebar-close").addEventListener("click", () => setLeftPanel(true));
+const panelRightClose = document.getElementById("panel-right-close");
+if (panelRightClose) panelRightClose.addEventListener("click", () => setRightPanel(true));
 
 if (sidebarBackdrop) {
   sidebarBackdrop.addEventListener("click", closeMobileSidebar);
 }
+if (panelRightBackdrop) {
+  panelRightBackdrop.addEventListener("click", () => setRightPanel(true));
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+  const target = event.target;
+  const typing =
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable);
+  if (typing) return;
+  if (event.key === "[") {
+    event.preventDefault();
+    toggleLeftPanel();
+  } else if (event.key === "]") {
+    event.preventDefault();
+    toggleRightPanel();
+  }
+});
 
 window.addEventListener("resize", setSidebarControls);
+restorePanelPrefs();
+renderPanelRightNav();
 setSidebarControls();
 syncHasChatClass();
+
+/* ------------------------------------------------- owner view-as-user */
+
+const PREVIEW_ACCOUNT = {
+  id: "preview-member",
+  email: "member@example.test (preview)",
+  role: "member",
+  auth: "preview",
+  mfa: "none",
+  owner_powers: "no",
+};
+
+function previewVoiceStatus(as) {
+  const plan = (state.voiceStatus && state.voiceStatus.plan) || {
+    name: "Henad Plus",
+    price_usd: 9,
+    monthly_chars: 40000,
+  };
+  if (as === "guest") {
+    return {
+      signed_in: false,
+      voice: true,
+      owner_unlimited: false,
+      subscribed: false,
+      checkout_available: false,
+      plan,
+      subscription: null,
+      balance: { free: 0, purchased: 0, plan: 0, spent: 0 },
+      usage: [],
+      message: "",
+    };
+  }
+  return {
+    signed_in: true,
+    voice: true,
+    owner_unlimited: false,
+    subscribed: false,
+    checkout_available: Boolean(state.voiceStatus && state.voiceStatus.checkout_available),
+    plan,
+    subscription: null,
+    balance: { free: 5000, purchased: 0, plan: 0, spent: 0 },
+    usage: [],
+    message: "",
+  };
+}
+
+function enterPreview(as) {
+  if (state.preview || (as !== "member" && as !== "guest")) return false;
+  // Owner-only: the real signed-in account must be the verified owner.
+  // This mirrors the server check (Actor.is_owner / session.owner);
+  // the server still enforces every /owner/* route on its own.
+  if (!isVerifiedOwner()) return false;
+  state.preview = {
+    as,
+    realAccount: state.account,
+    realVoiceStatus: state.voiceStatus,
+    realGuest: { active: guest.active, remaining: guest.remaining, limit: guest.limit },
+  };
+  if (as === "member") {
+    state.account = { ...PREVIEW_ACCOUNT };
+    guest.active = false;
+  } else {
+    state.account = null;
+    guest.active = true;
+    guest.remaining = guest.limit;
+  }
+  state.voiceStatus = previewVoiceStatus(as);
+  document.body.classList.add("preview-active");
+  const banner = document.getElementById("preview-banner");
+  const text = document.getElementById("preview-banner-text");
+  if (banner && text) {
+    banner.hidden = false;
+    text.textContent =
+      as === "member"
+        ? "Previewing as a signed-in member — plan limits and gates are theirs, not yours. Your owner account is unchanged and nothing here sends as them."
+        : "Previewing as a guest — 3 free text messages, voice is account-only. Your owner account is unchanged and nothing here sends as them.";
+  }
+  setAuthView("in");
+  document.body.classList.toggle("guest-in", as === "guest");
+  refreshAuthModal();
+  renderVoicePanel();
+  updateGuestBanner();
+  refreshWorkspace().catch(() => {});
+  refreshExperiments().catch(() => {});
+  return true;
+}
+
+function exitPreview() {
+  if (!state.preview) return;
+  const real = state.preview;
+  state.preview = null;
+  state.account = real.realAccount;
+  state.voiceStatus = real.realVoiceStatus;
+  guest.active = real.realGuest.active;
+  guest.remaining = real.realGuest.remaining;
+  guest.limit = real.realGuest.limit;
+  document.body.classList.remove("preview-active", "guest-in");
+  const banner = document.getElementById("preview-banner");
+  if (banner) banner.hidden = true;
+  refreshAuthModal();
+  renderVoicePanel();
+  updateGuestBanner();
+  refreshAccountDependents().catch(() => {});
+}
+
+const previewExit = document.getElementById("preview-exit");
+if (previewExit) previewExit.addEventListener("click", exitPreview);
+
+window.henadPreview = {
+  enter: enterPreview,
+  exit: exitPreview,
+  active: () => Boolean(state.preview),
+  as: () => (state.preview ? state.preview.as : null),
+};
 
 
 /* ------------------------------------------------------------- auth gate */
@@ -6701,9 +6957,17 @@ function onSessionLost() {
 }
 
 async function bootAuth() {
+  // Read ?preview= before sign-in rewrites the address bar (enterApp
+  // replaces /app with /). Owner-only either way: enterPreview refuses
+  // anyone who is not the verified owner.
+  const bootParams = new URLSearchParams(window.location.search);
+  const wantedPreview = bootParams.get("preview");
   const account = await refreshAccount();
   if (account) {
     afterSignIn(account);
+    if (wantedPreview === "member" || wantedPreview === "guest") {
+      enterPreview(wantedPreview);
+    }
   } else if (window.location.pathname === "/app") {
     // No account: guests go straight into the app with 3 free text messages.
     enterGuestApp();

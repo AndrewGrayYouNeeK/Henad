@@ -2965,3 +2965,92 @@ body.sidebar-collapsed.sidebar-open .hn-chrome {
     padding: 8px 10px;
   }
 }
+
+/* Preview-as-user banner (owner only; app.js shows it in preview mode). */
+.preview-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: #7c2d12;
+  color: #fff7ed;
+  font-weight: 600;
+  text-align: center;
+}
+.preview-banner[hidden] { display: none !important; }
+body.preview-active .app-shell { padding-top: 52px; }
+
+/* Right tools panel: collapsible on every width, state in localStorage. */
+.panel-right-toggle {
+  position: fixed;
+  /* Below the fixed brand mark (.hn-chrome) in the same corner. */
+  top: 62px;
+  right: 14px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+.panel-right {
+  flex: 0 0 300px;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 100vh;
+  position: sticky;
+  top: 0;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  border-left: 1px solid var(--border);
+  padding: 14px 12px;
+  z-index: 10;
+}
+body.panel-right-collapsed .panel-right { display: none; }
+.panel-right-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.panel-right-head h2 { margin: 0; font-size: 1rem; }
+.panel-right-close { display: inline-flex; }
+.panel-right-nav { overflow-y: auto; }
+.panel-right-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 9;
+}
+@media (max-width: 900px) {
+  .panel-right {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(320px, 88vw);
+    transform: translateX(105%);
+    transition: transform 0.2s ease;
+    box-shadow: var(--shadow);
+  }
+  body.panel-right-open .panel-right { transform: translateX(0); }
+  body.panel-right-open .panel-right-backdrop { display: block; }
+  body.panel-right-collapsed .panel-right { display: flex; }
+}
+@media (min-width: 901px) {
+  /* flex-basis, not just width, decides the sidebar's footprint. */
+  body.sidebar-collapsed .sidebar { flex: 0 0 0; }
+}
