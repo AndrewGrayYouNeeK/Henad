@@ -240,6 +240,18 @@
     }
     if (grid.childElementCount) card.append(grid);
 
+    if (Array.isArray(s.changed_minds) && s.changed_minds.length) {
+      const box = el("div", "dt-box dt-changed");
+      box.append(el("h4", "", "Changed their minds"));
+      for (const c of s.changed_minds) {
+        const row = el("div", "dt-changed-row");
+        row.append(el("b", "", `${hostName(c.host)}: `), document.createTextNode(c.changed || ""));
+        if (c.because) row.append(el("small", "", ` Moved by: ${c.because}`));
+        box.append(row);
+      }
+      card.append(box);
+    }
+
     if (Array.isArray(s.evidence) && s.evidence.length) {
       const box = el("div", "dt-box dt-evidence");
       box.append(el("h4", "", "Evidence"));

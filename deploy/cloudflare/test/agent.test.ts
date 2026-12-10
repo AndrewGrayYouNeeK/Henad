@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /** SHA-256 of the shipped Unhinged prompt. Update only when Unhinged is intentionally changed. */
-const UNHINGED_PROMPT_SHA256 = "42c91b898148406ec8b185351e208f89602ce76ebd1097b108c604325132923a";
+const UNHINGED_PROMPT_SHA256 = "40a8b9d33bf30e5851d39bb9eb4502a4d8f9e5d0c3ae527cbc6d05b6ac95959b";
 
 import {
   FALLBACK_MODEL,
@@ -971,7 +971,9 @@ describe("agent turn caps and fallback", () => {
       "plain-spoken",
       "knowledgeable friend",
       "concise",
-      "country smooth nerd",
+      "laid-back, open-minded, and always smooth",
+      "confident without arrogance",
+      "never sleazy",
       "never tell a random or unprompted joke",
       "never label humor as a joke",
       "cussing is fine",
