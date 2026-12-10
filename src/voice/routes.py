@@ -10,7 +10,7 @@ from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from src.accounts.actor import Actor
-from src.voice.config import resolve_checkout_base_url
+from src.voice.config import load_voice_config, resolve_checkout_base_url
 from src.voice.service import (
     create_checkout,
     create_portal,
@@ -19,6 +19,7 @@ from src.voice.service import (
     sync_checkout,
     voice_status,
 )
+from src.voice.sounds import library_catalog
 from src.workspace.errors import WorkspaceError
 from src.workspace.runtime import runtime
 from src.workspace.service import resolve_actor
@@ -84,6 +85,17 @@ def get_voice_status(
         return voice_status(_optional_actor(request, authorization), _app_config())
     except WorkspaceError as exc:
         _raise(exc)
+
+
+@router.get("/voice/sounds", tags=["voice"])
+def get_voice_sounds() -> dict[str, Any]:
+    """The little human sounds the page may play, resolved for the voice in use.
+
+    Just the catalogue of short spoken phrases and volumes; the clips
+    themselves come from the normal cached speak path, synthesized once.
+    """
+    cfg = load_voice_config(_app_config())
+    return library_catalog(cfg.model_id)
 
 
 @router.post("/voice/speak", tags=["voice"])

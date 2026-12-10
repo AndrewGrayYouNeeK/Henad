@@ -43,6 +43,7 @@ import {
   SYNTHESIS_SYSTEM,
   type RoundContext,
 } from "./prompts";
+import { planDualCues, type MessageCue } from "./cues";
 import { fallbackSynthesis, parseSynthesis, type Synthesis } from "./synthesis";
 import { DUAL_HARD_CAP_ROUNDS } from "./limits";
 import type { DualPreset, DualPresetId } from "./presets";
@@ -69,6 +70,7 @@ export type ModelCall = {
 
 export type DualEvent =
   | { stage: "message"; message: DualMessage }
+  | { stage: "cues"; cues: Record<string, MessageCue> }
   | { stage: "divergence"; round: number; score: number; method: string; will_discuss: boolean }
   | { stage: "round"; round: number; label: string }
   | { stage: "notice"; text: string };
@@ -468,6 +470,17 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
   }
   if (!stop) stop = "max_rounds";
   result.stoppedBecause = stop;
+
+  // Human-conversation cues for playback, planned once the exchange exists
+  // (they relate neighbouring turns, so they cannot be known mid-stream).
+  const cueMap = planDualCues(messages, conversationId);
+  for (const message of messages) {
+    const cue = cueMap.get(message.message_id);
+    if (cue) message.cue = cue;
+  }
+  if (cueMap.size) {
+    await deps.emit({ stage: "cues", cues: Object.fromEntries(cueMap) });
+  }
 
   // -------------------------------------------------------------- synthesis
   const henadFinal = finals.henad ?? (latest.henad ? `${latest.henad.message.text}` : henadFirst);

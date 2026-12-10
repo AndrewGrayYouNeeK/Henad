@@ -6,6 +6,7 @@
  */
 
 import { stripSpeakerLabel, type HostId } from "../agent/hosts";
+import type { MessageCue } from "./cues";
 
 export type DualMode = "collaborative" | "debate" | "synthesis";
 
@@ -45,6 +46,8 @@ export type DualMessage = {
   targets?: Target[];
   confidence?: Confidence;
   would_change_mind?: string;
+  /** Occasional human-conversation cue for playback (interrupt/overlap/listener sound). */
+  cue?: MessageCue;
   immutable: boolean;
   created_at: string;
   meta: DualMeta;

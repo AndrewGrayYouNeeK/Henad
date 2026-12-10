@@ -39,6 +39,7 @@ import {
   followRepeats,
   COHOST_TALK_MAX_TOKENS,
   COHOST_TALK_NOTE,
+  HENAD_TALK_NOTE,
   henadOpenerNote,
   parseCohostReply,
   resolveCohostOpenerModels,
@@ -345,6 +346,9 @@ async function answerAgentChat(
       extraSystem = extraSystem ? `${extraSystem}\n\n${COHOST_TALK_NOTE}` : COHOST_TALK_NOTE;
       maxAnswerTokens = Math.min(maxAnswerTokens ?? COHOST_TALK_MAX_TOKENS, COHOST_TALK_MAX_TOKENS);
     }
+    if (talkTurn && host === "henad") {
+      extraSystem = extraSystem ? `${extraSystem}\n\n${HENAD_TALK_NOTE}` : HENAD_TALK_NOTE;
+    }
     return runAgentTurn(clean, mode, modelHistory, {
       ai: env.AI!,
       db: env.WORKSPACES_DB!,
@@ -548,6 +552,7 @@ async function answerAgentChat(
       divergence: (left, right) => measureDivergence(env.AI, left, right),
       emit: async (event: DualEvent) => {
         if (event.stage === "message") await send({ stage: "dual_message", message: publicMessage(event.message, identity.owner) });
+        else if (event.stage === "cues") await send({ stage: "dual_cues", cues: event.cues });
         else if (event.stage === "divergence") {
           await send({ stage: "dual_divergence", round: event.round, score: event.score, will_discuss: event.will_discuss });
         } else if (event.stage === "round") await send({ stage: "dual_round", round: event.round, label: event.label });
