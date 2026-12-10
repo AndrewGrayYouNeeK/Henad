@@ -27,6 +27,25 @@
   "seed": 0,
   "block": 14,
   "n_resamples": 2000,
+  "production_transformer": {
+    "status": "scored"
+  },
+  "candidate_selection": {
+    "rule": "lowest validation MAE among challenger candidates; test scored only for the selected candidate",
+    "candidates": [
+      "enriched_gradient_boosting",
+      "enriched_ridge",
+      "stacked_enriched"
+    ],
+    "validation_mae": {
+      "enriched_gradient_boosting": 2.628597416216838,
+      "enriched_ridge": 2.685857060995905,
+      "stacked_enriched": 2.609004995012996
+    },
+    "selected": "stacked_enriched",
+    "quantile_rule": "lowest validation CRPS (approx.)",
+    "quantile_selected": "quantile_enriched_gradient_boosting"
+  },
   "validation": {
     "window": [
       "2009-10-31",
@@ -66,6 +85,31 @@
         "mae": 2.6564444890101324,
         "rmse": 3.3830743319832353,
         "mase": 0.819807606229891
+      },
+      "enriched_gradient_boosting": {
+        "mae": 2.628597416216838,
+        "rmse": 3.358694863705228,
+        "mase": 0.8112136972731535
+      },
+      "enriched_ridge": {
+        "mae": 2.685857060995905,
+        "rmse": 3.425947100401018,
+        "mase": 0.828884645231638
+      },
+      "stacked_enriched": {
+        "mae": 2.609004995012996,
+        "rmse": 3.345889756938657,
+        "mase": 0.805167263404944
+      },
+      "production_transformer": {
+        "mae": 2.6471935673304965,
+        "rmse": 3.3456039586995003,
+        "mase": 0.8169526713765644
+      },
+      "production_blend": {
+        "mae": 2.6174080106303785,
+        "rmse": 3.3161682471578255,
+        "mase": 0.8077605252430506
       }
     },
     "quantile_gradient_boosting": {
@@ -87,6 +131,33 @@
         "rmse": 3.461761945192416,
         "mase": 0.8298381321073712
       }
+    },
+    "quantile_enriched_gradient_boosting": {
+      "quantiles": [
+        0.1,
+        0.5,
+        0.9
+      ],
+      "pinball_by_quantile": {
+        "0.1": 0.5707406929965624,
+        "0.5": 1.3177392672663368,
+        "0.9": 0.5923172941962496
+      },
+      "pinball_mean": 0.8269324181530496,
+      "crps_approx": 1.6656779593208213,
+      "coverage_q10_q90": 0.7961904761904762,
+      "median_metrics": {
+        "mae": 2.6354785345326737,
+        "rmse": 3.3954024475854845,
+        "mase": 0.8133372850831108
+      }
+    },
+    "production": {
+      "config": "config/weather.yaml",
+      "blend_with": "gradient_boosting",
+      "blend_weight_transformer": 0.5,
+      "best_epoch": 11,
+      "n_train_windows": 10502
     },
     "bootstrap_gradient_boosting_vs": {
       "persistence": {
@@ -178,6 +249,206 @@
           ],
           "excludes_zero": true
         }
+      },
+      "enriched_gradient_boosting": {
+        "mae": {
+          "improvement": -0.02784707279329446,
+          "ci95": [
+            -0.06083019040608867,
+            0.004216499930974293
+          ],
+          "excludes_zero": false
+        },
+        "rmse": {
+          "improvement": -0.024379468278007188,
+          "ci95": [
+            -0.06000520816067478,
+            0.010830485012088262
+          ],
+          "excludes_zero": false
+        }
+      },
+      "enriched_ridge": {
+        "mae": {
+          "improvement": 0.02941257198577274,
+          "ci95": [
+            -0.015189895363096773,
+            0.07279040624105333
+          ],
+          "excludes_zero": false
+        },
+        "rmse": {
+          "improvement": 0.04287276841778276,
+          "ci95": [
+            -0.00957956062806703,
+            0.09090882171715038
+          ],
+          "excludes_zero": false
+        }
+      },
+      "stacked_enriched": {
+        "mae": {
+          "improvement": -0.04743949399713632,
+          "ci95": [
+            -0.08044452798047794,
+            -0.014297532689580261
+          ],
+          "excludes_zero": true
+        },
+        "rmse": {
+          "improvement": -0.03718457504457806,
+          "ci95": [
+            -0.07311386034955356,
+            -0.0026551437547859638
+          ],
+          "excludes_zero": true
+        }
+      },
+      "production_transformer": {
+        "mae": {
+          "improvement": -0.009250921679635926,
+          "ci95": [
+            -0.0494716792583211,
+            0.03146633746579759
+          ],
+          "excludes_zero": false
+        },
+        "rmse": {
+          "improvement": -0.037470373283734926,
+          "ci95": [
+            -0.08291776112012136,
+            0.009468741250875918
+          ],
+          "excludes_zero": false
+        }
+      },
+      "production_blend": {
+        "mae": {
+          "improvement": -0.03903647837975388,
+          "ci95": [
+            -0.06070801401871628,
+            -0.016950147433449622
+          ],
+          "excludes_zero": true
+        },
+        "rmse": {
+          "improvement": -0.06690608482540972,
+          "ci95": [
+            -0.09166812756853328,
+            -0.0422448469203174
+          ],
+          "excludes_zero": true
+        }
+      }
+    },
+    "bootstrap_vs_gradient_boosting": {
+      "enriched_gradient_boosting": {
+        "mae": {
+          "improvement": 0.02784707279329446,
+          "ci95": [
+            -0.004216499930974304,
+            0.06083019040608866
+          ],
+          "excludes_zero": false
+        },
+        "rmse": {
+          "improvement": 0.024379468278007188,
+          "ci95": [
+            -0.010830485012088286,
+            0.06000520816067475
+          ],
+          "excludes_zero": false
+        }
+      },
+      "enriched_ridge": {
+        "mae": {
+          "improvement": -0.02941257198577274,
+          "ci95": [
+            -0.07279040624105335,
+            0.015189895363096766
+          ],
+          "excludes_zero": false
+        },
+        "rmse": {
+          "improvement": -0.04287276841778276,
+          "ci95": [
+            -0.09090882171715042,
+            0.009579560628066985
+          ],
+          "excludes_zero": false
+        }
+      },
+      "stacked_enriched": {
+        "mae": {
+          "improvement": 0.04743949399713632,
+          "ci95": [
+            0.014297532689580228,
+            0.08044452798047794
+          ],
+          "excludes_zero": true
+        },
+        "rmse": {
+          "improvement": 0.03718457504457806,
+          "ci95": [
+            0.0026551437547859603,
+            0.07311386034955354
+          ],
+          "excludes_zero": true
+        }
+      },
+      "production_transformer": {
+        "mae": {
+          "improvement": 0.009250921679635926,
+          "ci95": [
+            -0.03146633746579762,
+            0.04947167925832109
+          ],
+          "excludes_zero": false
+        },
+        "rmse": {
+          "improvement": 0.037470373283734926,
+          "ci95": [
+            -0.009468741250875944,
+            0.08291776112012131
+          ],
+          "excludes_zero": false
+        }
+      },
+      "production_blend": {
+        "mae": {
+          "improvement": 0.03903647837975388,
+          "ci95": [
+            0.0169501474334496,
+            0.060708014018716276
+          ],
+          "excludes_zero": true
+        },
+        "rmse": {
+          "improvement": 0.06690608482540972,
+          "ci95": [
+            0.0422448469203174,
+            0.09166812756853324
+          ],
+          "excludes_zero": true
+        }
+      }
+    },
+    "bootstrap_stacked_vs_production_blend": {
+      "mae": {
+        "improvement": 0.008403015617382437,
+        "ci95": [
+          -0.01868052712315744,
+          0.03610185727776985
+        ],
+        "excludes_zero": false
+      },
+      "rmse": {
+        "improvement": -0.029721509780831656,
+        "ci95": [
+          -0.05994627587501704,
+          0.001472701304620223
+        ],
+        "excludes_zero": false
       }
     }
   },
@@ -220,6 +491,21 @@
         "mae": 2.742032909365718,
         "rmse": 3.499844738293233,
         "mase": 0.853769809730454
+      },
+      "stacked_enriched": {
+        "mae": 2.6874338712199757,
+        "rmse": 3.439246502474844,
+        "mase": 0.8367696452722021
+      },
+      "production_transformer": {
+        "mae": 2.533819699483614,
+        "rmse": 3.242612837936356,
+        "mase": 0.7889397517186661
+      },
+      "production_blend": {
+        "mae": 2.590652575739547,
+        "rmse": 3.3072921173398027,
+        "mase": 0.8066354525185104
       }
     },
     "quantile_gradient_boosting": {
@@ -241,6 +527,33 @@
         "rmse": 3.5803765869284803,
         "mase": 0.8688400396331928
       }
+    },
+    "quantile_enriched_gradient_boosting": {
+      "quantiles": [
+        0.1,
+        0.5,
+        0.9
+      ],
+      "pinball_by_quantile": {
+        "0.1": 0.5631283222846739,
+        "0.5": 1.355383792051213,
+        "0.9": 0.6146890203376874
+      },
+      "pinball_mean": 0.8444003782245249,
+      "crps_approx": 1.706183686856451,
+      "coverage_q10_q90": 0.7802499238037184,
+      "median_metrics": {
+        "mae": 2.710767584102426,
+        "rmse": 3.4879032702374704,
+        "mase": 0.8440349189820509
+      }
+    },
+    "production": {
+      "config": "config/weather_refit.yaml",
+      "blend_with": "gradient_boosting",
+      "blend_weight_transformer": 0.5,
+      "best_epoch": 17,
+      "n_train_windows": 13127
     },
     "bootstrap_gradient_boosting_vs": {
       "persistence": {
@@ -332,6 +645,134 @@
           ],
           "excludes_zero": true
         }
+      },
+      "stacked_enriched": {
+        "mae": {
+          "improvement": -0.054599038145742185,
+          "ci95": [
+            -0.08286537414898265,
+            -0.02606795911386697
+          ],
+          "excludes_zero": true
+        },
+        "rmse": {
+          "improvement": -0.06059823581838897,
+          "ci95": [
+            -0.09421415783985336,
+            -0.02752250894261903
+          ],
+          "excludes_zero": true
+        }
+      },
+      "production_transformer": {
+        "mae": {
+          "improvement": -0.2082132098821039,
+          "ci95": [
+            -0.2532051115988603,
+            -0.16407124481891994
+          ],
+          "excludes_zero": true
+        },
+        "rmse": {
+          "improvement": -0.25723190035687704,
+          "ci95": [
+            -0.3118775539946822,
+            -0.20358002226008987
+          ],
+          "excludes_zero": true
+        }
+      },
+      "production_blend": {
+        "mae": {
+          "improvement": -0.15138033362617076,
+          "ci95": [
+            -0.17675924956481073,
+            -0.12695203134645947
+          ],
+          "excludes_zero": true
+        },
+        "rmse": {
+          "improvement": -0.1925526209534305,
+          "ci95": [
+            -0.22448682363388822,
+            -0.16325233910758397
+          ],
+          "excludes_zero": true
+        }
+      }
+    },
+    "bootstrap_vs_gradient_boosting": {
+      "stacked_enriched": {
+        "mae": {
+          "improvement": 0.054599038145742185,
+          "ci95": [
+            0.026067959113866945,
+            0.08286537414898264
+          ],
+          "excludes_zero": true
+        },
+        "rmse": {
+          "improvement": 0.06059823581838897,
+          "ci95": [
+            0.027522508942618974,
+            0.09421415783985336
+          ],
+          "excludes_zero": true
+        }
+      },
+      "production_transformer": {
+        "mae": {
+          "improvement": 0.2082132098821039,
+          "ci95": [
+            0.16407124481891994,
+            0.2532051115988603
+          ],
+          "excludes_zero": true
+        },
+        "rmse": {
+          "improvement": 0.25723190035687704,
+          "ci95": [
+            0.20358002226008975,
+            0.3118775539946822
+          ],
+          "excludes_zero": true
+        }
+      },
+      "production_blend": {
+        "mae": {
+          "improvement": 0.15138033362617076,
+          "ci95": [
+            0.12695203134645944,
+            0.17675924956481073
+          ],
+          "excludes_zero": true
+        },
+        "rmse": {
+          "improvement": 0.1925526209534305,
+          "ci95": [
+            0.16325233910758394,
+            0.22448682363388822
+          ],
+          "excludes_zero": true
+        }
+      }
+    },
+    "bootstrap_stacked_vs_production_blend": {
+      "mae": {
+        "improvement": -0.09678129548042858,
+        "ci95": [
+          -0.12737563300795077,
+          -0.06834551221301009
+        ],
+        "excludes_zero": true
+      },
+      "rmse": {
+        "improvement": -0.13195438513504154,
+        "ci95": [
+          -0.1661057054882746,
+          -0.0972099425481356
+        ],
+        "excludes_zero": true
       }
     }
   },

@@ -694,7 +694,7 @@ python -m src.retrain --all --max-epochs 8 \
 
 `--publish` needs the GitHub CLI authenticated with permission to write releases. Omit `--pull-release` and `--publish` to keep champions under `champions/` and forecasts under `forecasts/`. `--dry-run` prints the datasets and fetch commands as JSON and does not train.
 
-Forecast JSON uses `schema_version` 1. `forecast.values` is the next model output (`forecast.horizon` is its length, so a later multi-step head shows up without a schema change). `forecast.as_of` is `beyond_last_observation` for CSV data and `last_window` for synthetic data. `promoted`, `decision`, `serving`, `candidate`, `champion`, and `baselines` describe the gate. `decision` is one of `promoted`, `kept_champion`, `rejected_baseline`, `champion_unevaluable`, or `error`.
+Forecast JSON uses `schema_version` 1. `forecast.values` is the next model output (`forecast.horizon` is its length, so a later multi-step head shows up without a schema change). `forecast.as_of` is `beyond_last_observation` for CSV data and `last_window` for synthetic data. `promoted`, `decision`, `serving`, `candidate`, `champion`, and `baselines` describe the gate. `decision` is one of `promoted`, `kept_champion`, `rejected_baseline`, or `error`. Promotion is decided on validation metrics only. A champion that cannot be scored on the current windows (for example a stale checkpoint with the old feature width) is recorded in `champion_error` and treated as absent, so a candidate that beats every baseline on validation replaces it instead of being blocked forever.
 
 ## Live hosting
 
