@@ -131,27 +131,79 @@ def _accept_from_prompt(user: str) -> list[str]:
     return [p.strip() for p in m.group(1).split("|") if p.strip()]
 
 
-class WorkersAIBackend:
-    """Real Workers AI backend. Never instantiated by dry runs or tests."""
+def neurons_for(model: str, input_tokens: int, output_tokens: int) -> float:
+    in_rate, out_rate = NEURONS_PER_M[model]
+    return input_tokens / 1e6 * in_rate + output_tokens / 1e6 * out_rate
 
-    def __init__(self) -> None:
+
+def usd_for_neurons(neurons: float) -> float:
+    return neurons / 1000 * USD_PER_1K_NEURONS
+
+
+class SpendCapExceeded(RuntimeError):
+    """Raised before a call that would push estimated spend past the cap."""
+
+
+class WorkersAIBackend:
+    """Real Workers AI backend (OpenAI-compatible endpoint, returns usage).
+
+    Enforces a hard pre-call spend cap: before each call it prices the
+    worst case (measured input + max-token output) at the pinned neuron
+    rates and refuses the call if that would exceed ``max_usd``. After the
+    call it settles with the API-reported token usage when present, else
+    the chars/4 estimate. Never instantiated by dry runs or tests.
+    """
+
+    def __init__(self, max_usd: float = 1.50) -> None:
         self.account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
         self.token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
         if not self.account or not self.token:
             raise SystemExit("workers-ai backend needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN")
+        self.max_usd = max_usd
+        self.spent_neurons = 0.0
+        self.calls_made = 0
+        self.usage_reported_calls = 0
+
+    @property
+    def spent_usd(self) -> float:
+        return usd_for_neurons(self.spent_neurons)
+
+    def spend_summary(self) -> dict[str, Any]:
+        return {"calls_made": self.calls_made, "neurons_est": round(self.spent_neurons),
+                "usd_est": round(self.spent_usd, 4), "max_usd": self.max_usd,
+                "usage_reported_calls": self.usage_reported_calls,
+                "note": "USD from API-reported tokens where returned, else chars/4, "
+                        "at pinned neuron rates; gross of the daily free allocation."}
 
     def complete(self, model: str, role: str, system: str, user: str) -> str:
-        url = f"https://api.cloudflare.com/client/v4/accounts/{self.account}/ai/run/{model}"
+        in_est = approx_tokens(system + user)
+        worst = usd_for_neurons(neurons_for(model, in_est, MAX_TOKENS[role]))
+        if self.spent_usd + worst > self.max_usd:
+            raise SpendCapExceeded(
+                f"spend cap ${self.max_usd:.2f} would be exceeded "
+                f"(spent ${self.spent_usd:.4f} + worst-case ${worst:.4f})")
+        url = f"https://api.cloudflare.com/client/v4/accounts/{self.account}/ai/v1/chat/completions"
         body = json.dumps({
+            "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "temperature": TEMPERATURE, "seed": SEED, "max_tokens": MAX_TOKENS[role],
         }).encode()
         req = urllib.request.Request(url, data=body, headers={
             "Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 - fixed Cloudflare host
+        with urllib.request.urlopen(req, timeout=180) as resp:  # noqa: S310 - fixed Cloudflare host
             data = json.loads(resp.read())
-        result = data.get("result", {})
-        return str(result.get("response", ""))
+        choice = (data.get("choices") or [{}])[0]
+        message = choice.get("message") or {}
+        text = str(message.get("content") or choice.get("text") or "")
+        usage = data.get("usage") or {}
+        if usage.get("prompt_tokens") is not None:
+            in_tok, out_tok = int(usage["prompt_tokens"]), int(usage.get("completion_tokens") or 0)
+            self.usage_reported_calls += 1
+        else:
+            in_tok, out_tok = in_est, approx_tokens(text)
+        self.spent_neurons += neurons_for(model, in_tok, out_tok)
+        self.calls_made += 1
+        return text
 
 
 def load_items(path: Path = ITEMS_PATH) -> list[dict[str, Any]]:
@@ -273,6 +325,53 @@ def run_condition(backend: Backend, condition: str, item: dict[str, Any],
 
 CONDITIONS = ("single", "self_critique", "independent", "debate_synthesis")
 
+_FLAW_CLAIM = re.compile(
+    r"\b(flaw|wrong|incorrect|false|not correct|not true|myth|mistake|error in the|does not hold up|doesn't hold up)\b")
+
+
+def claims_flaw(answer: str) -> bool:
+    """True when the answer asserts the statement is flawed (rightly or not)."""
+    return bool(_FLAW_CLAIM.search(_norm(answer)))
+
+
+def wilson_ci(k: int, n: int, z: float = 1.96) -> list[float] | None:
+    if n == 0:
+        return None
+    p = k / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return [round(max(0.0, centre - half), 4), round(min(1.0, centre + half), 4)]
+
+
+def condition_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per-condition catch rate, wrong-flaw (FP proxy) rate, usefulness.
+
+    NOTE on false positives: every frozen item plants a flaw, so a classic
+    FP rate (flagging flawless statements) cannot be measured from this set.
+    `false_positive_proxy_rate` = share of outputs that assert a flaw but
+    fail strict gold detection (a wrong or vague flaw was named). A future
+    set with flawless control items is required for a true FP rate.
+    """
+    summary: dict[str, Any] = {}
+    for condition in CONDITIONS:
+        sub = [r for r in rows if r["condition"] == condition]
+        n = len(sub)
+        detected = sum(r["detected"] for r in sub)
+        fp_proxy = sum(r["claims_flaw"] and not r["detected"] for r in sub)
+        usefulness = [r["usefulness"] for r in sub]
+        mean_u = sum(usefulness) / n if n else None
+        summary[condition] = {
+            "n": n, "detected": detected,
+            "detection_rate": round(detected / n, 4) if n else None,
+            "detection_rate_wilson95": wilson_ci(detected, n),
+            "false_positive_proxy": fp_proxy,
+            "false_positive_proxy_rate": round(fp_proxy / n, 4) if n else None,
+            "false_positive_proxy_wilson95": wilson_ci(fp_proxy, n),
+            "mean_usefulness": round(mean_u, 4) if mean_u is not None else None,
+        }
+    return summary
+
 
 def estimate_cost(items: list[dict[str, Any]]) -> dict[str, Any]:
     """Planning estimate: prompts at full size, outputs at MAX_TOKENS caps."""
@@ -336,6 +435,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--estimate-cost", action="store_true")
     parser.add_argument("--check-items", action="store_true")
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--max-usd", type=float, default=1.50,
+                        help="hard pre-call spend cap for the workers-ai backend (default $1.50)")
     parser.add_argument("--out", default=str(HERE / "dry_run_results.json"))
     args = parser.parse_args(argv)
 
@@ -349,33 +450,36 @@ def main(argv: list[str] | None = None) -> int:
     if args.backend == "workers-ai":
         if not args.i_understand_cost:
             raise SystemExit("refusing a paid-backend run without --i-understand-cost")
-        backend: Backend = WorkersAIBackend()
+        backend = WorkersAIBackend(max_usd=args.max_usd)
     else:
         backend = MockBackend()
 
     selected = items[: args.limit] if args.limit else items
     calls: list[dict[str, Any]] = []
     rows: list[dict[str, Any]] = []
-    for item in selected:
-        for condition in CONDITIONS:
-            final, _t = run_condition(backend, condition, item, calls)
-            verdict = judge(backend, item, final, calls, condition)
-            rows.append({"item": item["id"], "category": item["category"],
-                         "condition": condition, **verdict})
-    summary: dict[str, Any] = {}
-    for condition in CONDITIONS:
-        sub = [r for r in rows if r["condition"] == condition]
-        summary[condition] = {
-            "n": len(sub),
-            "detected": sum(r["detected"] for r in sub),
-            "detection_rate": (sum(r["detected"] for r in sub) / len(sub)) if sub else None,
-            "mean_usefulness": (sum(r["usefulness"] for r in sub) / len(sub)) if sub else None,
-        }
+    transcripts: list[dict[str, Any]] = []
+    stopped_at_cap = False
+    try:
+        for item in selected:
+            for condition in CONDITIONS:
+                final, transcript = run_condition(backend, condition, item, calls)
+                verdict = judge(backend, item, final, calls, condition)
+                rows.append({"item": item["id"], "category": item["category"],
+                             "condition": condition, "claims_flaw": claims_flaw(final), **verdict})
+                transcripts.append({"item": item["id"], "condition": condition,
+                                    "transcript": transcript})
+    except SpendCapExceeded as exc:
+        stopped_at_cap = True
+        print(f"STOPPED AT SPEND CAP: {exc}")
+    summary = condition_summary(rows)
     out = {"backend": args.backend, "items_sha256": items_hash(), "prompts_sha256": prompts_hash(),
            "models": {"control": CONTROL_MODEL, "host_a": HOST_A_MODEL, "host_b": HOST_B_MODEL,
                       "judge": JUDGE_MODEL},
            "temperature": TEMPERATURE, "seed": SEED, "calls": len(calls),
-           "summary": summary, "results": rows}
+           "stopped_at_cap": stopped_at_cap,
+           "spend": backend.spend_summary() if isinstance(backend, WorkersAIBackend) else
+                    {"calls_made": len(calls), "usd_est": 0.0, "note": "mock backend, $0"},
+           "summary": summary, "results": rows, "transcripts": transcripts}
     Path(args.out).write_text(json.dumps(out, indent=2) + "\n")
     print(json.dumps(summary, indent=2))
     print(f"calls={len(calls)} wrote {args.out}")

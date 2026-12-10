@@ -75,3 +75,24 @@ def test_cost_estimate_counts_every_condition_and_judge() -> None:
 def test_paid_backend_is_refused_without_confirmation() -> None:
     with pytest.raises(SystemExit):
         dual.main(["--backend", "workers-ai", "--limit", "1"])
+
+
+def test_wilson_ci_and_wrong_flaw_proxy() -> None:
+    lo, hi = dual.wilson_ci(60, 120)
+    assert 0.40 < lo < 0.50 < hi < 0.60
+    assert dual.wilson_ci(0, 0) is None
+    rows = [
+        {"condition": "single", "detected": True, "claims_flaw": True, "usefulness": 3},
+        {"condition": "single", "detected": False, "claims_flaw": True, "usefulness": 0},
+        {"condition": "single", "detected": False, "claims_flaw": False, "usefulness": 0},
+    ]
+    summary = dual.condition_summary(rows)["single"]
+    assert summary["detection_rate"] == round(1 / 3, 4)
+    assert summary["false_positive_proxy"] == 1
+    assert summary["mean_usefulness"] == 1.0
+
+
+def test_spend_math_and_cap_pricing() -> None:
+    neurons = dual.neurons_for(dual.CONTROL_MODEL, 1_000_000, 1_000_000)
+    assert neurons == 31_818 + 68_182
+    assert dual.usd_for_neurons(1000) == pytest.approx(0.011)
