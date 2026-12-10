@@ -75,12 +75,16 @@ limits:
   max_batch_size: 32
 
 # GQ voice (ElevenLabs read-aloud). Text on the site is always free; only
-# audio playback spends characters. Every account gets free_chars once; the
-# paid Henad Plus subscription includes monthly_chars of GQ voice every month,
-# and there is nothing else to buy. Environment variables documented in the
-# README override these numbers. The ElevenLabs Flash v2.5 API cost is about
-# $0.04 per 1,000 characters, so the allowance costs at most about $1.60 a
-# month against a $9.00 subscription.
+# audio playback spends characters. Every account gets free_chars once (a
+# one-time trial, no monthly refill); the paid plans below include a monthly
+# voice allowance, and there is nothing else to buy. Environment variables
+# documented in the README override these numbers. The ElevenLabs Flash v2.5
+# API cost is about $0.04 per 1,000 characters, so the Plus allowance costs
+# at most about $2.40 a month against a $9.00 subscription and Pro about
+# $6.00 against $19.00. The global monthly cap is global_base_pool plus the
+# monthly allowances of all active paid subscriptions; new voice units stop
+# starting at global_start_limit plus those allowances, and the owner is
+# warned once a month at global_warn_percent of the cap.
 voice:
   voice_id: QMnwdN2oOwNXPcl9oXIl
   # Second choice in the picker: Andrew's ElevenLabs voice "Nous", for the co-host.
@@ -96,9 +100,21 @@ voice:
   speed: 1.15
   apply_text_normalization: "on"
   free_chars: 5000
-  max_chars_per_request: 2000
-  daily_char_limit: 300000
-  plan:
-    name: Henad Plus
-    price_usd: 9.0
-    monthly_chars: 40000
+  global_base_pool: 1250000
+  global_start_limit: 1100000
+  global_warn_percent: 80
+  global_billing_day: 1
+  plans:
+    - id: free
+      name: Free
+      price_usd: 0.0
+      monthly_chars: 0
+      trial_chars: 5000
+    - id: plus
+      name: Henad Plus
+      price_usd: 9.0
+      monthly_chars: 60000
+    - id: pro
+      name: Henad Pro
+      price_usd: 19.0
+      monthly_chars: 150000

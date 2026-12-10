@@ -119,6 +119,31 @@ def test_voice_migration_matches_the_schema():
     assert schema == migration
 
 
+def test_voice_budget_migration_covers_the_schema_and_plan_id():
+    schema = (ROOT / "src" / "voice" / "budget_schema.sql").read_text(encoding="utf-8")
+    migration = (
+        ROOT / "deploy" / "cloudflare" / "migrations" / "0026_voice_budget.sql"
+    ).read_text(encoding="utf-8")
+    assert "ALTER TABLE voice_plans ADD COLUMN plan_id" in migration
+    for statement in (
+        "CREATE TABLE IF NOT EXISTS voice_global_usage",
+        "CREATE TABLE IF NOT EXISTS voice_units",
+        "CREATE TABLE IF NOT EXISTS voice_budget_alerts",
+        "paid_chars",
+    ):
+        assert statement in schema
+        assert statement in migration
+    quota = (
+        ROOT / "deploy" / "cloudflare" / "migrations" / "0027_elevenlabs_quota.sql"
+    ).read_text(encoding="utf-8")
+    assert "voice_elevenlabs_quota" in quota
+    assert "voice_quota_alerts" in quota
+    worker = _load_jsonc(ROOT / "deploy" / "cloudflare" / "wrangler.jsonc")
+    # A daily Cron Trigger checks the real ElevenLabs account quota.
+    assert "23 5 * * *" in worker["triggers"]["crons"]
+    assert worker["vars"]["NEURAL_FORGE_VOICE_GLOBAL_BASE_POOL"] == "1250000"
+
+
 def test_voice_plan_migration_matches_the_schema():
     schema = (ROOT / "src" / "voice" / "plan_schema.sql").read_text(encoding="utf-8")
     migration = (

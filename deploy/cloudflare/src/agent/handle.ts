@@ -1658,9 +1658,13 @@ async function handleDualExport(
   if (!plus) {
     return json(
       {
-        error: "Exporting a polished report is a Henad Plus perk. Your chat stays free — Plus adds voice and report exports for $9/month.",
+        error: "Exporting a polished report is a Henad Plus perk. Your chat stays free — Plus ($9/month, 60,000 voice characters a month) or Pro ($19/month, 150,000) adds voice and report exports.",
         upsell: true,
         plan: { name: "Henad Plus", price_usd: 9 },
+        plans: [
+          { id: "plus", name: "Henad Plus", price_usd: 9, monthly_chars: 60000 },
+          { id: "pro", name: "Henad Pro", price_usd: 19, monthly_chars: 150000 },
+        ],
       },
       402,
     );

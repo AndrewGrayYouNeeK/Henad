@@ -8,6 +8,14 @@ import type { D1Like } from "../live/ai";
 import { emailConfigured, emailState, sendAccountEmail, testEmailMessage, writeSetting, type EmailEnv } from "../auth/email";
 import { resolveSession } from "../auth/session";
 import { json } from "../auth/util";
+import {
+  checkElevenLabsQuota,
+  readStoredElevenLabsQuota,
+  readVoiceBudget,
+  type ElevenLabsQuota,
+  type VoiceBudget,
+  type VoiceBudgetEnv,
+} from "../voice/budget";
 
 /** Workers AI: 10,000 neurons/day free, then $0.011 per 1,000 neurons. */
 export const AI_FREE_NEURONS_PER_DAY = 10_000;
@@ -17,7 +25,7 @@ export const VOICE_USD_PER_1K_CHARS = 0.3;
 /** Email Sending on Workers Paid: 3,000/month included, then $0.35 per 1,000. */
 export const EMAIL_FREE_PER_MONTH = 3_000;
 
-export type OwnerEnv = EmailEnv & { WORKSPACES_DB?: D1Like };
+export type OwnerEnv = EmailEnv & VoiceBudgetEnv & { WORKSPACES_DB?: D1Like };
 
 export type DayRow = {
   day: string;
@@ -48,6 +56,8 @@ export type UsageSummary = {
     emails: number;
   };
   subscriptions: { active: number; canceling: number; new_in_range: number; canceled_in_range: number };
+  voice_budget: VoiceBudget;
+  elevenlabs: ElevenLabsQuota;
   email: { state: "on" | "off" | "down"; configured: boolean };
   notes: string[];
 };
@@ -147,6 +157,9 @@ export async function usageSummary(db: D1Like, env: EmailEnv, daysWanted = 30, n
     };
   });
 
+  const voiceBudget = await readVoiceBudget(db, env, now);
+  const elevenlabs = await readStoredElevenLabsQuota(db, voiceBudget, now);
+
   const activeSince = (start: string) =>
     one(
       db,
@@ -185,11 +198,19 @@ export async function usageSummary(db: D1Like, env: EmailEnv, daysWanted = 30, n
         since,
       ),
     },
+    voice_budget: voiceBudget,
+    elevenlabs,
     email: { state: await emailState(db, env), configured: emailConfigured(env) },
     notes: [
       `AI cost: Workers AI includes ${AI_FREE_NEURONS_PER_DAY.toLocaleString("en-US")} neurons a day, then $${AI_USD_PER_1K_NEURONS} per 1,000.`,
       `Voice cost is a rough guess at $${VOICE_USD_PER_1K_CHARS.toFixed(2)} per 1,000 spoken characters. Your ElevenLabs plan decides the real number.`,
       `Email: ${EMAIL_FREE_PER_MONTH.toLocaleString("en-US")} a month are included with Workers Paid.`,
+      `Voice budget: ${voiceBudget.used.toLocaleString("en-US")} of ${voiceBudget.cap.toLocaleString("en-US")} characters this month (base pool ${voiceBudget.base_pool.toLocaleString("en-US")} + ${voiceBudget.paid_allowances.toLocaleString("en-US")} from ${voiceBudget.paid_subscriptions} paid subscriptions); new voice stops starting at ${voiceBudget.limit.toLocaleString("en-US")}.`,
+      ...(elevenlabs.status === "missing_permission"
+        ? ["ElevenLabs quota: the API key lacks the user_read permission, so the account quota cannot be read. Grant user_read to the key to enable the daily quota check."]
+        : elevenlabs.status === "ok"
+          ? [`ElevenLabs account: ${Number(elevenlabs.character_count || 0).toLocaleString("en-US")} of ${Number(elevenlabs.character_limit || 0).toLocaleString("en-US")} characters (${elevenlabs.tier || "unknown tier"}), resets ${elevenlabs.next_reset || "unknown"}.`]
+          : [`ElevenLabs quota check: ${elevenlabs.detail || elevenlabs.status}.`]),
     ],
   };
 }
@@ -204,17 +225,80 @@ export async function ownerOnly(request: Request, db: D1Like): Promise<{ email: 
   return { email: session.email };
 }
 
+/**
+ * The once-per-month owner warning path shared by the app budget (80%),
+ * the ElevenLabs quota warnings, and their dashboard banners: a warning is
+ * emailed to the owner only (never anyone else), at most once per kind per
+ * monthly window, and only when email sending is on. The dashboard banner
+ * shows regardless, from the same stored warning rows.
+ */
+export async function maybeEmailVoiceWarnings(db: D1Like, env: OwnerEnv, ownerEmail: string, now = new Date()): Promise<void> {
+  if ((await emailState(db, env)) !== "on") return;
+  const budget = await readVoiceBudget(db, env, now);
+  const period = budget.period_start;
+  const pending: Array<{ table: string; kind: string; subject: string; text: string }> = [];
+  const appAlert = (await rows(db, "SELECT chars, cap FROM voice_budget_alerts WHERE period_key = ? AND emailed_at IS NULL", period))[0] || null;
+  if (appAlert) {
+    pending.push({
+      table: "voice_budget_alerts",
+      kind: "app_80",
+      subject: "Henad voice budget at 80%",
+      text: `Henad's voice has used ${Number(appAlert.chars || budget.used).toLocaleString("en-US")} of ${Number(appAlert.cap || budget.cap).toLocaleString("en-US")} characters this month. New voice keeps starting until ${budget.limit.toLocaleString("en-US")}; text stays free.`,
+    });
+  }
+  const quotaRows = await rows(db, "SELECT kind FROM voice_quota_alerts WHERE period_key = ? AND emailed_at IS NULL", period);
+  const quota = await readStoredElevenLabsQuota(db, budget, now);
+  for (const row of quotaRows) {
+    const kind = String(row.kind || "");
+    pending.push({
+      table: "voice_quota_alerts",
+      kind,
+      subject: kind === "elevenlabs_error" ? "Henad: ElevenLabs billing or quota error" : "Henad: ElevenLabs quota warning",
+      text:
+        kind === "elevenlabs_projection"
+          ? `Projected month-end voice usage or committed paid allowances (${budget.paid_allowances.toLocaleString("en-US")} characters) exceeds the ElevenLabs limit of ${Number(quota.character_limit || 0).toLocaleString("en-US")} characters (${quota.tier || "unknown tier"}). Upgrade or top up the ElevenLabs plan before voice is cut off.`
+          : kind === "elevenlabs_error"
+            ? `The ElevenLabs subscription check returned a billing or quota error: ${quota.detail || quota.status}. Voice may stop until this is resolved.`
+            : `ElevenLabs usage is at ${Number(quota.character_count || 0).toLocaleString("en-US")} of ${Number(quota.character_limit || 0).toLocaleString("en-US")} characters (past 80%).`,
+    });
+  }
+  for (const item of pending) {
+    const sent = await sendAccountEmail(db, env, "voice_budget", ownerEmail, {
+      subject: item.subject,
+      text: `${item.text}\n\n— Henad`,
+      html: `<p>${item.text}</p><p>— Henad</p>`,
+    });
+    if (!sent.ok) continue;
+    try {
+      if (item.table === "voice_budget_alerts") {
+        await db.prepare("UPDATE voice_budget_alerts SET emailed_at = ? WHERE period_key = ?").bind(new Date().toISOString(), period).run();
+      } else {
+        await db.prepare("UPDATE voice_quota_alerts SET emailed_at = ? WHERE period_key = ? AND kind = ?").bind(new Date().toISOString(), period, item.kind).run();
+      }
+    } catch {
+      // The email went out; a failed claim only risks one duplicate.
+    }
+  }
+}
+
 export async function handleOwnerRoute(request: Request, env: OwnerEnv): Promise<Response | null> {
   const url = new URL(request.url);
-  if (url.pathname !== "/owner/usage" && url.pathname !== "/owner/email") return null;
+  if (url.pathname !== "/owner/usage" && url.pathname !== "/owner/email" && url.pathname !== "/owner/elevenlabs") return null;
   const db = env.WORKSPACES_DB;
   if (!db) return json({ detail: "Not found." }, 404);
   const owner = await ownerOnly(request, db);
   if (owner instanceof Response) return owner;
 
+  if (url.pathname === "/owner/elevenlabs" && request.method === "POST") {
+    const quota = await checkElevenLabsQuota(env);
+    await maybeEmailVoiceWarnings(db, env, owner.email);
+    return json({ elevenlabs: quota });
+  }
   if (url.pathname === "/owner/usage" && request.method === "GET") {
     const days = Number(url.searchParams.get("days") || 30);
-    return json(await usageSummary(db, env, days));
+    const summary = await usageSummary(db, env, days);
+    await maybeEmailVoiceWarnings(db, env, owner.email);
+    return json(summary);
   }
   if (url.pathname === "/owner/email" && request.method === "POST") {
     let action = "";

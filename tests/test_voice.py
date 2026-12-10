@@ -32,8 +32,6 @@ def voice_client(tmp_path_factory: pytest.TempPathFactory):
         "NEURAL_FORGE_STORAGE": "local",
         "ELEVENLABS_API_KEY": "sk-test-elevenlabs",
         "NEURAL_FORGE_VOICE_FREE_CHARS": "100",
-        "NEURAL_FORGE_VOICE_MAX_CHARS": "120",
-        "NEURAL_FORGE_VOICE_DAILY_LIMIT": "1000000",
     }
     previous = {key: os.environ.get(key) for key in updates}
     os.environ.update(updates)
@@ -176,8 +174,6 @@ def test_owner_is_unlimited_and_bypasses_caps(
 ):
     client, _root = voice_client
     client.cookies.clear()
-    monkeypatch.setenv("NEURAL_FORGE_VOICE_DAILY_LIMIT", "1")
-    monkeypatch.setattr(voice_service, "utc_day", lambda: "2031-01-01-owner")
     owner = client.get("/voice/status", headers=owner_headers())
     assert owner.status_code == 200
     body = owner.json()
@@ -396,16 +392,20 @@ def test_balance_enforcement_blocks_empty_accounts(voice_client, fake_speech):
     assert first.status_code == 200
     before = _balance(client)
     assert before["free"] == 20
-    denied = _speak(client, "f" * 40)
+    # Finish-what-you-started: a reply that starts with credit left plays in
+    # full and lands the balance on zero instead of failing mid-reply.
+    overdraft = _speak(client, "f" * 40)
+    assert overdraft.status_code == 200
+    assert _balance(client)["free"] == 0
+    # At zero, no new voice starts.
+    denied = _speak(client, "g" * 40)
     assert denied.status_code == 402
-    assert "Subscribe" in denied.json()["detail"]
+    assert (
+        "Subscribe" in denied.json()["detail"]
+        or "Henad Plus" in denied.json()["detail"]
+    )
     assert "pack" not in denied.json()["detail"].lower()
-    assert fake_speech == ["e" * 80]
-    assert _balance(client) == before
-    too_long = _speak(client, "g" * 130)
-    # Longer than the 120 character cap, so it is cut on a word boundary first.
-    # 120 characters still costs more than the 20 characters left.
-    assert too_long.status_code == 402
+    assert _balance(client)["free"] == 0
 
 
 def test_subscription_includes_voice_with_a_monthly_allowance(
@@ -494,19 +494,6 @@ def test_cancelled_subscription_stops_voice_but_text_stays_free(
     assert client.get("/series/recent", params={"points": 16}).status_code == 200
 
 
-def test_subscribers_are_not_held_back_by_the_site_daily_cap(
-    voice_client, fake_speech, monkeypatch: pytest.MonkeyPatch
-):
-    client, _root = voice_client
-    user_id = _signup(client, "paidcap@example.com")
-    _subscribe(client, monkeypatch, user_id, "sub_cap")
-    monkeypatch.setenv("NEURAL_FORGE_VOICE_DAILY_LIMIT", "10")
-    monkeypatch.setattr(voice_service, "utc_day", lambda: "2031-01-03-paid")
-    assert _speak(client, "p" * 40).status_code == 200
-    _signup(client, "freecap@example.com")
-    assert _speak(client, "q" * 40).status_code == 429
-
-
 def test_an_expired_period_without_a_renewal_stops_voice(
     voice_client, fake_speech, monkeypatch: pytest.MonkeyPatch
 ):
@@ -521,18 +508,18 @@ def test_an_expired_period_without_a_renewal_stops_voice(
     assert _speak(client, "Lapsed.").status_code == 402
 
 
-def test_daily_cap_stops_the_site_bill(voice_client, fake_speech, monkeypatch):
+def test_global_monthly_budget_stops_new_voice(voice_client, fake_speech, monkeypatch):
     client, _root = voice_client
     _signup(client, "capped@example.com")
-    monkeypatch.setenv("NEURAL_FORGE_VOICE_DAILY_LIMIT", "50")
-    monkeypatch.setattr(voice_service, "utc_day", lambda: "2031-01-02-cap")
-    first = _speak(client, "j" * 40)
+    used = client.get("/voice/status").json()["global"]["base_used"]
+    monkeypatch.setenv("NEURAL_FORGE_VOICE_GLOBAL_START_LIMIT", str(used + 50))
+    first = _speak(client, "j" * 60)
     assert first.status_code == 200
     blocked = _speak(client, "k" * 40)
     assert blocked.status_code == 429
-    assert "daily" in blocked.json()["detail"]
-    assert fake_speech == ["j" * 40]
-    assert _balance(client)["free"] == 60
+    assert "site-wide budget" in blocked.json()["detail"]
+    assert fake_speech == ["j" * 60]
+    assert _balance(client)["free"] == 40
 
 
 def test_text_is_free_with_zero_voice_credit(voice_client, monkeypatch):
@@ -588,7 +575,7 @@ def test_checkout_opens_a_stripe_session(voice_client, monkeypatch: pytest.Monke
     assert body["url"].startswith("https://checkout.stripe.com/")
     assert captured["plan_id"] == "plus"
     assert captured["price"] == 9.0
-    assert captured["monthly_chars"] == 40000
+    assert captured["monthly_chars"] == 60000
     assert captured["user_id"] == user_id
     assert captured["secret"] == STRIPE_SECRET
     assert captured["base_url"].startswith("https://")
@@ -795,9 +782,9 @@ def test_sync_turns_voice_on_for_the_buyers_own_completed_session(
     done = client.post("/voice/sync", json={"session_id": "cs_sync_1"})
     assert done.status_code == 200, done.text
     assert done.json()["subscribed"] is True
-    assert done.json()["balance"]["plan"] == 40000
+    assert done.json()["balance"]["plan"] == 60000
     again = client.post("/voice/sync", json={"session_id": "cs_sync_1"})
-    assert again.json()["balance"]["plan"] == 40000
+    assert again.json()["balance"]["plan"] == 60000
 
 
 def test_subscribed_users_cannot_open_a_second_checkout(
@@ -863,7 +850,7 @@ def test_member_status_reports_balance_and_the_plan(voice_client, monkeypatch):
     assert "packs" not in body
     assert body["plan"]["name"] == "Henad Plus"
     assert body["plan"]["price_usd"] == 9.0
-    assert body["plan"]["monthly_chars"] == 40000
+    assert body["plan"]["monthly_chars"] == 60000
     assert body["plan"]["interval"] == "month"
     assert body["subscribed"] is False
     assert body["checkout_available"] is False

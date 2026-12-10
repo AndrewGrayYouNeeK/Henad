@@ -32,6 +32,10 @@ _SIGN_UP_PROMPT = "Create a free account to hear Henad. Text on Henad stays free
 class SpeakRequest(BaseModel):
     text: str = Field(min_length=1)
     voice: str | None = Field(default=None, max_length=20)
+    # Finish-what-you-started unit: segments sharing a unit_id are checked
+    # once at the first segment and share that unit kind's ceiling.
+    unit_id: str | None = Field(default=None, max_length=80)
+    unit_kind: str | None = Field(default=None, max_length=20)
     # When set, the reply is JSON carrying the audio plus the character
     # timing that came back with the same synthesis call, so the page can
     # highlight words as they are spoken. Without it the reply stays the
@@ -41,6 +45,10 @@ class SpeakRequest(BaseModel):
 
 class SyncRequest(BaseModel):
     session_id: str | None = Field(default=None, max_length=200)
+
+
+class CheckoutRequest(BaseModel):
+    plan_id: str | None = Field(default=None, max_length=20)
 
 
 def _raise(exc: WorkspaceError) -> NoReturn:
@@ -106,7 +114,9 @@ def voice_speak(
 ) -> Response:
     actor = _voice_actor(request, authorization)
     try:
-        result = speak(actor, body.text, _app_config(), body.voice)
+        result = speak(
+            actor, body.text, _app_config(), body.voice, body.unit_id, body.unit_kind
+        )
     except WorkspaceError as exc:
         _raise(exc)
     headers = {
@@ -121,6 +131,8 @@ def voice_speak(
             "text": result.get("text"),
             "cached": bool(result["cached"]),
             "chars": result["chars"],
+            "truncated": bool(result.get("truncated")),
+            "unit_kind": result.get("unit_kind"),
         }
         return Response(
             content=json.dumps(payload),
@@ -144,12 +156,15 @@ def _base_url(request: Request) -> str:
 @router.post("/voice/checkout", tags=["voice"])
 def voice_checkout(
     request: Request,
+    body: CheckoutRequest | None = None,
     authorization: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    """Start the one Henad Plus checkout. Henad's voice comes with the subscription."""
+    """Start a Henad Plus or Henad Pro checkout (Plus when no plan is named)."""
     actor = _voice_actor(request, authorization)
     try:
-        return create_checkout(actor, _app_config(), _base_url(request))
+        return create_checkout(
+            actor, _app_config(), _base_url(request), body.plan_id if body else None
+        )
     except WorkspaceError as exc:
         _raise(exc)
 

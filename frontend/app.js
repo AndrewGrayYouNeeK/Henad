@@ -2,7 +2,47 @@
 const charts = window.HenadCharts;
 const MODE_KEY = "neuralForgeChatMode";
 const TALK_PREF_KEY = "neuralForgeTalkPref";
-const MAX_VOICE_CHARS = 2000;
+const VOICE_CHUNK_CHARS = 2000;
+/** Per-unit voice ceilings (mirror src/voice/config.py UNIT_CEILINGS). */
+const VOICE_UNIT_CEILINGS = { single: 4000, fast: 4000, speaker: 4000, expert: 6000, both: 6000, debate: 12000, collaborative: 12000, synthesis: 12000, podcast: 12000, dual: 12000, live: 4000, talk: 4000 };
+let voiceUnitSeq = 0;
+function newVoiceUnit(kind) {
+  voiceUnitSeq += 1;
+  return { id: `u${Date.now().toString(36)}-${voiceUnitSeq}-${Math.random().toString(36).slice(2, 8)}`, kind: VOICE_UNIT_CEILINGS[kind] ? kind : "single" };
+}
+/** Split long text into sentence-sized chunks of at most VOICE_CHUNK_CHARS, played back to back. */
+function splitVoiceText(text, limit = VOICE_CHUNK_CHARS) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  const sentences = clean.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [clean];
+  const chunks = [];
+  let current = "";
+  const pushLong = (sentence) => {
+    let rest = sentence.trim();
+    while (rest.length > limit) {
+      const window = rest.slice(0, limit);
+      const cut = Math.max(window.lastIndexOf(" "), Math.floor(limit * 0.6));
+      chunks.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+  };
+  for (const raw of sentences) {
+    const sentence = raw.trim();
+    if (!sentence) continue;
+    if (sentence.length > limit) {
+      if (current) { chunks.push(current); current = ""; }
+      pushLong(sentence);
+      continue;
+    }
+    if (!current) { current = sentence; continue; }
+    if (`${current} ${sentence}`.length <= limit) current = `${current} ${sentence}`;
+    else { chunks.push(current); current = sentence; }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+window.henadVoiceChunks = splitVoiceText;
 const VOICE_PICK_KEY = "henadVoicePick";
 // Henad's co-host. Rename her here and in deploy/cloudflare/src/agent/hosts.ts.
 const CO_HOST_NAME = "Nous";
@@ -1263,7 +1303,7 @@ async function voiceReply() {
     if (status.subscribed) {
       return {
         text:
-          `Henad Plus includes Henad's voice. You have ${Number(
+          `${(status.plan && status.plan.name) || "Henad Plus"} includes Henad's voice. You have ${Number(
             balance.total || 0
           ).toLocaleString()} characters left this month. Press any speaker button to listen.`,
       };
@@ -1272,8 +1312,8 @@ async function voiceReply() {
       text:
         `You have ${Number(balance.free || 0).toLocaleString()} free characters of Henad's voice left. ` +
         (isNativeApp()
-          ? "Henad Plus includes Henad's voice every month, with no packs to buy. Press any speaker button to listen."
-          : "Henad Plus includes Henad's voice every month, with no packs to buy. Press any speaker button to listen, or subscribe to keep going."),
+          ? "Henad Plus ($9/month, 60,000 voice characters a month) or Henad Pro ($19/month, 150,000) brings voice back, with no packs to buy. Press any speaker button to listen."
+          : "Henad Plus ($9/month, 60,000 voice characters a month) or Henad Pro ($19/month, 150,000) brings voice back, with no packs to buy. Press any speaker button to listen, or subscribe to keep going."),
       actions: !isNativeApp() && status.checkout_available ? [["Subscribe", startSubscribe]] : [],
     };
   } catch (error) {
@@ -1959,6 +1999,9 @@ async function showDuoReply(replies) {
  */
 function createTalkPlaylist() {
   const mine = talk.active ? talk.turn : speechGen;
+  let unitKind = talk.active ? "live" : "expert";
+  let unit = null;
+  const ensureUnit = () => { if (!unit) unit = newVoiceUnit(unitKind); return unit; };
   const items = [];
   let closed = false;
   let wake = null;
@@ -1991,6 +2034,7 @@ function createTalkPlaylist() {
         const outcome = await speakConversationTurn(
           batch.map((queued) => ({ text: queued.text, voice: queued.voice, element: queued.element || null })),
           mine,
+          ensureUnit(),
         );
         if (!speechIsLive(mine)) return;
         if (outcome === "conversation") continue;
@@ -1998,7 +2042,7 @@ function createTalkPlaylist() {
         // Fall back to playing the batch one clip at a time.
         let batchOutcome = "ended";
         for (const queued of batch) {
-          batchOutcome = await speakTalkSegment(queued.text, queued.voice, false, queued.element || null);
+          batchOutcome = await speakTalkSegment(queued.text, queued.voice, false, queued.element || null, ensureUnit());
           if (!speechIsLive(mine)) return;
           if (batchOutcome !== "ended" && batchOutcome !== "skipped") break;
         }
@@ -2007,7 +2051,7 @@ function createTalkPlaylist() {
         continue;
       }
       const item = items.shift();
-      const outcome = await speakTalkSegment(item.text, item.voice, false, item.element || null);
+      const outcome = await speakTalkSegment(item.text, item.voice, false, item.element || null, ensureUnit());
       if (!speechIsLive(mine)) return;
       // Voice ran out (no-voice / stale) or kept failing: stop. One bad clip must not
       // silence the rest of a Dual Thinking run, so a lone error moves on to the next turn.
@@ -2017,6 +2061,7 @@ function createTalkPlaylist() {
     if (talk.active && mine === talk.turn && talk.state !== "listening") startListening();
   })();
   return {
+    setUnitKind(kind) { if (!unit && VOICE_UNIT_CEILINGS[kind]) unitKind = kind; },
     push(text, voice, element) {
       if (typeof text === "string" && text.trim()) items.push({ text, voice, element: element || null });
       poke();
@@ -2064,6 +2109,7 @@ async function consumeDuoStream(response) {
       if (!window.henadDual) return;
       if (removePendingReply) removePendingReply();
       if (!dualView) {
+        playlist.setUnitKind("dual");
         window.henadDualSpeak = (hostId, text, element) =>
           playlist.push(text, hostVoiceKey(hostId === "cohost" ? "cohost" : "henad"), element);
         dualView = window.henadDual.createView();
@@ -2535,7 +2581,9 @@ async function loadMultimodalAllowance() {
 const TALK_UNSUPPORTED =
   "This browser can't use hands-free speech recognition, so Talk mode stays off. You can still type, and the speaker button reads replies in Henad's voice.";
 const TALK_NO_CREDIT =
-  "You've used up your free voice, so I'll answer in text from here. Keep typing, or Henad Plus brings the voice back.";
+  "You've used up your voice allowance, so I'll answer in text from here. Text stays free — Henad Plus ($9/month) or Henad Pro ($19/month) brings the voice back, and a subscription allowance renews monthly.";
+const VOICE_GLOBAL_BUDGET_MESSAGE =
+  "Henad's voice has reached this month's site-wide budget, so voice is pausing for now. Text stays free, and voice returns at the next monthly reset.";
 const TALK_VOICE_CAPPED =
   "Voice chat is resting for today, so I'll keep going in text. Keep typing and I'll answer.";
 const TALK_HEARING_FAILED = "I couldn't hear that one. Say it again, or type it.";
@@ -2949,7 +2997,19 @@ function showHostReaction(hostId, display) {
 }
 
 /** Fetch one voice clip (main line or little sound) with its word timing. */
-async function fetchVoiceClip(spoken, voice) {
+async function fetchVoiceClip(spoken, voice, unit) {
+  const chunks = splitVoiceText(spoken);
+  if (chunks.length > 1) {
+    const blobs = [];
+    let alignment = null;
+    for (const chunk of chunks) {
+      const part = await fetchVoiceClip(chunk, voice, unit);
+      if (!part.blob) return part;
+      blobs.push(part.blob);
+      alignment = part.alignment || alignment;
+    }
+    return { blob: new Blob(blobs, { type: "audio/mpeg" }), alignment };
+  }
   let response = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -2957,7 +3017,7 @@ async function fetchVoiceClip(spoken, voice) {
         method: "POST",
         credentials: "same-origin",
         headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ text: spoken, voice, timestamps: true }),
+        body: JSON.stringify({ text: spoken, voice, timestamps: true, unit_id: unit ? unit.id : undefined, unit_kind: unit ? unit.kind : undefined }),
       });
     } catch {
       response = null;
@@ -3016,11 +3076,11 @@ function mergeServerCues(plans, lines) {
  * "conversation" when it played, "fallback" when the caller should use
  * the sequential path, or "stale" when this turn was superseded.
  */
-async function speakConversationTurn(segments, mine) {
+async function speakConversationTurn(segments, mine, unit) {
   const lines = segments.map((seg) => ({
     host: seg.voice === "female" ? "cohost" : "henad",
     text: String(seg.text || ""),
-    spoken: speechPlainText(seg.text).slice(0, MAX_VOICE_CHARS),
+    spoken: speechPlainText(seg.text),
     element: seg.element || null,
     cue: seg.cue || null,
   }));
@@ -3033,7 +3093,7 @@ async function speakConversationTurn(segments, mine) {
   const clips = [];
   for (const line of lines) {
     if (!line.spoken) return "fallback";
-    const got = await fetchVoiceClip(line.spoken, line.host === "cohost" ? "female" : "gq");
+    const got = await fetchVoiceClip(line.spoken, line.host === "cohost" ? "female" : "gq", unit);
     if (!speechIsLive(mine)) return "stale";
     if (!got.blob) {
       // Out of voice (401/402/429) or a failed clip: the sequential path
@@ -3049,7 +3109,7 @@ async function speakConversationTurn(segments, mine) {
     const voice = event.by === "cohost" ? "female" : "gq";
     const key = `${voice}:${event.text}`;
     if (soundBlobCache.has(key)) return soundBlobCache.get(key);
-    const got = await fetchVoiceClip(event.text, voice);
+    const got = await fetchVoiceClip(event.text, voice, unit);
     if (!got.blob) return null;
     soundBlobCache.set(key, got.blob);
     return got.blob;
@@ -3600,10 +3660,11 @@ function waitForTalkPlayback(audio) {
  * one is even requested, so the voices never overlap. Listening resumes once
  * the last one ends.
  */
-async function speakTalkTurn(textOrSegments) {
+async function speakTalkTurn(textOrSegments, unitKind) {
   const segments = Array.isArray(textOrSegments)
     ? textOrSegments.filter((seg) => seg && typeof seg.text === "string" && seg.text.trim())
     : [{ text: String(textOrSegments || ""), voice: selectedVoice() }];
+  const unit = newVoiceUnit(unitKind || (talk.active ? "live" : segments.length >= 2 ? "expert" : "single"));
   if (!segments.length) {
     if (talk.active) startListening();
     return;
@@ -3615,7 +3676,7 @@ async function speakTalkTurn(textOrSegments) {
   // to the sequential path below, unchanged.
   const voices = new Set(segments.map((seg) => seg.voice || selectedVoice()));
   if (segments.length >= 2 && voices.size >= 2 && conversationPlayer) {
-    const outcome = await speakConversationTurn(segments, mine);
+    const outcome = await speakConversationTurn(segments, mine, unit);
     if (!speechIsLive(mine)) return;
     if (outcome === "conversation") {
       await new Promise((resolve) => window.setTimeout(resolve, TALK_AFTER_SPEECH_MS));
@@ -3632,6 +3693,7 @@ async function speakTalkTurn(textOrSegments) {
       segments[index].voice || selectedVoice(),
       last,
       segments[index].element || null,
+      unit,
     );
     if (!speechIsLive(mine)) return;
     if (outcome === "error" && talk.voiceFailStreak < VOICE_FAIL_LIMIT) continue;
@@ -3641,18 +3703,21 @@ async function speakTalkTurn(textOrSegments) {
 }
 
 /** Dual Thinking "Two-Person Conversation": play the turns in each host's voice, on tap only. */
-window.henadSpeakHosts = (lines) =>
-  speakTalkTurn(
-    (Array.isArray(lines) ? lines : []).map((line) => ({
+window.henadSpeakHosts = (lines, unitKind) => {
+  const list = Array.isArray(lines) ? lines : [];
+  return speakTalkTurn(
+    list.map((line) => ({
       text: String((line && line.text) || ""),
       voice: hostVoiceKey(line && line.host === "cohost" ? "cohost" : "henad"),
       element: (line && line.element) || null,
       cue: (line && line.cue) || null,
     })),
+    unitKind || (list.length >= 2 ? "dual" : "single"),
   );
+};
 
-function speakTalkSegment(text, voice, last, element) {
-  return talkAudioQueue.run(() => speakTalkSegmentNow(text, voice, last, element));
+function speakTalkSegment(text, voice, last, element, unit) {
+  return talkAudioQueue.run(() => speakTalkSegmentNow(text, voice, last, element, unit));
 }
 
 /** Decode the base64 audio carried by a timed voice reply (chunked for mobile). */
@@ -3695,10 +3760,23 @@ function clearVoiceHighlight() {
   }
 }
 
-async function speakTalkSegmentNow(text, voice, last, element) {
+async function speakTalkSegmentNow(text, voice, last, element, unit) {
+  // Long replies are spoken in full: sentence chunks of at most
+  // VOICE_CHUNK_CHARS, fetched and played back to back as one unit.
+  const chunks = splitVoiceText(speechPlainText(text));
+  if (chunks.length <= 1) return speakVoiceChunkNow(text, voice, last, element, unit);
+  for (let index = 0; index < chunks.length; index += 1) {
+    const outcome = await speakVoiceChunkNow(chunks[index], voice, last && index === chunks.length - 1, element, unit);
+    if (outcome !== "ended" && outcome !== "skipped") return outcome;
+    if (!speechIsLive(talk.active ? talk.turn : speechGen)) return "stale";
+  }
+  return "ended";
+}
+
+async function speakVoiceChunkNow(text, voice, last, element, unit) {
   if (isGuest()) return "skipped";
   const mine = talk.active ? talk.turn : speechGen;
-  const spoken = speechPlainText(text).slice(0, MAX_VOICE_CHARS);
+  const spoken = speechPlainText(text);
   if (!speechIsLive(mine)) return "stale";
   if (!spoken || talk.voiceOff || voiceLimitedNow()) {
     if (last && talk.active) startListening();
@@ -3720,7 +3798,7 @@ async function speakTalkSegmentNow(text, voice, last, element) {
         headers: authHeaders({ "Content-Type": "application/json" }),
         // timestamps asks for the character timing that returns with this
         // same synthesis call, so the spoken word can be highlighted.
-        body: JSON.stringify({ text: spoken, voice, timestamps: true }),
+        body: JSON.stringify({ text: spoken, voice, timestamps: true, unit_id: unit ? unit.id : undefined, unit_kind: unit ? unit.kind : undefined }),
       });
     } catch {
       response = null;
@@ -3742,12 +3820,15 @@ async function speakTalkSegmentNow(text, voice, last, element) {
     talk.voiceOff = true;
     if (!talk.toldVoice) {
       talk.toldVoice = true;
+      let serverNote = "";
+      try {
+        const data = await response.clone().json();
+        if (data && typeof data.detail === "string" && data.detail.trim()) serverNote = data.detail.trim();
+      } catch { /* keep the friendly fallback below */ }
       const note =
         response.status === 401
           ? TALK_SIGN_IN
-          : response.status === 429
-            ? VOICE_RESTING_MESSAGE
-            : TALK_NO_CREDIT;
+          : serverNote || (response.status === 429 ? VOICE_GLOBAL_BUDGET_MESSAGE : TALK_NO_CREDIT);
       const reply = addReply(note);
       const actions = reply.querySelector(".message-actions");
       if (actions && response.status === 402) {
@@ -3989,7 +4070,8 @@ function renderVoicePanel() {
     fillStatGrid(grid, [["Henad's voice", "checking"]]);
     return;
   }
-  const plan = status.plan || { name: "Henad Plus", price_usd: 9, monthly_chars: 40000 };
+  const plan = status.plan || { name: "Henad Plus", price_usd: 9, monthly_chars: 60000 };
+  const plans = Array.isArray(status.plans) && status.plans.length ? status.plans : [plan];
   const sub = status.subscription || null;
   const cards = [["Text on the site", "always free"]];
   if (!status.signed_in) {
@@ -4016,58 +4098,53 @@ function renderVoicePanel() {
   }
   fillStatGrid(grid, cards);
   if (!status.owner_unlimited) {
-    const card = document.createElement("article");
-    card.className = "starter-card";
-    const title = document.createElement("h3");
-    title.textContent = `${plan.name} · ${planPriceText(plan)}`;
-    const detail = document.createElement("p");
-    detail.className = "hint";
-    const action = document.createElement("button");
-    action.type = "button";
-    action.className = "btn primary btn-small";
-    if (status.subscribed) {
-      if (isNativeApp()) {
-        detail.textContent =
-          "Henad's voice is included. Talk mode and every speaker button just work.";
-        action.textContent = "Henad Plus is on";
+    const paidPlans = plans.filter((entry) => Number(entry.price_usd) > 0);
+    for (const entry of (status.subscribed ? [plan] : paidPlans.length ? paidPlans : [plan])) {
+      const card = document.createElement("article");
+      card.className = "starter-card";
+      const title = document.createElement("h3");
+      title.textContent = `${entry.name} · ${planPriceText(entry)}`;
+      const detail = document.createElement("p");
+      detail.className = "hint";
+      const features = Array.isArray(entry.features) ? entry.features : [];
+      detail.textContent = features.length
+        ? features.join(" · ")
+        : `Includes Henad's voice: ${Number(entry.monthly_chars).toLocaleString()} characters every month.`;
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "btn primary btn-small";
+      if (status.subscribed) {
+        if (isNativeApp()) {
+          action.textContent = `${entry.name} is on`;
+          action.disabled = true;
+        } else {
+          action.textContent = "Manage subscription";
+          action.disabled = !(sub && sub.can_manage);
+          action.addEventListener("click", manageSubscription);
+        }
+      } else if (isNativeApp()) {
+        detail.textContent += " Paid plans are not sold in the app yet — text stays free, and you can use your free voice allowance here.";
+        action.textContent = "Coming to the app soon";
         action.disabled = true;
-      } else {
-        detail.textContent =
-          "Henad's voice is included. Talk mode and every speaker button just work. " +
-          "Cancel any time.";
-        action.textContent = "Manage subscription";
-        action.disabled = !(sub && sub.can_manage);
-        action.addEventListener("click", manageSubscription);
-      }
-    } else if (isNativeApp()) {
-      detail.textContent =
-        `Includes Henad's voice: ${Number(plan.monthly_chars).toLocaleString()} characters ` +
-        "every month. Henad Plus is not sold in the app yet — text stays free, and you can use your free voice allowance here.";
-      action.textContent = "Plus coming to the app soon";
-      action.disabled = true;
-    } else {
-      detail.textContent =
-        `Includes Henad's voice: ${Number(plan.monthly_chars).toLocaleString()} characters ` +
-        "every month. No packs, no add-ons.";
-      if (!status.signed_in) {
+      } else if (!status.signed_in) {
         action.textContent = "Sign up to subscribe";
         action.addEventListener("click", openSignInModal);
       } else if (!status.checkout_available) {
         action.textContent = "Subscriptions are not live yet";
         action.disabled = true;
       } else {
-        action.textContent = `Subscribe · ${planPriceText(plan)}`;
-        action.addEventListener("click", startSubscribe);
+        action.textContent = `Subscribe · ${planPriceText(entry)}`;
+        action.addEventListener("click", () => startSubscribe(entry.id));
       }
+      card.append(title, detail, action);
+      if (status.checkout_test_mode && !status.subscribed) {
+        const note = document.createElement("p");
+        note.className = "hint";
+        note.textContent = "Checkout is in test mode and will not charge a real card.";
+        card.append(note);
+      }
+      planBox.append(card);
     }
-    card.append(title, detail, action);
-    if (status.checkout_test_mode && !status.subscribed) {
-      const note = document.createElement("p");
-      note.className = "hint";
-      note.textContent = "Checkout is in test mode and will not charge a real card.";
-      card.append(note);
-    }
-    planBox.append(card);
   }
   for (const row of status.usage || []) {
     const item = document.createElement("li");
@@ -4146,12 +4223,12 @@ async function refreshVoiceStatus() {
   renderVoicePanel();
 }
 
-async function startSubscribe() {
+async function startSubscribe(planId) {
   const message = document.getElementById("voice-message");
   if (isNativeApp()) {
     // Never open web checkout inside the apps (App Store / Play policy).
     message.textContent =
-      "Henad Plus is not sold in the app yet. Text stays free here.";
+      "Paid plans are not sold in the app yet. Text stays free here.";
     showToolView("voice");
     return;
   }
@@ -4164,7 +4241,11 @@ async function startSubscribe() {
     return;
   }
   try {
-    const result = await fetchJson("/voice/checkout", { method: "POST" });
+    const result = await fetchJson("/voice/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(planId ? { plan_id: planId } : {}),
+    });
     if (result && result.available && result.url) {
       window.location.assign(result.url);
       return;
@@ -6830,8 +6911,13 @@ function previewVoiceStatus(as) {
   const plan = (state.voiceStatus && state.voiceStatus.plan) || {
     name: "Henad Plus",
     price_usd: 9,
-    monthly_chars: 40000,
+    monthly_chars: 60000,
   };
+  const plans = (state.voiceStatus && state.voiceStatus.plans) || [
+    { id: "free", name: "Free", price_usd: 0, monthly_chars: 0, trial_chars: 5000, features: [] },
+    { ...plan, id: "plus", features: [] },
+    { id: "pro", name: "Henad Pro", price_usd: 19, monthly_chars: 150000, features: [] },
+  ];
   if (as === "guest") {
     return {
       signed_in: false,
@@ -6840,6 +6926,7 @@ function previewVoiceStatus(as) {
       subscribed: false,
       checkout_available: false,
       plan,
+      plans,
       subscription: null,
       balance: { free: 0, purchased: 0, plan: 0, spent: 0 },
       usage: [],
@@ -6853,6 +6940,7 @@ function previewVoiceStatus(as) {
     subscribed: false,
     checkout_available: Boolean(state.voiceStatus && state.voiceStatus.checkout_available),
     plan,
+    plans,
     subscription: null,
     balance: { free: 5000, purchased: 0, plan: 0, spent: 0 },
     usage: [],
