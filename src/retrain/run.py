@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -14,7 +15,7 @@ from typing import Any
 
 import torch
 
-from src.data.prepare import load_series, split_indices
+from src.data.prepare import load_series_split
 from src.retrain.artifacts import (
     SCHEMA_VERSION,
     append_history,
@@ -43,8 +44,110 @@ from src.retrain.scoring import (
 )
 from src.training.trainer import TimeSeriesTrainer
 from src.utils.config import load_config
+from src.utils.paths import resolve_repo_path
+from src.utils.seeding import effective_seed, seed_all
 
 logger = logging.getLogger(__name__)
+
+_GIT_SHA: str | None = None
+_GIT_SHA_RESOLVED = False
+
+
+def _git_sha(root: Path) -> str | None:
+    """Best-effort commit SHA for provenance (env first, then ``git``)."""
+    global _GIT_SHA, _GIT_SHA_RESOLVED
+    if _GIT_SHA_RESOLVED:
+        return _GIT_SHA
+    _GIT_SHA_RESOLVED = True
+    env_sha = os.environ.get("GITHUB_SHA", "").strip()
+    if env_sha:
+        _GIT_SHA = env_sha
+        return _GIT_SHA
+    try:
+        completed = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            timeout=5,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        sha = completed.stdout.strip()
+        _GIT_SHA = sha if completed.returncode == 0 and sha else None
+    except (OSError, subprocess.SubprocessError):
+        _GIT_SHA = None
+    return _GIT_SHA
+
+
+def _data_hash(cfg: dict[str, Any]) -> str | None:
+    """SHA-256 of the data snapshot used for this run, when it has one."""
+    data = cfg.get("data")
+    if not isinstance(data, dict):
+        return None
+    path = data.get("path")
+    if isinstance(path, str) and path.strip():
+        candidate = resolve_repo_path(path)
+        if candidate.is_file():
+            digest = hashlib.sha256()
+            with candidate.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            return f"sha256:{digest.hexdigest()}"
+    if data.get("source", "synthetic") == "synthetic":
+        canonical = json.dumps(
+            {
+                key: data.get(key)
+                for key in ("source", "n_samples", "seq_len", "noise", "seed")
+            },
+            sort_keys=True,
+            default=str,
+        )
+        return f"sha256:{hashlib.sha256(canonical.encode()).hexdigest()}"
+    return None
+
+
+def _provenance(
+    cfg: dict[str, Any] | None,
+    *,
+    root: Path,
+    fetched_at: str,
+    n_train: int | None = None,
+    n_val: int | None = None,
+    epochs: int | None = None,
+) -> dict[str, Any]:
+    """Gate-hygiene fields recorded in every metrics-history record (v2)."""
+    if cfg is None:
+        return {
+            "n_train": n_train,
+            "n_val": n_val,
+            "seed": None,
+            "epochs": epochs,
+            "git_sha": _git_sha(root),
+            "data_hash": None,
+            "data_fetched_at": fetched_at,
+        }
+    training = cfg.get("training")
+    configured_epochs = (
+        int(training.get("epochs", 1)) if isinstance(training, dict) else None
+    )
+    return {
+        "n_train": n_train,
+        "n_val": n_val,
+        "seed": effective_seed(cfg),
+        "epochs": epochs if epochs is not None else configured_epochs,
+        "git_sha": _git_sha(root),
+        "data_hash": _data_hash(cfg),
+        "data_fetched_at": fetched_at,
+    }
+
+
+def _best_effort_provenance(spec: DatasetSpec, fetched_at: str) -> dict[str, Any]:
+    """Provenance for an error record, tolerating a missing/bad config."""
+    try:
+        cfg = load_config(spec.path)
+    except Exception:
+        return _provenance(None, root=spec.root, fetched_at=fetched_at)
+    return _provenance(cfg, root=spec.root, fetched_at=fetched_at)
 
 
 class FetchError(RuntimeError):
@@ -186,18 +289,30 @@ def _dry_result(spec: DatasetSpec) -> DatasetResult:
 def run_dataset(spec: DatasetSpec, options: RunOptions) -> DatasetResult:
     """Fetch, train, score, and maybe promote one dataset."""
     generated_at = utc_now()
+    fetched_at = generated_at
+    cfg: dict[str, Any] | None = None
+    epochs: int | None = None
     try:
         if spec.fetch is not None:
             run_fetch(spec.fetch, cwd=spec.root)
+            fetched_at = utc_now()
         cfg = load_config(spec.path)
+        seed = effective_seed(cfg)
+        if seed is not None:
+            seed_all(seed)
         metric = promotion_metric(cfg, options.metric)
         fraction = promotion_val_fraction(cfg)
         names = baseline_names(cfg)
         with tempfile.TemporaryDirectory(prefix=f"retrain-{spec.id}-") as temporary:
             candidate = Path(temporary) / "candidate.pt"
-            _train_candidate(spec, cfg, options, fraction, Path(temporary))
-            inputs, targets = load_series(cfg)
-            train_idx, val_idx = split_indices(len(inputs), fraction, "temporal", 0)
+            epochs = _train_candidate(spec, cfg, options, fraction, Path(temporary))
+            # Same builder as training (prepare_csv_series when the config
+            # uses date splits / missingness indicators / calendar features):
+            # scoring raw feature_columns here gave weather 8 features
+            # against a 10-feature checkpoint.
+            series = load_series_split(cfg, val_fraction=fraction)
+            inputs, targets = series.inputs, series.targets
+            train_idx, val_idx = series.train_index, series.val_index
             device = _device(cfg)
             batch_size = int(cfg["training"].get("batch_size", 32))
             candidate_metrics = score_checkpoint(
@@ -250,6 +365,14 @@ def run_dataset(spec: DatasetSpec, options: RunOptions) -> DatasetResult:
             forecast=forecast,
             model_cfg=_model_section(cfg),
             champion_error=champion_error,
+            provenance=_provenance(
+                cfg,
+                root=spec.root,
+                fetched_at=fetched_at,
+                n_train=len(train_idx),
+                n_val=len(val_idx),
+                epochs=epochs,
+            ),
         )
     except (
         FetchError,
@@ -260,7 +383,14 @@ def run_dataset(spec: DatasetSpec, options: RunOptions) -> DatasetResult:
         KeyError,
     ) as exc:
         logger.exception("Retrain failed for %s", spec.id)
-        return _finish_error(spec, options, str(exc), generated_at=generated_at)
+        provenance = (
+            _provenance(cfg, root=spec.root, fetched_at=fetched_at, epochs=epochs)
+            if cfg is not None
+            else _best_effort_provenance(spec, fetched_at)
+        )
+        return _finish_error(
+            spec, options, str(exc), generated_at=generated_at, provenance=provenance
+        )
     path = forecast_path(options.forecasts_dir, spec.id)
     write_json(path, document)
     append_history(
@@ -289,7 +419,7 @@ def _train_candidate(
     options: RunOptions,
     fraction: float,
     directory: Path,
-) -> None:
+) -> int:
     training = cfg.get("training")
     if not isinstance(training, dict):
         raise ValueError("training config must be a mapping.")
@@ -307,6 +437,7 @@ def _train_candidate(
     }
     trainer = TimeSeriesTrainer(str(spec.path), overrides=overrides)
     trainer.train(checkpoint_name="candidate.pt")
+    return epochs
 
 
 def _device(cfg: dict[str, Any]) -> torch.device:
@@ -393,6 +524,7 @@ def _document(
     forecast: dict[str, Any] | None,
     model_cfg: dict[str, Any],
     champion_error: str | None,
+    provenance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     serving_value = None if serving_metrics is None else serving_metrics.get(metric)
     return {
@@ -417,6 +549,7 @@ def _document(
         "champion": champion_metrics,
         "champion_error": champion_error,
         "baselines": baselines,
+        "provenance": provenance or {},
         "forecast": forecast,
         "model": {
             "name": model_cfg.get("name", "time_series_transformer"),
@@ -427,7 +560,12 @@ def _document(
 
 
 def _history_record(document: dict[str, Any]) -> dict[str, Any]:
+    provenance = document.get("provenance")
+    provenance = provenance if isinstance(provenance, dict) else {}
+    held_out = document.get("held_out")
+    held_out = held_out if isinstance(held_out, dict) else {}
     return {
+        "schema_version": document.get("schema_version", SCHEMA_VERSION),
         "dataset_id": document["dataset_id"],
         "generated_at": document["generated_at"],
         "promoted": document["promoted"],
@@ -440,6 +578,14 @@ def _history_record(document: dict[str, Any]) -> dict[str, Any]:
         "serving": document.get("serving"),
         "serving_metric": document.get("serving_metric"),
         "error": document.get("error"),
+        # Schema v2 provenance. ``.get`` keeps v1 documents/records readable.
+        "n_train": provenance.get("n_train", held_out.get("n_train")),
+        "n_val": provenance.get("n_val", held_out.get("n_val")),
+        "seed": provenance.get("seed"),
+        "epochs": provenance.get("epochs"),
+        "git_sha": provenance.get("git_sha"),
+        "data_hash": provenance.get("data_hash"),
+        "data_fetched_at": provenance.get("data_fetched_at"),
     }
 
 
@@ -449,18 +595,23 @@ def _finish_error(
     message: str,
     *,
     generated_at: str | None = None,
+    provenance: dict[str, Any] | None = None,
 ) -> DatasetResult:
+    stamp = generated_at or utc_now()
     document: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "dataset_id": spec.id,
         "config_path": spec.config_label(),
-        "generated_at": generated_at or utc_now(),
+        "generated_at": stamp,
         "promoted": False,
         "serving": "champion"
         if champion_path(options.champions_dir, spec.id).is_file()
         else "none",
         "decision": "error",
         "error": message,
+        "provenance": provenance
+        if provenance is not None
+        else _best_effort_provenance(spec, stamp),
         "forecast": None,
     }
     path = forecast_path(options.forecasts_dir, spec.id)

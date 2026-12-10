@@ -150,8 +150,10 @@ def test_retrain_workflow_is_scheduled_and_manual_only():
     assert "workflow_dispatch:" in text
     assert "pull_request:" not in text
     assert "contents: write" in text
-    assert "timeout-minutes: 60" in text
-    assert "--publish" in text
+    # Sharded: every job fits well under the old single-job 60-minute cap.
+    assert "timeout-minutes: 60" not in text
+    assert "timeout-minutes: 30" in text
+    assert "publish_release" in text
     assert "--pull-release" in text
     assert "--max-epochs" in text
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")

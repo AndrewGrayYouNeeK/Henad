@@ -118,6 +118,70 @@ def prepare_csv_series(
     )
 
 
+def prepare_csv_tail_window(
+    data_cfg: dict, path: str | Path | None = None
+) -> torch.Tensor:
+    """Return the last ``seq_len`` rows as one forecast window.
+
+    The window is built with the same feature builder as
+    ``prepare_csv_series`` (missingness indicators, median fills fit before
+    the first held-out label, calendar/lunar columns), so its width matches
+    a checkpoint trained on those windows. Future-calendar/lunar features
+    describe a label date beyond the last observation, which this file does
+    not know, so those configs cannot build a beyond-last window here.
+    """
+    if data_cfg.get("future_calendar") or data_cfg.get("future_lunar"):
+        raise ValueError(
+            "future_calendar/future_lunar features need a label date beyond "
+            "the last CSV row; no forward window can be built from the CSV alone."
+        )
+    csv_path = resolve_repo_path(path or data_cfg["path"])
+    frame = pd.read_csv(csv_path)
+    seq_len = int(data_cfg.get("seq_len", 64))
+    if len(frame) < seq_len:
+        raise ValueError("CSV must contain at least seq_len rows to forecast.")
+    feature_columns = list(data_cfg.get("feature_columns", ["value"]))
+    target_column = str(data_cfg.get("target_column", "value"))
+    date_column = data_cfg.get("date_column") or None
+    calendar = list(data_cfg.get("calendar_features") or [])
+    lunar = bool(data_cfg.get("lunar_features", False))
+    missing_indicators = bool(data_cfg.get("missing_indicators", False))
+    dates = _date_array(frame, date_column) if date_column else None
+    use_extensions = bool(calendar or missing_indicators or lunar)
+    if not use_extensions:
+        missing = [col for col in feature_columns if col not in frame.columns]
+        if missing:
+            raise ValueError(f"Missing columns in CSV: {missing}")
+        features = frame[feature_columns].to_numpy(dtype=np.float32)
+        return torch.tensor(features[-seq_len:], dtype=torch.float32)
+    train_index, val_index, test_index = _split_indexes(
+        n_rows=len(frame), seq_len=seq_len, data_cfg=data_cfg, dates=dates
+    )
+    held_out = val_index if len(val_index) else test_index
+    fit_row_end = int(held_out[0]) + seq_len if len(held_out) else len(frame)
+    matrix, _names = _extended_row_matrix(
+        frame,
+        feature_columns=feature_columns,
+        target_column=target_column,
+        dates=dates,
+        calendar=calendar,
+        lunar=lunar,
+        lunar_tz=str(data_cfg.get("lunar_timezone", "UTC")),
+        lunar_at=str(data_cfg.get("lunar_at", "12:00")),
+        missing_indicators=missing_indicators,
+        fit_row_end=fit_row_end,
+    )
+    medians = _train_medians(matrix, fit_row_end)
+    filled = matrix.copy()
+    mask = np.isnan(filled)
+    if mask.any():
+        positions = np.where(mask)
+        filled[positions] = medians[positions[-1]]
+    if np.isnan(filled).any():
+        raise ValueError("Forward window still contains NaN after imputation.")
+    return torch.tensor(filled[-seq_len:], dtype=torch.float32)
+
+
 def _split_indexes(
     *,
     n_rows: int,
@@ -156,6 +220,64 @@ def _date_array(frame: pd.DataFrame, date_column: str) -> np.ndarray:
     return np.asarray(parsed.to_numpy(dtype="datetime64[D]"))
 
 
+def _extended_row_matrix(
+    frame: pd.DataFrame,
+    *,
+    feature_columns: list[str],
+    target_column: str,
+    dates: np.ndarray | None,
+    calendar: list[str],
+    lunar: bool,
+    lunar_tz: str,
+    lunar_at: str,
+    missing_indicators: bool,
+    fit_row_end: int,
+) -> tuple[np.ndarray, list[str]]:
+    """Row-aligned feature matrix before any future-label columns are tiled."""
+    missing = [
+        column
+        for column in feature_columns + [target_column]
+        if column not in frame.columns
+    ]
+    if missing:
+        raise ValueError(f"Missing columns in CSV: {missing}")
+    observed = frame[feature_columns].apply(pd.to_numeric, errors="coerce")
+    names = list(feature_columns)
+    columns = [
+        observed[column].to_numpy(dtype=np.float64) for column in feature_columns
+    ]
+    if missing_indicators:
+        if fit_row_end <= 0:
+            raise ValueError("missing_indicators requires at least one fitting row.")
+        for column in feature_columns:
+            values = observed[column].to_numpy(dtype=np.float64)
+            if np.isnan(values[:fit_row_end]).any():
+                names.append(f"{column}_missing")
+                columns.append(np.isnan(values).astype(np.float64))
+    matrix = np.column_stack(columns) if columns else np.zeros((len(frame), 0))
+    if calendar:
+        generated = calendar_features(pd.Series(dates), calendar)
+        overlap = [name for name in generated.columns if name in names]
+        if overlap:
+            raise ValueError(
+                f"Calendar features {overlap} are already in feature_columns."
+            )
+        names.extend(generated.columns.tolist())
+        matrix = np.column_stack([matrix, generated.to_numpy(dtype=np.float64)])
+    if lunar:
+        if dates is None:
+            raise ValueError("lunar_features requires dates.")
+        generated = lunar_feature_frame(pd.Series(dates), tz=lunar_tz, at=lunar_at)
+        overlap = [name for name in generated.columns if name in names]
+        if overlap:
+            raise ValueError(
+                f"Lunar features {overlap} are already in feature_columns."
+            )
+        names.extend(generated.columns.tolist())
+        matrix = np.column_stack([matrix, generated.to_numpy(dtype=np.float64)])
+    return matrix, names
+
+
 def _extended_windows(
     frame: pd.DataFrame,
     *,
@@ -179,48 +301,23 @@ def _extended_windows(
     ]
     if missing:
         raise ValueError(f"Missing columns in CSV: {missing}")
-    observed = frame[feature_columns].apply(pd.to_numeric, errors="coerce")
     targets = pd.to_numeric(frame[target_column], errors="raise").to_numpy(
         dtype=np.float64
     )
     if not np.isfinite(targets).all():
         raise ValueError(f"Target column {target_column!r} contains non-finite values.")
-
-    names = list(feature_columns)
-    columns = [
-        observed[column].to_numpy(dtype=np.float64) for column in feature_columns
-    ]
-    if missing_indicators:
-        if fit_row_end <= 0:
-            raise ValueError("missing_indicators requires at least one fitting row.")
-        for column in feature_columns:
-            values = observed[column].to_numpy(dtype=np.float64)
-            if np.isnan(values[:fit_row_end]).any():
-                names.append(f"{column}_missing")
-                columns.append(np.isnan(values).astype(np.float64))
-
-    matrix = np.column_stack(columns) if columns else np.zeros((len(frame), 0))
-    if calendar:
-        generated = calendar_features(pd.Series(dates), calendar)
-        overlap = [name for name in generated.columns if name in names]
-        if overlap:
-            raise ValueError(
-                f"Calendar features {overlap} are already in feature_columns."
-            )
-        names.extend(generated.columns.tolist())
-        matrix = np.column_stack([matrix, generated.to_numpy(dtype=np.float64)])
-
-    if lunar:
-        if dates is None:
-            raise ValueError("lunar_features requires dates.")
-        generated = lunar_feature_frame(pd.Series(dates), tz=lunar_tz, at=lunar_at)
-        overlap = [name for name in generated.columns if name in names]
-        if overlap:
-            raise ValueError(
-                f"Lunar features {overlap} are already in feature_columns."
-            )
-        names.extend(generated.columns.tolist())
-        matrix = np.column_stack([matrix, generated.to_numpy(dtype=np.float64)])
+    matrix, names = _extended_row_matrix(
+        frame,
+        feature_columns=feature_columns,
+        target_column=target_column,
+        dates=dates,
+        calendar=calendar,
+        lunar=lunar,
+        lunar_tz=lunar_tz,
+        lunar_at=lunar_at,
+        missing_indicators=missing_indicators,
+        fit_row_end=fit_row_end,
+    )
 
     n_windows = len(frame) - seq_len
     inputs = np.empty((n_windows, seq_len, matrix.shape[1]), dtype=np.float64)
