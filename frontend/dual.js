@@ -7,7 +7,7 @@
 
   const MODE_KEY = "henadDualMode";
   const MODES = [
-    { key: "independent", label: "Independent", hint: "Both answer without seeing each other's responses." },
+    { key: "independent", label: "Independent", hint: "Two takes, answered separately, neither sees the other's answer." },
     { key: "debate", label: "Debate", hint: "They see and challenge each other's reasoning." },
     { key: "synthesis", label: "Synthesis", hint: "Their independent answers are combined into one result. Disagreements are kept." },
     { key: "collaborative", label: "Collaborative", hint: "They answer blind, then work it out together." },
