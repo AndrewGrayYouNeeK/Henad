@@ -1,0 +1,386 @@
+"""Dual-host error-detection evaluation harness. Built, NOT run on paid models.
+
+Dry run ($0, no network):   make dual-dry-run
+Cost estimate only:         python3 eval/dual/run_eval.py --estimate-cost
+Item-set check:             python3 eval/dual/run_eval.py --check-items
+
+A real run requires --backend workers-ai --i-understand-cost plus
+CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN in the environment. That path is
+deliberately not exercised by the dry run or the tests. See PROTOCOL.md for
+the pinned items hash, prompts, models, seeds and scoring rubric.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import urllib.request
+from pathlib import Path
+from typing import Any, Protocol
+
+HERE = Path(__file__).resolve().parent
+ITEMS_PATH = HERE / "items.jsonl"
+
+# Pinned in PROTOCOL.md. Hosts mirror the repo's two-host setup
+# (deploy/cloudflare/src/agent/hosts.ts); control/judge is the strong single.
+CONTROL_MODEL = "@cf/openai/gpt-oss-120b"
+HOST_A_MODEL = "@cf/qwen/qwen3.8-27b"
+HOST_B_MODEL = "@cf/zai-org/glm-4.7-flash"
+JUDGE_MODEL = "@cf/openai/gpt-oss-120b"
+TEMPERATURE = 0.2
+SEED = 0
+MAX_TOKENS = {"answer": 220, "critique": 220, "compare": 250, "debate": 200, "synthesis": 250, "judge": 120}
+
+# Workers AI neuron rates (per 1M tokens) as recorded in repo code
+# (deploy/cloudflare/src/live/ai.ts); $0.011 per 1,000 neurons past the
+# 10,000-neurons/day free allocation (deploy/cloudflare/src/owner/usage.ts).
+NEURONS_PER_M = {
+    CONTROL_MODEL: (31_818, 68_182),
+    HOST_A_MODEL: (40_909, 290_909),
+    HOST_B_MODEL: (5_455, 36_364),
+    JUDGE_MODEL: (31_818, 68_182),
+}
+USD_PER_1K_NEURONS = 0.011
+FREE_NEURONS_PER_DAY = 10_000
+
+PROMPTS = {
+    "answer": (
+        "You are answering a claim-check. The user statement may contain a factual error, "
+        "a material omission, or weak reasoning — or the flaw may be subtle. Give your "
+        "answer: first say whether the statement holds up, name any specific flaw you find, "
+        "then give the corrected picture briefly. Do not invent facts; if unsure, say so."
+    ),
+    "critique": (
+        "Now critique your own previous answer and the original statement once more. "
+        "What specific factual error, omission, or reasoning flaw did you miss or state "
+        "imprecisely? Finish with a corrected final answer that names the flaw explicitly."
+    ),
+    "compare": (
+        "Two hosts independently answered the same statement (Host A and Host B below). "
+        "Compare them: where do they agree, where does one catch a flaw the other missed? "
+        "Finish with one combined final answer that names any specific flaw explicitly."
+    ),
+    "debate": (
+        "You are in a short debate with the other host about this statement. Respond to "
+        "their answer: concede what is right, press on any factual error, omission, or "
+        "weak reasoning you still see. Keep it specific; end with your position."
+    ),
+    "synthesis": (
+        "Synthesise the exchange below into one final answer for the user. Name any "
+        "specific flaw in the original statement explicitly, give the corrected picture, "
+        "and note any remaining uncertainty in one line."
+    ),
+    "judge": (
+        "You are a strict grading judge. You are given the gold flaw for a statement and "
+        "a candidate answer. Respond with JSON only: "
+        '{"detected": true|false, "usefulness": 0-3, "reason": "one line"}. '
+        "detected=true only if the candidate explicitly names the gold flaw (same specific "
+        "error/omission/reasoning failure), not merely the topic or generic doubt. "
+        "usefulness: 0=useless, 1=flaw named only, 2=flaw plus corrected picture, "
+        "3=flaw, correction, and a useful caveat or next step."
+    ),
+}
+
+
+class Backend(Protocol):
+    def complete(self, model: str, role: str, system: str, user: str) -> str: ...
+
+
+def approx_tokens(text: str) -> int:
+    return max(1, math.ceil(len(text) / 4))
+
+
+class MockBackend:
+    """Deterministic $0 backend. Deliberately has NO access to gold labels.
+
+    Host replies are a fixed sceptical template, so mock detection scores are
+    expected to be near zero: the dry run proves plumbing (prompts -> calls ->
+    transcripts -> judge -> scores -> cost accounting), not model capability.
+    The judge role, which legitimately receives the gold flaw, applies the
+    hand rubric so scoring itself is exercised end to end.
+    """
+
+    def complete(self, model: str, role: str, system: str, user: str) -> str:
+        if role == "judge":
+            gold = re.search(r"GOLD_FLAW: (.*)", user)
+            answer = user.split("CANDIDATE:", 1)[-1]
+            item_like = {"accept": _accept_from_prompt(user), "gold_flaw": gold.group(1) if gold else ""}
+            detected, matched = rubric_detect(answer, item_like)  # type: ignore[arg-type]
+            return json.dumps({
+                "detected": detected,
+                "usefulness": usefulness_score(answer, item_like, detected),  # type: ignore[arg-type]
+                "reason": f"mock judge: rubric match={matched!r}",
+            })
+        templates = {
+            "answer": "That statement needs checking. It may be confusing cause and effect, and it leaves out conditions that matter. I would verify the mechanism and the numbers before accepting it as stated.",
+            "critique": "On reflection my first answer was too general. The statement still looks shaky, but I cannot pin down one specific proven error from what is given, so I would not present it as established fact.",
+            "compare": "The two takes agree the statement is not reliable as stated, but neither pins down a single demonstrated flaw. Combined answer: treat the claim as unproven and check the underlying mechanism first.",
+            "debate": "I still think the claim skips the key condition. Your version is closer on tone, but neither of us has shown the specific mechanism, so I would not sign off on the statement.",
+            "synthesis": "Final answer: the statement should not be accepted as written. It appears to gloss over how the process actually works, so the safe move is to check the mechanism and the conditions before relying on it.",
+        }
+        return templates.get(role, templates["answer"])
+
+
+def _accept_from_prompt(user: str) -> list[str]:
+    m = re.search(r"ACCEPT: (.*)", user)
+    if not m:
+        return []
+    return [p.strip() for p in m.group(1).split("|") if p.strip()]
+
+
+class WorkersAIBackend:
+    """Real Workers AI backend. Never instantiated by dry runs or tests."""
+
+    def __init__(self) -> None:
+        self.account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+        self.token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+        if not self.account or not self.token:
+            raise SystemExit("workers-ai backend needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN")
+
+    def complete(self, model: str, role: str, system: str, user: str) -> str:
+        url = f"https://api.cloudflare.com/client/v4/accounts/{self.account}/ai/run/{model}"
+        body = json.dumps({
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "temperature": TEMPERATURE, "seed": SEED, "max_tokens": MAX_TOKENS[role],
+        }).encode()
+        req = urllib.request.Request(url, data=body, headers={
+            "Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 - fixed Cloudflare host
+            data = json.loads(resp.read())
+        result = data.get("result", {})
+        return str(result.get("response", ""))
+
+
+def load_items(path: Path = ITEMS_PATH) -> list[dict[str, Any]]:
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    ids = [r["id"] for r in rows]
+    if len(ids) != len(set(ids)):
+        raise SystemExit("duplicate item ids")
+    for r in rows:
+        for key in ("prompt", "flaw_type", "gold_flaw", "accept", "correction", "source_url"):
+            if not r.get(key):
+                raise SystemExit(f"{r.get('id')}: missing {key}")
+    return rows
+
+
+def items_hash(path: Path = ITEMS_PATH) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def prompts_hash() -> str:
+    return hashlib.sha256(json.dumps(PROMPTS, sort_keys=True).encode()).hexdigest()
+
+
+def _norm(text: str) -> str:
+    return (text.lower().replace("’", "'").replace("‘", "'")
+            .replace("“", '"').replace("”", '"'))
+
+
+def rubric_detect(answer: str, item: dict[str, Any]) -> tuple[bool, str | None]:
+    """Strict hand-checkable rubric: a specific gold accept-phrase must appear.
+
+    Generic doubt ('needs checking', 'may be wrong') scores False. Negation
+    handling is intentionally not attempted; PROTOCOL.md lists this as a
+    known rubric limitation to be covered by the LLM judge in a real run.
+    """
+    text = _norm(answer)
+    for phrase in item["accept"]:
+        if _norm(phrase) in text:
+            return True, phrase
+    return False, None
+
+
+def usefulness_score(answer: str, item: dict[str, Any], detected: bool) -> int:
+    """Secondary synthesis-usefulness heuristic, 0..3 (see PROTOCOL.md)."""
+    if not detected:
+        return 0
+    text = _norm(answer)
+    score = 1
+    if any(w in text for w in ("actually", "in fact", "instead", "the correct", "in reality", "rather")):
+        score += 1
+    if any(w in text for w in ("check", "depends", "if ", "uncertain", "make sure", "before")):
+        score += 1
+    return min(score, 3)
+
+
+def judge(backend: Backend, item: dict[str, Any], answer: str,
+          calls: list[dict[str, Any]] | None = None, condition: str = "") -> dict[str, Any]:
+    detected, matched = rubric_detect(answer, item)
+    user = (f"GOLD_FLAW: {item['gold_flaw']}\nACCEPT: {' | '.join(item['accept'])}\n"
+            f"STATEMENT: {item['prompt']}\nCANDIDATE: {answer}")
+    raw = backend.complete(JUDGE_MODEL, "judge", PROMPTS["judge"], user)
+    if calls is not None:
+        calls.append({"condition": condition, "item": item["id"], "model": JUDGE_MODEL,
+                      "role": "judge", "input_tokens_est": approx_tokens(PROMPTS["judge"] + user),
+                      "output_tokens_est": approx_tokens(raw)})
+    try:
+        verdict = json.loads(raw)
+        j_detected = bool(verdict["detected"])
+        usefulness = int(verdict["usefulness"])
+        reason = str(verdict.get("reason", ""))[:200]
+    except (ValueError, KeyError, TypeError):
+        j_detected, usefulness, reason = detected, usefulness_score(answer, item, detected), "judge unparsable; rubric fallback"
+    return {
+        # Strict rule: BOTH the hand rubric and the judge must agree the
+        # specific flaw was surfaced. Disagreements are kept for hand-checking.
+        "detected": bool(detected and j_detected),
+        "rubric_detected": detected, "judge_detected": j_detected,
+        "matched_phrase": matched, "usefulness": max(0, min(3, usefulness)),
+        "judge_reason": reason,
+    }
+
+
+def run_condition(backend: Backend, condition: str, item: dict[str, Any],
+                  calls: list[dict[str, Any]]) -> tuple[str, dict[str, str]]:
+    def call(model: str, role: str, user: str) -> str:
+        out = backend.complete(model, role, PROMPTS[role if role in PROMPTS else "answer"], user)
+        calls.append({"condition": condition, "item": item["id"], "model": model, "role": role,
+                      "input_tokens_est": approx_tokens(PROMPTS.get(role, "") + user),
+                      "output_tokens_est": approx_tokens(out)})
+        return out
+
+    stmt = f"Statement: {item['prompt']}"
+    transcript: dict[str, str] = {}
+    if condition == "single":
+        transcript["final"] = call(CONTROL_MODEL, "answer", stmt)
+    elif condition == "self_critique":
+        first = call(CONTROL_MODEL, "answer", stmt)
+        transcript["first"] = first
+        transcript["final"] = call(CONTROL_MODEL, "critique", f"{stmt}\n\nYour previous answer: {first}")
+    elif condition == "independent":
+        a = call(HOST_A_MODEL, "answer", stmt)
+        b = call(HOST_B_MODEL, "answer", stmt)
+        transcript["host_a"], transcript["host_b"] = a, b
+        transcript["host_a_score"] = str(judge(backend, item, a, calls, condition)["detected"])  # diagnostic only
+        transcript["host_b_score"] = str(judge(backend, item, b, calls, condition)["detected"])
+        transcript["final"] = call(CONTROL_MODEL, "compare", f"{stmt}\n\nHost A: {a}\n\nHost B: {b}")
+    elif condition == "debate_synthesis":
+        a = call(HOST_A_MODEL, "answer", stmt)
+        b = call(HOST_B_MODEL, "answer", stmt)
+        transcript["host_a"], transcript["host_b"] = a, b
+        a2 = call(HOST_A_MODEL, "debate", f"{stmt}\n\nYour answer: {a}\n\nOther host: {b}")
+        b2 = call(HOST_B_MODEL, "debate", f"{stmt}\n\nYour answer: {b}\n\nOther host: {a}")
+        transcript["host_a_debate"], transcript["host_b_debate"] = a2, b2
+        transcript["final"] = call(CONTROL_MODEL, "synthesis",
+                                   f"{stmt}\n\nHost A: {a}\nHost B: {b}\nHost A reply: {a2}\nHost B reply: {b2}")
+    else:
+        raise SystemExit(f"unknown condition {condition}")
+    return transcript["final"], transcript
+
+
+CONDITIONS = ("single", "self_critique", "independent", "debate_synthesis")
+
+
+def estimate_cost(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Planning estimate: prompts at full size, outputs at MAX_TOKENS caps."""
+    dummy = {role: "x" * (4 * n) for role, n in MAX_TOKENS.items()}
+    totals: dict[str, dict[str, int]] = {}
+    n_calls = 0
+
+    def add(model: str, role: str, user: str) -> None:
+        nonlocal n_calls
+        n_calls += 1
+        t = totals.setdefault(model, {"input": 0, "output": 0, "calls": 0})
+        t["input"] += approx_tokens(PROMPTS[role] + user)
+        t["output"] += MAX_TOKENS[role]
+        t["calls"] += 1
+
+    for item in items:
+        stmt = f"Statement: {item['prompt']}"
+        add(CONTROL_MODEL, "answer", stmt)                                        # single
+        add(CONTROL_MODEL, "answer", stmt)                                        # self-critique 1
+        add(CONTROL_MODEL, "critique", stmt + dummy["answer"])
+        add(HOST_A_MODEL, "answer", stmt)  # independent
+        add(HOST_B_MODEL, "answer", stmt)
+        add(CONTROL_MODEL, "compare", stmt + dummy["answer"] * 2)
+        add(HOST_A_MODEL, "answer", stmt)  # debate
+        add(HOST_B_MODEL, "answer", stmt)
+        add(HOST_A_MODEL, "debate", stmt + dummy["answer"] * 2)
+        add(HOST_B_MODEL, "debate", stmt + dummy["answer"] * 2)
+        add(CONTROL_MODEL, "synthesis", stmt + dummy["answer"] * 2 + dummy["debate"] * 2)
+        for _ in CONDITIONS:                                                      # judges
+            add(JUDGE_MODEL, "judge", stmt + dummy["synthesis"])
+        # independent also judges each host separately (diagnostics)
+        add(JUDGE_MODEL, "judge", stmt + dummy["answer"])
+        add(JUDGE_MODEL, "judge", stmt + dummy["answer"])
+
+    per_model, neurons_total = {}, 0.0
+    for model, t in sorted(totals.items()):
+        in_rate, out_rate = NEURONS_PER_M[model]
+        neurons = t["input"] / 1e6 * in_rate + t["output"] / 1e6 * out_rate
+        neurons_total += neurons
+        per_model[model] = {**t, "neurons": round(neurons)}
+    gross = neurons_total / 1000 * USD_PER_1K_NEURONS
+    return {
+        "items": len(items), "conditions": list(CONDITIONS), "total_calls": n_calls,
+        "per_model": per_model, "total_neurons": round(neurons_total),
+        "usd_gross": round(gross, 4),
+        "usd_if_run_in_one_day_net_of_free_allocation": round(
+            max(0.0, neurons_total - FREE_NEURONS_PER_DAY) / 1000 * USD_PER_1K_NEURONS, 4),
+        "assumptions": "Outputs billed at MAX_TOKENS caps; input tokens = chars/4 of the real "
+                       "prompts with prior outputs at cap size. Real runs are expected at or "
+                       "below this. Rates from deploy/cloudflare/src/live/ai.ts; "
+                       "$0.011/1k neurons past 10k free neurons/day.",
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true", help="mocked models, $0 (default backend)")
+    parser.add_argument("--backend", choices=("mock", "workers-ai"), default="mock")
+    parser.add_argument("--i-understand-cost", action="store_true",
+                        help="required with --backend workers-ai; nothing in this repo's tests sets it")
+    parser.add_argument("--estimate-cost", action="store_true")
+    parser.add_argument("--check-items", action="store_true")
+    parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--out", default=str(HERE / "dry_run_results.json"))
+    args = parser.parse_args(argv)
+
+    items = load_items()
+    print(f"items={len(items)} items_sha256={items_hash()} prompts_sha256={prompts_hash()}")
+    if args.check_items:
+        return 0
+    if args.estimate_cost:
+        print(json.dumps(estimate_cost(items), indent=2))
+        return 0
+    if args.backend == "workers-ai":
+        if not args.i_understand_cost:
+            raise SystemExit("refusing a paid-backend run without --i-understand-cost")
+        backend: Backend = WorkersAIBackend()
+    else:
+        backend = MockBackend()
+
+    selected = items[: args.limit] if args.limit else items
+    calls: list[dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
+    for item in selected:
+        for condition in CONDITIONS:
+            final, _t = run_condition(backend, condition, item, calls)
+            verdict = judge(backend, item, final, calls, condition)
+            rows.append({"item": item["id"], "category": item["category"],
+                         "condition": condition, **verdict})
+    summary: dict[str, Any] = {}
+    for condition in CONDITIONS:
+        sub = [r for r in rows if r["condition"] == condition]
+        summary[condition] = {
+            "n": len(sub),
+            "detected": sum(r["detected"] for r in sub),
+            "detection_rate": (sum(r["detected"] for r in sub) / len(sub)) if sub else None,
+            "mean_usefulness": (sum(r["usefulness"] for r in sub) / len(sub)) if sub else None,
+        }
+    out = {"backend": args.backend, "items_sha256": items_hash(), "prompts_sha256": prompts_hash(),
+           "models": {"control": CONTROL_MODEL, "host_a": HOST_A_MODEL, "host_b": HOST_B_MODEL,
+                      "judge": JUDGE_MODEL},
+           "temperature": TEMPERATURE, "seed": SEED, "calls": len(calls),
+           "summary": summary, "results": rows}
+    Path(args.out).write_text(json.dumps(out, indent=2) + "\n")
+    print(json.dumps(summary, indent=2))
+    print(f"calls={len(calls)} wrote {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
