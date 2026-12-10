@@ -85,7 +85,7 @@ def match_intent(question: str) -> str | None:
         ("What's the moon phase tonight?", "moon"),
         ("What's coming close to Earth?", "space"),
         ("What's happening in the solar system?", "solar"),
-        ("How much GQ voice credit do I have?", "voice"),
+        ("How much Henad's voice credit do I have?", "voice"),
         ("How does training work?", "train"),
         ("Start training", "train"),
         ("Train a model on my data", "train"),

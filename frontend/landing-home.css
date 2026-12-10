@@ -39,6 +39,9 @@
   font-weight: 400;
   letter-spacing: 0.01em;
   font-size: clamp(0.95rem, 2vw, 1.15rem);
+  line-height: 1.35;
+  text-wrap: balance;
+  overflow-wrap: break-word;
 }
 .landing-headline {
   margin: 0;
@@ -380,7 +383,8 @@
     font-size: clamp(1.65rem, 7.2vw, 2.05rem);
     max-width: none;
   }
-  .landing-kicker { font-size: 0.92rem; }
+  .landing-kicker { font-size: 0.92rem; max-width: 34ch; }
+  .gate-tag, .about-tag { max-width: 34ch; margin-inline: auto; line-height: 1.4; text-wrap: balance; }
   .landing-note { font-size: 0.92rem; }
   .landing-body { gap: 40px; padding-top: 8px; }
   .home-section h2 { margin-bottom: 8px; }
@@ -414,6 +418,9 @@
 .gate-tag {
   margin: 0;
   font-size: clamp(0.95rem, 2vw, 1.15rem);
+  line-height: 1.35;
+  text-wrap: balance;
+  overflow-wrap: break-word;
 }
 .gate-slogan {
   margin: 0 auto 2px;

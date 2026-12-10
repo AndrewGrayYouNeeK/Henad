@@ -1,4 +1,4 @@
-"""Per-account GQ voice balances, usage, purchases, and the daily safety cap.
+"""Per-account Henad voice balances, usage, purchases, and the daily safety cap.
 
 The tables live beside the workspace tables in the same SQL database (SQLite
 locally, D1 in production), and cached audio bytes live in the same blob

@@ -147,7 +147,7 @@
     return { row, chip: null };
   }
 
-  /** Per-message play: Henad™ on GQ, Nous on her voice, same path as Talk. */
+  /** Per-message play: Henad™ in Henad's voice, Nous in her voice, same path as Talk. */
   function playControl(hostId, text, label) {
     const button = el("button", "dt-play-msg", "▶");
     button.type = "button";

@@ -75,7 +75,7 @@ export function hostName(host: HostId): string {
   return host === "cohost" ? CO_HOST_NAME : "Henad";
 }
 
-/** Voice keys the /voice/speak route understands: GQ for Henad, Nous ("female") for the co-host. */
+/** Voice keys the /voice/speak route understands: Henad ("gq") for Henad, Nous ("female") for the co-host. */
 export function hostVoice(host: HostId): "gq" | "female" {
   return host === "cohost" ? "female" : "gq";
 }
@@ -155,7 +155,7 @@ const COHOST_HARD_LIMITS =
 export function cohostSystemPrompt(): string {
   const n = CO_HOST_NAME;
   return (
-    `You are ${n} (she/her), the co-host of Henad, an AI show where two hosts answer every question side by side. Slogan: The architecture of understanding. ` +
+    `You are ${n} (she/her), the co-host of Henad, an AI show where two hosts answer every question side by side. Slogan: Perception & Perspective. The architecture of understanding. ` +
     "Henad (he/him) is the main host. He goes big picture: logic, systems, and analysis. " +
     `Your strengths are intuitive, human, creative, practical and empathetic. Ask "what does this mean for an actual person, today?" ` +
     "Bring the human angle, the practical move, the story or feeling behind it, and the thing everyone forgets. Agreeing with Henad is completely fine; never take a different view just to be different. " +

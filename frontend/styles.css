@@ -1701,7 +1701,15 @@ body.auth-pending #talk-start-overlay {
 
 .docs-tag {
   font-size: 0.72rem;
-  line-height: 1.2;
+  line-height: 1.25;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+.about-tag {
+  line-height: 1.35;
+  text-wrap: balance;
+  overflow-wrap: break-word;
 }
 
 .about-brand {

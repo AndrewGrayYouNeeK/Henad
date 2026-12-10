@@ -1,10 +1,10 @@
-"""GQ voice: metered read-aloud in the owner's cloned voice.
+"""Henad's voice: metered read-aloud in the owner's cloned voice.
 
 Text on Henad is always free. Only audio playback spends characters. Each
 account gets a small one-time free allowance. The paid Henad Plus subscription
 includes a monthly voice allowance, so there is nothing else to buy and voice
 just works once someone subscribes. Checkout may run in Stripe test mode and
-will not charge a real card. Signed-out visitors get no GQ. The owner account
+will not charge a real card. Signed-out visitors get no Henad voice. The owner account
 is unlimited.
 """
 
@@ -177,7 +177,7 @@ def synthesize_speech_with_alignment(
     if key is None:
         raise WorkspaceError(
             503,
-            "GQ voice is not configured. Everything on the site stays free to read.",
+            "Henad's voice is not configured. Everything on the site stays free to read.",
         )
     chunks = split_for_speech(text)
     if not chunks:
@@ -225,7 +225,7 @@ def synthesize_speech_with_alignment(
             logger.warning("voice synthesis failed: %s", reason)
             raise WorkspaceError(
                 502,
-                "GQ voice is temporarily unavailable. Text on the site is unaffected.",
+                "Henad's voice is temporarily unavailable. Text on the site is unaffected.",
                 upstream=reason,
             ) from exc
         try:
@@ -242,7 +242,7 @@ def synthesize_speech_with_alignment(
         if not audio:
             raise WorkspaceError(
                 502,
-                "GQ voice returned no audio. Text on the site is unaffected.",
+                "Henad's voice returned no audio. Text on the site is unaffected.",
             )
         parts.append(audio)
         alignments.append(
@@ -268,7 +268,7 @@ def _require_available(cfg: VoiceConfig) -> None:
     if not voice_enabled():
         raise WorkspaceError(
             503,
-            "GQ voice is not available right now. "
+            "Henad's voice is not available right now. "
             "Everything on the site stays free to read.",
         )
 
@@ -430,7 +430,7 @@ def voice_status(actor: Actor | None, config: dict[str, Any] | None) -> dict[str
             "voices": cfg.choices(),
             "plan": plan,
             "message": (
-                "Create a free account to hear GQ. Reading the site in text stays free."
+                "Create a free account to hear Henad. Reading the site in text stays free."
             ),
         }
     store = voice_store()
@@ -456,10 +456,10 @@ def voice_status(actor: Actor | None, config: dict[str, Any] | None) -> dict[str
     plan_left = sub["allowance_remaining"] if subscribed and sub else 0
     day = utc_day()
     if subscribed:
-        message = f"{cfg.plan.name} includes GQ voice. Text is always free."
+        message = f"{cfg.plan.name} includes Henad's voice. Text is always free."
     else:
         message = (
-            f"Text on Henad is always free. {cfg.plan.name} adds GQ voice: "
+            f"Text on Henad is always free. {cfg.plan.name} adds Henad's voice: "
             f"{cfg.plan.monthly_chars:,} characters every month."
         )
     return {
@@ -496,10 +496,10 @@ def _out_of_voice(cfg: VoiceConfig, sub: dict[str, Any] | None) -> str:
         when = f" It renews on {renews}." if renews else ""
         return (
             f"You have used this month's {cfg.plan.monthly_chars:,} characters of "
-            f"GQ voice.{when} Text on Henad stays free."
+            f"Henad's voice.{when} Text on Henad stays free."
         )
     return (
-        "You are out of free GQ voice. Subscribe to "
+        "You are out of free Henad voice. Subscribe to "
         f"{cfg.plan.name} (${cfg.plan.price_usd:.0f}/month) and voice is included. "
         "Text on Henad stays free."
     )
@@ -508,7 +508,7 @@ def _out_of_voice(cfg: VoiceConfig, sub: dict[str, Any] | None) -> str:
 def _unavailable_voice() -> WorkspaceError:
     return WorkspaceError(
         503,
-        "GQ voice is temporarily unavailable. Text on the site is unaffected.",
+        "Henad's voice is temporarily unavailable. Text on the site is unaffected.",
     )
 
 
@@ -520,13 +520,13 @@ def speak(
 ) -> dict[str, Any]:
     """Synthesize (or replay) audio, charging member credit only on a fresh call.
 
-    ``voice`` picks GQ (the default) or the second voice. Both draw on the same
+    ``voice`` picks Henad (the default) or the second voice. Both draw on the same
     character balance, and each voice has its own cached clips.
     """
     cfg = load_voice_config(config)
     chosen = cfg.voice_id_for(voice)
     if chosen is None:
-        raise WorkspaceError(422, "Pick GQ or " + cfg.alt_voice_name + ".")
+        raise WorkspaceError(422, "Pick Henad or " + cfg.alt_voice_name + ".")
     cfg = replace(cfg, voice_id=chosen)
     _require_available(cfg)
     cleaned = truncate_speech(speech_text(text), cfg.max_chars_per_request)
@@ -578,13 +578,13 @@ def speak(
                 if store.daily_chars(day) + len(cleaned) > cfg.daily_char_limit:
                     raise WorkspaceError(
                         429,
-                        "The site's daily GQ voice budget is spent. Try again tomorrow. "
+                        "The site's daily Henad voice budget is spent. Try again tomorrow. "
                         "Text stays free.",
                     )
                 if len(cleaned) > cfg.daily_char_limit:
                     raise WorkspaceError(
                         422,
-                        "The request is longer than the site's daily GQ voice budget.",
+                        "The request is longer than the site's daily Henad voice budget.",
                     )
             total = row["free_remaining"] + row["purchased_remaining"] + plan_left
             if total < len(cleaned):
@@ -670,7 +670,7 @@ def create_checkout_session(
                     "product_data": {
                         "name": plan.name,
                         "description": (
-                            f"GQ voice included: {plan.monthly_chars:,} characters "
+                            f"Henad's voice included: {plan.monthly_chars:,} characters "
                             "every month, plus Debate/Synthesis report exports "
                             "(PDF/Markdown and a share link). Text on Henad is always free."
                         ),
