@@ -156,7 +156,10 @@
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      if (typeof window.henadSpeakHosts === "function") window.henadSpeakHosts([{ host: hostId, text }]);
+      const element = button.closest(".host-card, .dt-msg, .message, .dt-synth");
+      if (typeof window.henadSpeakHosts === "function") {
+        window.henadSpeakHosts([{ host: hostId, text, element }]);
+      }
     });
     return button;
   }
@@ -303,8 +306,8 @@
     const rounds = new Map();
     const messageNodes = new Map();
     const spoken = [];
-    const speakNow = (hostId, text) => {
-      if (typeof window.henadDualSpeak === "function") window.henadDualSpeak(hostId, text);
+    const speakNow = (hostId, text, element) => {
+      if (typeof window.henadDualSpeak === "function") window.henadDualSpeak(hostId, text, element);
     };
 
     const ensure = () => {
@@ -360,7 +363,7 @@
       const lock = el("div", "dt-lock-row");
       lock.append(el("div", "dt-lock", "Locked once written"), playControl(hostId, m.text, `Play ${hostName(hostId)}'s first take`));
       card.append(lock);
-      speakNow(hostId, m.text);
+      speakNow(hostId, m.text, card);
       // Henad on the left, Nous on the right, whichever lands first.
       if (hostId === "henad") box.prepend(card);
       else box.append(card);
@@ -398,7 +401,7 @@
       row.append(bubble);
       r.body.append(row);
       messageNodes.set(m.message_id, row);
-      speakNow(hostId, m.text);
+      speakNow(hostId, m.text, row);
       scroll();
     };
 
@@ -463,7 +466,7 @@
             synthBtn.textContent = "▶ Play the answer";
             // Auto-read the synthesis only when it's short, or this is the spoken mode.
             const short = answer.length <= 400;
-            if ((preset && preset.voice) || short) speakNow("henad", answer);
+            if ((preset && preset.voice) || short) speakNow("henad", answer, root);
           }
           root.append(rowLabel("Synthesis").row, synthesisCard({ ...entry, play }));
           root.dataset.speech = `[Synthesis] ${entry.synthesis.answer || ""}`;

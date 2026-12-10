@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 from typing import Any, NoReturn
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
@@ -29,6 +31,11 @@ _SIGN_UP_PROMPT = "Create a free account to hear GQ. Text on Henad stays free."
 class SpeakRequest(BaseModel):
     text: str = Field(min_length=1)
     voice: str | None = Field(default=None, max_length=20)
+    # When set, the reply is JSON carrying the audio plus the character
+    # timing that came back with the same synthesis call, so the page can
+    # highlight words as they are spoken. Without it the reply stays the
+    # plain audio clip it has always been.
+    timestamps: bool = False
 
 
 class SyncRequest(BaseModel):
@@ -95,6 +102,19 @@ def voice_speak(
         "X-Neural-Forge-Voice-Chars": str(result["chars"]),
         "Cache-Control": "no-store",
     }
+    if body.timestamps:
+        payload = {
+            "audio_base64": base64.b64encode(result["audio"]).decode("ascii"),
+            "alignment": result.get("alignment"),
+            "text": result.get("text"),
+            "cached": bool(result["cached"]),
+            "chars": result["chars"],
+        }
+        return Response(
+            content=json.dumps(payload),
+            media_type="application/json",
+            headers=headers,
+        )
     return Response(content=result["audio"], media_type="audio/mpeg", headers=headers)
 
 

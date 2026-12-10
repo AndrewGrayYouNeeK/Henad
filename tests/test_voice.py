@@ -254,6 +254,81 @@ def test_the_second_voice_shares_the_quota_and_gq_stays_the_default(
     assert bad.status_code == 422
 
 
+def test_speak_timestamps_reply_carries_audio_and_timing(voice_client, fake_speech):
+    """The timed reply is JSON on the same call; the plain reply stays audio."""
+    import base64
+
+    client, _root = voice_client
+    client.cookies.clear()
+    timed = client.post(
+        "/voice/speak",
+        json={"text": "Timed hello there.", "timestamps": True},
+        headers=owner_headers(),
+    )
+    assert timed.status_code == 200, timed.text
+    assert timed.headers["content-type"].startswith("application/json")
+    body = timed.json()
+    assert base64.b64decode(body["audio_base64"]) == b"GQ-AUDIO:Timed hello there."
+    # The test double returns no timing, so the page will estimate instead.
+    assert body["alignment"] is None
+    assert body["text"] == "Timed hello there."
+    assert body["cached"] is False
+    assert fake_speech == ["Timed hello there."]
+    # Replay is served from cache with no second synthesis call.
+    replay = client.post(
+        "/voice/speak",
+        json={"text": "Timed hello there.", "timestamps": True},
+        headers=owner_headers(),
+    )
+    assert replay.json()["cached"] is True
+    assert fake_speech == ["Timed hello there."]
+    # Without the flag the reply is the plain clip it has always been.
+    plain = client.post(
+        "/voice/speak",
+        json={"text": "Plain hello there."},
+        headers=owner_headers(),
+    )
+    assert plain.headers["content-type"].startswith("audio/mpeg")
+    assert plain.content == b"GQ-AUDIO:Plain hello there."
+
+
+def test_cached_clip_replays_its_cached_timing(
+    voice_client, monkeypatch: pytest.MonkeyPatch
+):
+    client, _root = voice_client
+    client.cookies.clear()
+    alignment = {
+        "characters": list("Cached timing."),
+        "character_start_times_seconds": [index * 0.05 for index in range(14)],
+        "character_end_times_seconds": [(index + 1) * 0.05 for index in range(14)],
+    }
+    calls: list[str] = []
+
+    def fake_with_timing(text: str, cfg: object):
+        del cfg
+        calls.append(text)
+        return b"TIMED-AUDIO", alignment
+
+    monkeypatch.setattr(
+        voice_service, "synthesize_speech_with_alignment", fake_with_timing
+    )
+    first = client.post(
+        "/voice/speak",
+        json={"text": "Cached timing.", "timestamps": True},
+        headers=owner_headers(),
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["alignment"] == alignment
+    second = client.post(
+        "/voice/speak",
+        json={"text": "Cached timing.", "timestamps": True},
+        headers=owner_headers(),
+    )
+    assert second.json()["cached"] is True
+    assert second.json()["alignment"] == alignment
+    assert calls == ["Cached timing."]
+
+
 def test_balance_enforcement_blocks_empty_accounts(voice_client, fake_speech):
     client, _root = voice_client
     _signup(client, "short@example.com")

@@ -13,6 +13,9 @@ describe("isAllowedObjectKey", () => {
   it("allows GQ voice cache objects", () => {
     const digest = "a".repeat(64);
     expect(isAllowedObjectKey(`voice/cache/${digest}.mp3`)).toBe(true);
+    // The spoken-word timing cached beside the clip replays with it.
+    expect(isAllowedObjectKey(`voice/cache/${digest}.alignment.json`)).toBe(true);
+    expect(isAllowedObjectKey(`voice/cache/${digest}.alignment.json/../x`)).toBe(false);
   });
 
   it("rejects unsafe or unknown keys", () => {
