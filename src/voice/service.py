@@ -671,7 +671,8 @@ def create_checkout_session(
                         "name": plan.name,
                         "description": (
                             f"GQ voice included: {plan.monthly_chars:,} characters "
-                            "every month. Text on Henad is always free."
+                            "every month, plus Debate/Synthesis report exports "
+                            "(PDF/Markdown and a share link). Text on Henad is always free."
                         ),
                     },
                 },

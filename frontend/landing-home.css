@@ -22,7 +22,9 @@
 }
 .landing-hero {
   flex: 0 0 auto;
-  min-height: min(92dvh, 980px);
+  /* Lean hero: the static mode demo sits in the first viewport instead of
+     a full-screen headline, so the product demonstrates itself up top. */
+  min-height: auto;
   padding: 28px 0 36px;
   gap: 16px;
   max-width: 880px;
@@ -318,6 +320,17 @@
   line-height: 1.15;
   letter-spacing: -0.015em;
   color: var(--text);
+}
+
+/* Compact hero so the static mode demo is visible in the first viewport. */
+@media (min-width: 721px) {
+  .landing-hero .hn-mark-hero {
+    width: clamp(200px, 24vw, 280px) !important;
+    height: auto;
+  }
+  .landing-hero h1.landing-headline {
+    font-size: clamp(2rem, 4.6vw, 3rem);
+  }
 }
 
 /* Account-needed panel under the hero prompt */

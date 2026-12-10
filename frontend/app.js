@@ -37,6 +37,117 @@ const state = {
 
 const VOICE_RESTING_MESSAGE = "Voice is resting for today, text still works.";
 
+/* ------------------------------------------------------------ guest trial */
+
+/* Guests get 3 free text messages in /app before sign-up. The server counts
+ * them (device cookie + IP + a global daily pool, on the cheapest text lane);
+ * this state only mirrors the count for the banner and the friendly prompt.
+ * Voice stays account-only, so guests never trigger a voice call. */
+const guest = { active: false, remaining: null, limit: 3 };
+
+function isGuest() {
+  return guest.active && !state.account;
+}
+
+function guestSignupError(error) {
+  const data = error && error.data;
+  return Boolean(data && (data.guest_limit || data.signup_required));
+}
+
+function updateGuestBanner() {
+  const banner = document.getElementById("guest-banner");
+  const text = document.getElementById("guest-banner-text");
+  if (!banner || !text) return;
+  if (!isGuest()) {
+    banner.hidden = true;
+    return;
+  }
+  banner.hidden = false;
+  text.textContent =
+    guest.remaining == null
+      ? "You're trying Henad as a guest — 3 free text messages, no account needed. Voice needs a free account."
+      : guest.remaining > 0
+        ? `You're trying Henad as a guest — ${guest.remaining} of ${guest.limit} free messages left today. Voice needs a free account.`
+        : "Your 3 free guest messages are used. Create a free account to keep chatting — text stays free.";
+}
+
+function showGuestPrompt(copy) {
+  const prompt = document.getElementById("guest-prompt");
+  const copyEl = document.getElementById("guest-prompt-copy");
+  if (copy && copyEl) copyEl.textContent = copy;
+  if (prompt) {
+    prompt.hidden = false;
+    prompt.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  updateGuestBanner();
+}
+
+function hideGuestPrompt() {
+  const prompt = document.getElementById("guest-prompt");
+  if (prompt) prompt.hidden = true;
+}
+
+async function refreshGuestStatus() {
+  try {
+    const data = await fetchJson("/agent/guest/status");
+    if (data && data.signed_in) {
+      guest.active = false;
+    } else if (data && data.guest) {
+      guest.remaining = Number(data.guest.remaining);
+      guest.limit = Number(data.guest.limit) || guest.limit;
+    }
+  } catch {
+    // The server still counts every message; the banner just stays generic.
+  }
+  updateGuestBanner();
+}
+
+function enterGuestApp() {
+  guest.active = true;
+  hideGuestPrompt();
+  setAuthView("in");
+  document.body.classList.add("guest-in");
+  if (window.location.pathname !== "/app") window.history.pushState({}, "", "/app");
+  refreshGuestStatus().then(() => {
+    if (isGuest() && guest.remaining === 0) showGuestPrompt();
+  });
+  if (gate.started) {
+    consumeLandingIntent();
+    return;
+  }
+  gate.started = true;
+  // Voice and files are account-only: a landing tap on Talk or a chart goes
+  // to the signup prompt inside the app instead of starting those flows.
+  let action = "";
+  try {
+    action = sessionStorage.getItem("henadLandingAction") || "";
+  } catch {
+    action = "";
+  }
+  if (action === "talk" || action === "image") {
+    try {
+      sessionStorage.removeItem("henadLandingAction");
+      sessionStorage.removeItem("henadLandingQuestion");
+    } catch {
+      // Storage blocked: the prompt below still explains.
+    }
+    showGuestPrompt(
+      action === "talk"
+        ? "Talk and listening need a free account — voice is the one thing guests don't get. Create a free account to unlock it; your account starts with a voice allowance, and text stays free either way. Or keep typing: your 3 free guest messages still work."
+        : "Attaching a chart or photo needs a free account. Create one to use it — text stays free. Or keep typing: your 3 free guest messages still work.",
+    );
+    return;
+  }
+  consumeLandingIntent();
+}
+
+for (const [id, mode] of [["guest-banner-signup", "signup"], ["guest-prompt-signup", "signup"], ["guest-prompt-login", "login"]]) {
+  const button = document.getElementById(id);
+  if (button) button.addEventListener("click", () => openGate(mode));
+}
+const guestPromptDismiss = document.getElementById("guest-prompt-dismiss");
+if (guestPromptDismiss) guestPromptDismiss.addEventListener("click", hideGuestPrompt);
+
 /* ---------------------------------------------------------------- helpers */
 
 function errorMessage(response, data, text) {
@@ -1366,6 +1477,15 @@ async function askLive(question, options) {
         body: JSON.stringify(payload),
       });
       const type = response.headers.get("Content-Type") || "";
+      if (!response.ok && isGuest() && (response.status === 429 || response.status === 403)) {
+        // A guest refusal must not fall through to a second, counted request.
+        const data = await response.json().catch(() => null);
+        if (data && (data.guest_limit || data.signup_required)) {
+          guest.remaining = 0;
+          updateGuestBanner();
+          return { text: data.text || data.error || "You've used your 3 free messages.", guestLimited: true };
+        }
+      }
       if (response.ok && type.includes("ndjson") && response.body) return await consumeDuoStream(response);
       if (response.ok) {
         // Reminders, images and similar asks still come back as plain JSON.
@@ -1422,7 +1542,14 @@ async function askLive(question, options) {
       if (agentResult && agentResult.host_id === "cohost") normalized.hostId = "cohost";
       return normalized;
     }
-  } catch {
+  } catch (error) {
+    if (guestSignupError(error)) {
+      // Never bypass the guest count via the signed-in fallback path.
+      guest.remaining = 0;
+      updateGuestBanner();
+      const data = error.data || {};
+      return { text: data.text || data.error || error.message || "You've used your 3 free messages.", guestLimited: true };
+    }
     // Fall back to the unchanged /live/ask path when the agent route fails.
   }
   try {
@@ -2002,6 +2129,18 @@ function speechIsLive(mine) {
 }
 
 async function handleQuestion(question) {
+  if (isGuest()) {
+    if (guest.remaining != null && guest.remaining <= 0) {
+      showGuestPrompt();
+      return "";
+    }
+    // Optimistic mirror of the server count; the server is authoritative
+    // and will answer 429 if this device/IP or the daily pool is spent.
+    if (guest.remaining != null) {
+      guest.remaining = Math.max(0, guest.remaining - 1);
+      updateGuestBanner();
+    }
+  }
   beginReplySpeech();
   addMessage("user", question);
   const pending = addMessage("assistant", "One moment — checking…");
@@ -2017,8 +2156,10 @@ async function handleQuestion(question) {
     removePendingReply = null;
     if (reply && reply.streamed) {
       // Already shown (and, in Talk, spoken) as it streamed.
+      if (isGuest() && guest.remaining === 0) showGuestPrompt();
       return reply.spoken ? { spoken: reply.spoken, text: reply.text } : reply.text || "";
     }
+    if ((reply && reply.guestLimited) || (isGuest() && guest.remaining === 0)) showGuestPrompt();
     if (Array.isArray(reply.duo) && reply.duo.length) {
       return await showDuoReply(reply.duo);
     }
@@ -2039,7 +2180,7 @@ async function handleQuestion(question) {
     const replyText = typeof reply.text === "string" ? reply.text : "";
     // Speak typed answers on their own. A spoken Talk question is already in
     // the "thinking" state and is spoken from onTalkUtterance, so skip it here.
-    if (replyText && (!talk.active || talk.state === "listening")) {
+    if (replyText && !isGuest() && (!talk.active || talk.state === "listening")) {
       const mine = talk.active ? talk.turn : speechGen;
       if (talk.active && talk.state === "listening") setTalkState("thinking");
       speakTalkTurn(replyText).catch(() => {
@@ -3490,6 +3631,7 @@ function clearVoiceHighlight() {
 }
 
 async function speakTalkSegmentNow(text, voice, last, element) {
+  if (isGuest()) return "skipped";
   const mine = talk.active ? talk.turn : speechGen;
   const spoken = speechPlainText(text).slice(0, MAX_VOICE_CHARS);
   if (!speechIsLive(mine)) return "stale";
@@ -3710,6 +3852,10 @@ async function beginTalk() {
 }
 
 function onTalkClick() {
+  if (isGuest()) {
+    showGuestPrompt("Talk and listening need a free account — voice is the one thing guests don't get. Create a free account to unlock it; your account starts with a voice allowance, and text stays free either way.");
+    return;
+  }
   if (talk.armed && !talk.active) {
     // Easy off switch while Talk is armed and waiting for a start gesture.
     disarmTalk({ persist: true });
@@ -6548,6 +6694,7 @@ function openGate(mode) {
 }
 
 function onSessionLost() {
+  if (isGuest()) return;
   if (!document.body.classList.contains("auth-in")) return;
   state.account = null;
   openGate("login");
@@ -6558,13 +6705,17 @@ async function bootAuth() {
   if (account) {
     afterSignIn(account);
   } else if (window.location.pathname === "/app") {
-    openGate();
+    // No account: guests go straight into the app with 3 free text messages.
+    enterGuestApp();
   } else {
     setAuthView("out");
   }
 }
 
 function afterSignIn(account) {
+  guest.active = false;
+  hideGuestPrompt();
+  updateGuestBanner();
   state.account = account;
   localStorage.setItem(HAS_ACCOUNT_KEY, "1");
   refreshAuthModal();
@@ -6875,8 +7026,10 @@ document.querySelectorAll("[data-open-gate]").forEach((link) => {
 });
 window.addEventListener("popstate", () => {
   if (document.body.classList.contains("auth-in")) return;
-  if (window.location.pathname === "/app") openGate();
-  else setAuthView("out");
+  if (window.location.pathname === "/app") {
+    if (state.account) openGate();
+    else enterGuestApp();
+  } else setAuthView("out");
 });
 
 /* ------------------------------------------------------------------- boot */
@@ -6968,7 +7121,9 @@ function startFromLanding(question, action) {
       // Storage blocked.
     }
   }
-  showLandingNeedAccount(text, action);
+  // Guests can send text right away: go into the app, where the question is
+  // sent against the 3 free guest messages (or the signup prompt is shown).
+  enterGuestApp();
 }
 
 const landingForm = document.getElementById("landing-composer");

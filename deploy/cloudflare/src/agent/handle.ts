@@ -113,10 +113,34 @@ import { dualModeFrom, publicMessage, type DualMode } from "../dual/protocol";
 import { presetFrom, type DualPreset } from "../dual/presets";
 import { feedbackPickFrom, saveDualFeedback, saveDualRun } from "../dual/store";
 import {
+  buildReportMarkdown,
+  COMPARE_SYSTEM,
+  compareBrief,
+  compareCacheKey,
+  fallbackCompare,
+  isPlusUser,
+  normalizeCompareInput,
+  parseCompare,
+  readCachedCompare,
+  reportSnapshot,
+  writeCachedCompare,
+  type CompareResult,
+} from "../dual/compare";
+import {
   authHeadersFromRequest,
   visitorFromRequest,
   type ContainerFetcher,
 } from "./tools";
+import {
+  guestCookieFrom,
+  guestCookieHeader,
+  guestLimitMessage,
+  guestStatus,
+  newGuestToken,
+  reserveGuestMessage,
+  resolveGuestCaps,
+  type GuestDecision,
+} from "./guest";
 
 export type AgentEnv = AiQuotaEnv & VisionEnv & {
   AI?: AiLike & FilesAi;
@@ -129,6 +153,7 @@ export type AgentEnv = AiQuotaEnv & VisionEnv & {
   NEURAL_FORGE_LITE_FALLBACK_MODEL?: string;
   NEURAL_FORGE_AI_LITE_DAILY_REQUESTS?: string;
   NEURAL_FORGE_AI_LITE_DAILY_NEURONS?: string;
+  NEURAL_FORGE_GUEST_DAILY_MESSAGES?: string;
   NEURAL_FORGE_COHOST_MODEL?: string;
   NEURAL_FORGE_COHOST_FALLBACK_MODEL?: string;
   NEURAL_FORGE_TALK_MODEL_HENAD?: string;
@@ -252,6 +277,8 @@ async function answerAgentChat(
   dualMode: DualMode | null = null,
   dualRounds: unknown = null,
   dualPreset: DualPreset | null = null,
+  isGuest = false,
+  guestBox: { decision?: GuestDecision } = {},
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -264,7 +291,39 @@ async function answerAgentChat(
     });
   }
   const identity = await identityFor(request, env);
-  const models = resolveChatModels(env);
+  if (isGuest && !identity.signedIn) {
+    // Voice, files and image generation stay account-only for guests, and
+    // refusing them here means they never spend a free message.
+    if (talkTurn) {
+      return json(
+        { error: "Voice needs a free account. Text is free — create an account to talk and listen.", signup_required: true },
+        403,
+      );
+    }
+    if (fileIds.length) {
+      return json(
+        { error: "Attaching files needs a free account. Create one to use them — text stays free.", signup_required: true },
+        403,
+      );
+    }
+    const decision = await reserveGuestMessage({
+      db: env.WORKSPACES_DB,
+      request,
+      ip: clientIp(request),
+      caps: resolveGuestCaps(env),
+    });
+    guestBox.decision = decision;
+    if (!decision.ok) {
+      const message = guestLimitMessage(decision.reason);
+      return json(
+        { error: message, text: message, signup_required: true, guest_limit: true, guest: { remaining: 0, limit: resolveGuestCaps(env).perDevice } },
+        429,
+      );
+    }
+  }
+  // Guests always take the cheapest existing text path (the lite lane);
+  // signed-in callers keep their normal models.
+  const models = isGuest && !identity.signedIn ? resolveLiteModels(env) : resolveChatModels(env);
   const caps = resolveAiCaps(env);
   // Daily caps are per account once signed in (IP only for anonymous calls).
   const ip = capKey(identity, clientIp(request));
@@ -301,10 +360,16 @@ async function answerAgentChat(
 
   const reminderAsk = fileIds.length ? null : reminderIntent(clean);
   if (reminderAsk) {
+    if (isGuest && !identity.signedIn) {
+      return json({ text: "Reminders need a free account, so I can't save that as a guest. Create a free account and ask again — text stays free.", signup_required: true });
+    }
     return answerReminderRequest(env, identity, ip, clean, activeThreadId, reminderAsk, timeZone);
   }
 
   if (env.WORKSPACES && !fileIds.length && isImageRequest(clean)) {
+    if (isGuest && !identity.signedIn) {
+      return json({ text: "Making images needs a free account. Create one to try it — text stays free.", signup_required: true });
+    }
     return answerImageRequest(env, identity, ip, clean, activeThreadId);
   }
 
@@ -327,7 +392,8 @@ async function answerAgentChat(
   const cohostModels = resolveCohostModels(env);
   const openerModels = resolveCohostOpenerModels(env);
   const modelsFor = (host: HostId, chat?: { primary: string; fallback: string }): { primary: string; fallback: string } => {
-    const base = chat ?? (host === "cohost" ? cohostModels : models);
+    // Guests stay on the lite lane for every host, whatever the caller picked.
+    const base = isGuest && !identity.signedIn ? resolveLiteModels(env) : (chat ?? (host === "cohost" ? cohostModels : models));
     // Fast Talk-mode model per host (set in wrangler.jsonc vars). The host's
     // own chat model is the fallback, or its backup when it is the same model.
     const talkModel = talkTurn ? talkModelFor(host, env) : null;
@@ -544,7 +610,7 @@ async function answerAgentChat(
       preset: dualPreset,
       chatMode: mode,
       question: clean,
-      maxRounds: clampRounds(kind, dualRounds, ownerAccount),
+      maxRounds: isGuest && !identity.signedIn ? 1 : clampRounds(kind, dualRounds, ownerAccount),
       primaryModels: { henad: henadModels.primary, cohost: nousModels.primary },
       initial: (host) => runFor(host, initialBrief(host, dualPreset), undefined, host === "henad" ? 350 : 300),
       call: (who, system, content, maxTokens) =>
@@ -620,7 +686,9 @@ async function answerAgentChat(
     const allowance = await reserveDualRun({
       db: env.WORKSPACES_DB,
       owner: identity.owner || identity.ownerAccount,
-      signedIn: identity.signedIn,
+      // A guest message was already counted above; the shared Dual pool and
+      // the global safety cap still bound how much a guest run can spend.
+      signedIn: identity.signedIn || (isGuest && !identity.signedIn),
       capKey: ip,
       caps,
     });
@@ -1417,11 +1485,35 @@ export async function handleAgent(
     if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
     return handleDualFeedback(request, env, body);
   }
+  if (path === "/agent/guest/status") {
+    if (request.method !== "GET") return json({ error: "Method not allowed." }, 405);
+    if (!env.WORKSPACES_DB) return json({ signed_in: false, guest: { remaining: 0, limit: resolveGuestCaps(env).perDevice } });
+    const identity = await identityFor(request, env);
+    if (identity.signedIn) return json({ signed_in: true, guest: null });
+    // Issue the device cookie here so the count survives the first message.
+    const existing = guestCookieFrom(request);
+    const token = existing ?? newGuestToken();
+    const status = await guestStatus({ db: env.WORKSPACES_DB, request, ip: clientIp(request), caps: resolveGuestCaps(env), token });
+    const response = json({ signed_in: false, guest: status });
+    if (!existing) response.headers.set("Set-Cookie", guestCookieHeader(token));
+    return response;
+  }
+  if (path === "/agent/dual/compare") {
+    if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+    return handleDualCompare(request, env, body);
+  }
+  if (path === "/agent/dual/export") {
+    if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+    return handleDualExport(request, env, body);
+  }
   if (path === "/agent/chat") {
     if (request.method !== "POST" && request.method !== "GET") {
       return json({ error: "Method not allowed." }, 405);
     }
-    return answerAgentChat(
+    const identity = env.WORKSPACES_DB ? await identityFor(request, env) : null;
+    const isGuest = Boolean(identity && !identity.signedIn);
+    const guestBox: { decision?: GuestDecision } = {};
+    const response = await answerAgentChat(
       request,
       env,
       questionFrom(url, body),
@@ -1437,7 +1529,14 @@ export async function handleAgent(
       presetFrom(body?.dual_preset ?? body?.dual)?.base ?? dualModeFrom(body?.dual),
       body?.dual_rounds ?? null,
       presetFrom(body?.dual_preset ?? body?.dual),
+      isGuest,
+      guestBox,
     );
+    if (!isGuest || !guestBox.decision) return response;
+    const headers = new Headers(response.headers);
+    if (guestBox.decision.setCookie) headers.set("Set-Cookie", guestCookieHeader(guestBox.decision.token));
+    headers.set("X-Henad-Guest-Remaining", String(guestBox.decision.ok ? guestBox.decision.remaining : 0));
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   }
   return json({ error: "Not found." }, 404);
 }
@@ -1461,4 +1560,127 @@ async function handleDualFeedback(
   } catch {
     return json({ error: "Could not save that right now." }, 500);
   }
+}
+
+function compareFromBody(raw: unknown): CompareResult | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const row = raw as Record<string, unknown>;
+  const text = (value: unknown, max = 260) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const agree = (Array.isArray(row.agree) ? row.agree : []).map((item) => text(item)).filter(Boolean).slice(0, 5);
+  const diverge = (Array.isArray(row.diverge) ? row.diverge : [])
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const itemRow = item as Record<string, unknown>;
+      const point = text(itemRow.point, 200);
+      if (!point) return null;
+      return { point, henad: text(itemRow.henad), nous: text(itemRow.nous) };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item))
+    .slice(0, 4);
+  return agree.length || diverge.length ? { agree, diverge } : null;
+}
+
+/**
+ * Compare both answers: one cheap text call, only when opened, then cached
+ * per account in D1. No voice. Never declares a winner.
+ */
+async function handleDualCompare(
+  request: Request,
+  env: AgentEnv,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB || !env.AI) return json({ error: "Compare is not configured." }, 503);
+  const input = normalizeCompareInput(body);
+  if (!input) return json({ error: "question, henad and nous are required." }, 400);
+  const identity = await identityFor(request, env);
+  if (!identity.signedIn) {
+    return json({ error: "Create a free account to compare both answers. Text chat is free." }, 401);
+  }
+  const db = env.WORKSPACES_DB;
+  const key = await compareCacheKey(identity.scope, input);
+  try {
+    const cached = await readCachedCompare(db, key);
+    if (cached) return json({ compare: cached, cached: true });
+  } catch {
+    // Cache is an optimisation; a missing table must not block the comparison.
+  }
+  const aIsHenad = Math.random() < 0.5;
+  let compare: CompareResult | null = null;
+  try {
+    const lite = resolveLiteModels(env);
+    const call = await callDualModel(
+      env.AI,
+      lite,
+      COMPARE_SYSTEM,
+      compareBrief({ question: input.question, a: aIsHenad ? input.henad : input.nous, b: aIsHenad ? input.nous : input.henad }),
+      420,
+    );
+    await recordDualNeurons({
+      db,
+      owner: identity.owner || identity.ownerAccount,
+      capKey: capKey(identity, clientIp(request)),
+      neurons: call.neurons,
+      direct: true,
+    });
+    compare = parseCompare(call.text, aIsHenad ? "henad" : "cohost", input.question);
+  } catch {
+    compare = null;
+  }
+  if (!compare) compare = fallbackCompare(input.henad, input.nous);
+  try {
+    await writeCachedCompare(db, key, identity.scope, compare);
+  } catch {
+    // Best-effort cache write.
+  }
+  return json({ compare, cached: false });
+}
+
+/**
+ * Export a Debate/Synthesis as a polished report (Henad Plus perk).
+ * Free accounts get a friendly 402 upsell; Plus accounts get Markdown plus
+ * a public share link (`/app?report=<id>`, backed by the reports store).
+ */
+async function handleDualExport(
+  request: Request,
+  env: AgentEnv,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB) return json({ error: "Export is not configured." }, 503);
+  const input = normalizeCompareInput(body);
+  if (!input) return json({ error: "question, henad and nous are required." }, 400);
+  const identity = await identityFor(request, env);
+  if (!identity.signedIn) {
+    return json({ error: "Create a free account first — then Henad Plus can export this as a report.", upsell: true }, 401);
+  }
+  const plus = await isPlusUser(env.WORKSPACES_DB, identity.userId, identity.owner || identity.ownerAccount).catch(() => false);
+  if (!plus) {
+    return json(
+      {
+        error: "Exporting a polished report is a Henad Plus perk. Your chat stays free — Plus adds voice and report exports for $9/month.",
+        upsell: true,
+        plan: { name: "Henad Plus", price_usd: 9 },
+      },
+      402,
+    );
+  }
+  const createdAt = new Date().toISOString();
+  const reportInput = { ...input, compare: compareFromBody(body?.compare), createdAt };
+  const markdown = buildReportMarkdown(reportInput);
+  const snapshot = reportSnapshot(reportInput, markdown);
+  const created = await createReport(env.WORKSPACES_DB, identity.scope, {
+    series: "dual-report",
+    title: input.question,
+    snapshot,
+  });
+  if (!created.ok) return json({ error: created.error }, 400);
+  return json({
+    markdown,
+    report: {
+      id: created.report.id,
+      title: created.report.title,
+      created_at: created.report.created_at,
+      share_path: `/agent/reports/${created.report.id}`,
+      share_url: `/app?report=${created.report.id}`,
+    },
+  });
 }
