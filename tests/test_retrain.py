@@ -272,6 +272,10 @@ class TestGates:
         assert decision == "rejected_baseline"
         assert "persistence" in lost
 
+        # An unevaluable (e.g. stale-feature) champion is treated as absent:
+        # a candidate beating every baseline on validation replaces it, and
+        # one that does not is rejected on the baselines alone. Otherwise the
+        # weekly gate could never self-heal after a feature-width change.
         decision, _lost = decide_promotion(
             candidate={"mae": 0.01, "rmse": 0.01, "mse": 0.0},
             champion=None,
@@ -279,7 +283,16 @@ class TestGates:
             metric="mae",
             champion_error="architecture changed",
         )
-        assert decision == "champion_unevaluable"
+        assert decision == "promoted"
+        decision, lost = decide_promotion(
+            candidate={"mae": 0.5, "rmse": 0.5, "mse": 0.25},
+            champion=None,
+            baselines=baselines,
+            metric="mae",
+            champion_error="architecture changed",
+        )
+        assert decision == "rejected_baseline"
+        assert "persistence" in lost
         assert not beats(0.2, 0.2)
 
     def test_metrics_reject_a_shape_mismatch(self):
