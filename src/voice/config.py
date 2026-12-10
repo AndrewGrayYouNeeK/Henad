@@ -17,6 +17,15 @@ DEFAULT_ALT_VOICE_NAME = "Nous"
 GQ_KEY = "gq"
 ALT_KEY = "female"
 
+# After Dark (owner-only, web-only): Nous's private voice. Charlotte is a
+# premade ElevenLabs voice (labels: female, seductive, English-Swedish),
+# so no voice has to be created and no plan changes. It is deliberately
+# NOT in choices(): nobody else is ever offered it, and the speak path
+# re-checks the owner before it can be used.
+AFTER_DARK_KEY = "after_dark"
+DEFAULT_AFTER_DARK_VOICE_ID = "XB0fDUnXU5powFXDhCwa"
+DEFAULT_AFTER_DARK_VOICE_NAME = "Charlotte"
+
 VOICE_ID_ENV = "NEURAL_FORGE_VOICE_ID"
 FREE_CHARS_ENV = "NEURAL_FORGE_VOICE_FREE_CHARS"
 MAX_CHARS_ENV = "NEURAL_FORGE_VOICE_MAX_CHARS"
@@ -97,6 +106,8 @@ class VoiceConfig:
     voice_id: str = DEFAULT_VOICE_ID
     alt_voice_id: str = DEFAULT_ALT_VOICE_ID
     alt_voice_name: str = DEFAULT_ALT_VOICE_NAME
+    after_dark_voice_id: str = DEFAULT_AFTER_DARK_VOICE_ID
+    after_dark_voice_name: str = DEFAULT_AFTER_DARK_VOICE_NAME
     model_id: str = "eleven_flash_v2_5"
     free_chars: int = 5_000
     max_chars_per_request: int = 2_000
@@ -118,6 +129,8 @@ class VoiceConfig:
             return self.voice_id
         if key == ALT_KEY:
             return self.alt_voice_id
+        if key == AFTER_DARK_KEY:
+            return self.after_dark_voice_id
         return None
 
     def as_dict(self) -> dict[str, Any]:

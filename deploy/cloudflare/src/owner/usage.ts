@@ -194,7 +194,7 @@ export async function usageSummary(db: D1Like, env: EmailEnv, daysWanted = 30, n
   };
 }
 
-async function ownerOnly(request: Request, db: D1Like): Promise<{ email: string } | Response> {
+export async function ownerOnly(request: Request, db: D1Like): Promise<{ email: string } | Response> {
   const session = await resolveSession(request, db);
   if (!session) return json({ detail: "Sign in to continue.", auth_required: true }, 401);
   if (!session.owner) {

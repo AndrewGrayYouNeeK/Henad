@@ -259,6 +259,61 @@ def test_the_second_voice_shares_the_quota_and_henad_stays_the_default(
     assert bad.json()["detail"] == "Pick Henad or Nous."
 
 
+def test_after_dark_voice_is_owner_only_and_explicit_lines_stay_text(
+    voice_client, monkeypatch: pytest.MonkeyPatch
+):
+    client, _root = voice_client
+    used: list = []
+
+    def fake(text: str, cfg) -> bytes:
+        used.append(cfg)
+        return b"AUDIO:" + text.encode()
+
+    monkeypatch.setattr(voice_service, "synthesize_speech", fake)
+
+    # It is never listed among the voices anyone can pick.
+    _signup(client, "afterdarkmember@example.com")
+    status = client.get("/voice/status").json()
+    assert "after_dark" not in [voice["key"] for voice in status["voices"]]
+
+    # A member crafting the request by hand gets 403 and spends nothing.
+    denied = client.post(
+        "/voice/speak", json={"text": "Well, hello tonight.", "voice": "after_dark"}
+    )
+    assert denied.status_code == 403
+    assert used == []
+
+    # A guest gets the usual sign-in refusal, never the voice.
+    client.cookies.clear()
+    guest = client.post(
+        "/voice/speak", json={"text": "Well, hello tonight.", "voice": "after_dark"}
+    )
+    assert guest.status_code == 401
+    assert used == []
+
+    # The owner speaks a warm, non-explicit line in Charlotte on Flash.
+    spoken = client.post(
+        "/voice/speak",
+        json={"text": "Well, hello. Come sit closer.", "voice": "after_dark"},
+        headers=owner_headers(),
+    )
+    assert spoken.status_code == 200, spoken.text
+    assert len(used) == 1
+    assert used[0].voice_id == "XB0fDUnXU5powFXDhCwa"
+    assert used[0].model_id == "eleven_flash_v2_5"
+    assert used[0].settings.speed == 0.95
+
+    # An explicit line is never sent to the voice service, even for him.
+    explicit = client.post(
+        "/voice/speak",
+        json={"text": "I want you to fuck me now.", "voice": "after_dark"},
+        headers=owner_headers(),
+    )
+    assert explicit.status_code == 422
+    assert "text-only" in explicit.json()["detail"]
+    assert len(used) == 1
+
+
 def test_speak_timestamps_reply_carries_audio_and_timing(voice_client, fake_speech):
     """The timed reply is JSON on the same call; the plain reply stays audio."""
     import base64

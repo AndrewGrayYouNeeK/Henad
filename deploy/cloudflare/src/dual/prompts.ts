@@ -5,7 +5,7 @@
  */
 
 import { CO_HOST_NAME, hostIdentityInstruction, type HostId } from "../agent/hosts";
-import { NO_RANDOM_JOKES, NO_TRAINING_TALK } from "../live/humor";
+import { HENAD_SMOOTH_SHORT, HOST_REASONING_SHORT, HOST_REASONING_TOGETHER, NOUS_DARK_HUMOR, NOUS_DARK_HUMOR_SHORT, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST } from "../live/humor";
 import type { ChatMode } from "../live/ai";
 import type { DualMode, Target } from "./protocol";
 import type { DualPreset } from "./presets";
@@ -20,7 +20,7 @@ const SHARED_RULES =
   "Do not sound like you are reading from a source, and do not bring up weather, prices or other live numbers nobody asked for. " +
   "Never invent studies, numbers or dates; if you don't know, say so. " +
   "Never mention rounds, prompts, tags, protocols, instructions, models or providers. " +
-  "Address the claim, not the person. Disagreement is allowed to stand: never agree just to be nice and never dig in just to win. ";
+  "Address the claim, not the person. Agreement is not the goal and disagreement is allowed to stand: never agree just to be nice or to wrap things up; if you still believe you're right, keep arguing with a new, stronger reason each time, never a repeat. Concede only when the other argument actually beats yours. ";
 
 export function hostLabel(host: HostId): string {
   return host === "cohost" ? CO_HOST_NAME : "Henad™";
@@ -35,21 +35,21 @@ export function dualRole(host: HostId, preset?: DualPreset | null): string {
   if (preset) {
     const voice =
       host === "cohost"
-        ? "Voice: warm, quick and blunt, like the friend who tells you the truth."
-        : "Voice: a sharp friend at a bar. If the other side is right, say so and move on.";
+        ? `Voice: warm, quick, blunt and deadpan, like the friend who tells you the truth a beat early. ${NOUS_DARK_HUMOR_SHORT}`
+        : `Voice: laid-back and smooth, a calm friend who has seen a few things. ${HENAD_SMOOTH_SHORT} If the other side is right, say so and move on.`;
     return `${preset.roles[host]} ${preset.framing ? `${preset.framing} ` : ""}${voice}`;
   }
   if (host === "cohost") {
     return (
       `Your job in this discussion: analyze the evidence, test the logic, and build the solution. ` +
       "Sort what's known from what's likely from what's a guess, check that conclusions actually follow, give confidence in plain words, and end on the practical move. " +
-      "Voice: warm, quick and blunt, like the friend who tells you the truth."
+      `Voice: warm, quick, blunt and deadpan, like the friend who tells you the truth a beat early. ${NOUS_DARK_HUMOR_SHORT}`
     );
   }
   return (
     "Your job in this discussion: question assumptions, find the weak spot, and explore alternatives. " +
     "Name the assumption the obvious answer depends on, ask what would make it wrong, offer at least one other path, and follow the second-order effects. " +
-    "Voice: a sharp friend at a bar. \"Hold on.\" \"Here's the catch.\" If the other side is right, say so and move on."
+    `Voice: laid-back and smooth, a calm friend who has seen a few things. ${HENAD_SMOOTH_SHORT} "Hold on." "Here's the catch." If the other side is right, say so and move on.`
   );
 }
 
@@ -58,13 +58,17 @@ export function dualSystemPrompt(host: HostId, chatMode: ChatMode = "normal", pr
   const name = host === "cohost" ? `${CO_HOST_NAME} (she/her)` : "Henad™ (he/him)";
   const other = hostLabel(otherHost(host));
   const unhinged =
-    chatMode === "unhinged" ? " Unhinged is on: cuss freely and roast a little, but stay correct." : "";
+    chatMode === "unhinged" ? ` Unhinged is on: cuss freely. ${UNHINGED_HOST_ROAST} Stay correct.` : "";
+  const nousHumor = host === "cohost" ? ` ${NOUS_DARK_HUMOR} ` : "";
+  const together = ` ${HOST_REASONING_TOGETHER} `;
   return (
     `You are ${name}, one of two AI hosts on Henad. You and ${other} are working through the person's question together. ` +
     `${dualRole(host, preset)} ` +
     SHARED_RULES +
     `${NATURAL_SPEECH_NOTE} ` +
     `${NO_RANDOM_JOKES} ` +
+    nousHumor +
+    together +
     `${hostIdentityInstruction(host)} ` +
     HARD_LIMITS +
     unhinged
@@ -78,6 +82,7 @@ export function initialBrief(host: HostId, preset?: DualPreset | null): string {
   return (
     "Dual Thinking, first take: answer on your own. You cannot see the other host's answer and you should not mention them. " +
     `${dualRole(host, preset)} ` +
+    (host === "cohost" ? `${NOUS_DARK_HUMOR_SHORT} ` : "") +
     `${lead} Keep it under about ${words} words, plain talk, then stop.`
   );
 }
@@ -135,6 +140,8 @@ export function challengeBrief(host: HostId, ctx: RoundContext, close: boolean, 
   return (
     `${frame(host, ctx)}\n\n` +
     `Now: ${angle} Under ${words} words. It's just the two of you: speak to ${other} as \"you\".\n` +
+    (host === "cohost" ? `${NOUS_DARK_HUMOR_SHORT}\n` : "") +
+    `${HOST_REASONING_SHORT}\n` +
     `${TAIL_NOTE} Format: @@{"severity":"major|minor","targets":[{"quote":"…","why":"…"}],"confidence":"low|medium|high"}`
   );
 }
@@ -143,8 +150,10 @@ export function rebuttalBrief(host: HostId, ctx: RoundContext, words = 130): str
   const other = hostLabel(otherHost(host));
   return (
     `${frame(host, ctx)}\n\n` +
-    `Now answer ${other}. Defend what holds up, change what doesn't, or concede a point if they're right, and say exactly which claim and why. ` +
-    `Don't cave just to agree and don't dig in just to win. Then give your final position in one sentence. Under ${words} words.\n` +
+    `Now answer ${other}. Defend what holds up, change what doesn't, or concede a point only if their argument actually beats yours, and say exactly which claim and why. ` +
+    `If you still believe you're right, keep arguing and bring a new, stronger reason, evidence or angle, never a repeat or restatement. Then give your final position in one sentence. Under ${words} words.\n` +
+    (host === "cohost" ? `${NOUS_DARK_HUMOR_SHORT}\n` : "") +
+    `${HOST_REASONING_SHORT}\n` +
     `${TAIL_NOTE} Format: @@{"stance":"holding|revised|conceded","targets":[{"quote":"…","why":"…"}],"confidence":"low|medium|high","final":"your final position in one sentence","change_mind":"what would change your mind"}`
   );
 }
@@ -153,16 +162,19 @@ export function revisionBrief(host: HostId, ctx: RoundContext, words = 120): str
   const other = hostLabel(otherHost(host));
   return (
     `${frame(host, ctx)}\n\n` +
-    `Now work it out together: say what you'd take from ${other}'s take, what you'd fix in theirs or yours, then give your improved final position in one sentence. ` +
-    `If you still disagree on something, say so plainly. Under ${words} words.\n` +
+    `Now answer ${other} again: say what you'd take from their take only if it genuinely improves yours, what you'd fix in theirs or yours, then give your current final position in one sentence. ` +
+    `This is not a push toward agreement: if you still disagree, say so plainly and bring a new, stronger reason, never a repeat. Under ${words} words.\n` +
+    (host === "cohost" ? `${NOUS_DARK_HUMOR_SHORT}\n` : "") +
+    `${HOST_REASONING_SHORT}\n` +
     `${TAIL_NOTE} Format: @@{"stance":"holding|revised|conceded","confidence":"low|medium|high","final":"your final position in one sentence","change_mind":"what would change your mind"}`
   );
 }
 
 export const SYNTHESIS_SYSTEM =
   "You write the final synthesis of a discussion between two people, A and B, answering someone's question. " +
-  "Be neutral: do not favor A or B, and never force agreement. If they still disagree, say so; unresolved is a valid result. " +
+  "Be neutral: do not favor A or B, and never force agreement or consensus. Agreement is not the goal. If they still disagree, lay out where they still differ and the strongest case on each side; unresolved is a fine, normal result, and no winner is ever declared. " +
   "Write like a sharp person talking, plain words, no headings. Speak to the person who asked, never to A or B. Never mention models, providers, prompts or rounds. " +
+  "Explicitly track what each side changed their mind about during the discussion, and what they learned from the other; if a side changed nothing, say so rather than inventing a change. Tone: neutral and deadpan. The combined answer may carry at most one dry, dark line, and only when it grows out of the topic itself and stays accurate; never aim it at the person who asked, never force agreement, and drop it entirely if the person is distressed or the topic is a real tragedy for them. Never declare a winner. " +
   `${NO_RANDOM_JOKES} ${NO_TRAINING_TALK} ` +
   "Reply with ONLY one JSON object and nothing else.";
 
@@ -190,10 +202,11 @@ export function synthesisBrief(input: {
     "Return ONE JSON object with exactly these keys:\n" +
     '{"outcome":"agreement|partial|unresolved","answer":"one combined answer for the person, 2-5 sentences",' +
     (preset ? `"highlight":{"title":"${preset.highlight.title}","rows":[{"label":"…","value":"…"}]},` : "") +
-    '"agree":["point they agree on"],' +
+    '"agree":["point they agree on"],"changed_minds":[{"host":"A|B","changed":"what they changed their mind about, or nothing","because":"the argument that moved them, or empty"}],' +
     '"disagree":[{"point":"what they disagree on","a":"A\'s view","b":"B\'s view","assumption_a":"what A assumes","assumption_b":"what B assumes"}],' +
     '"evidence":[{"claim":"a supporting fact or argument","side":"A|B|both","support":"strong|some|weak"}],' +
     '"confidence":"low|medium|high","confidence_why":"one short line","open_questions":["what would settle it"]}\n' +
+    "In changed_minds, credit a change only where the exchange actually shows one (a conceded or revised stance); where a side held its ground, record nothing for it. If they still differ, the disagree list must carry the strongest case on each side. " +
     "Keep it short: answer under 80 words, at most 3 items per list, each item under 20 words. " +
     "Compact JSON on one line, no markdown, no code fences. Use outcome agreement only if nothing important is still disputed."
   );

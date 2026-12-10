@@ -14,7 +14,12 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset, Subset, TensorDataset
 
 from src.analysis.pca import PCAModel, analyze_matrix
-from src.data.prepare import load_series, resolve_split_mode, split_indices
+from src.data.prepare import (
+    load_series,
+    resolve_split_mode,
+    split_indices,
+    uses_prepared_csv_series,
+)
 from src.data.scaling import StandardScaler
 from src.data.windows import prepare_csv_series
 from src.evaluation.baselines import (
@@ -37,6 +42,7 @@ from src.storage.experiments import ExperimentStore, db_path_from_config
 from src.utils.checkpoint import save_checkpoint
 from src.utils.config import load_config, merge_config
 from src.utils.paths import resolve_repo_path
+from src.utils.seeding import seed_all
 
 logger = logging.getLogger(__name__)
 
@@ -101,8 +107,9 @@ class TimeSeriesTrainer:
 
         spec = forecast_spec_from_config(cfg)
         seeds = ensemble_seeds(cfg)
-        if len(seeds) == 1 and seeds[0] is not None:
-            torch.manual_seed(int(seeds[0]))
+        run_seed = seeds[0] if len(seeds) == 1 else None
+        if run_seed is not None:
+            seed_all(int(run_seed))
         if len(seeds) > 1 and (spec.model_horizon != 1 or spec.quantiles):
             raise ValueError("Seed ensembles train one-step point models.")
 
@@ -139,20 +146,7 @@ class TimeSeriesTrainer:
         data_cfg = cfg.get("data", {})
         seq_len = int(data_cfg.get("seq_len", 64))
         prepared = None
-        uses_dated_windows = bool(
-            data_cfg.get("source") == "csv"
-            and data_cfg.get("path")
-            and (
-                data_cfg.get("val_start")
-                or data_cfg.get("test_start")
-                or data_cfg.get("missing_indicators")
-                or data_cfg.get("calendar_features")
-                or data_cfg.get("future_calendar")
-                or data_cfg.get("lunar_features")
-                or data_cfg.get("future_lunar")
-                or float(data_cfg.get("test_split", 0) or 0) > 0
-            )
-        )
+        uses_dated_windows = uses_prepared_csv_series(data_cfg)
         if uses_dated_windows:
             if spec.horizon != 1 or spec.quantiles:
                 raise ValueError(
@@ -297,7 +291,17 @@ class TimeSeriesTrainer:
         scaler_state = scaler.state_dict() if scaler is not None else None
         pca_state = pca_model.state_dict() if pca_model is not None else None
 
-        loader = DataLoader(dataset, batch_size=t_cfg["batch_size"], shuffle=True)
+        loader_generator = torch.Generator().manual_seed(
+            int(run_seed)
+            if run_seed is not None
+            else int(data_cfg.get("split_seed", 0) or 0)
+        )
+        loader = DataLoader(
+            dataset,
+            batch_size=t_cfg["batch_size"],
+            shuffle=True,
+            generator=loader_generator,
+        )
 
         def evaluate(
             ds: Dataset[tuple[torch.Tensor, ...]],

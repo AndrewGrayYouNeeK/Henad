@@ -72,6 +72,7 @@ import {
   collectToolCalls,
   finalAnswerText,
   isDegenerateAnswer,
+  isSharedStateTool,
   looksLikeFailedToolAttempt,
   sanitizeAgentAnswer,
   sayHenad,
@@ -158,6 +159,13 @@ export type AgentLoopDeps = {
    * Safety checks still run.
    */
   noTools?: boolean;
+  /**
+   * Isolated turn (Independent mode; blind Dual first takes): shared-state
+   * tools (memory, scenarios, workspace series, reports, alerts) are blocked
+   * so a parallel host cannot write state this turn and have the other host
+   * read current-turn content back through a tool. See `dual/independent.ts`.
+   */
+  isolated?: boolean;
 };
 
 const JSON_PROTOCOL =
@@ -412,7 +420,7 @@ export function buildAgentInputs(options: {
 
 /** Default-mode voice reminder appended to tool results (Unhinged keeps its own prompt). */
 export const NORMAL_TOOL_VOICE =
-  " Keep your usual voice: country smooth nerd, plain-spoken, like a real person. Weave in only the numbers they asked for; never read a raw dump or a report. Humor only if it lands naturally inside the answer; never a random joke or a joke label.";
+  " Keep your usual voice: laid-back, smooth and plain-spoken, relaxed like a real person, never in a hurry. Weave in only the numbers they asked for; never read a raw dump or a report. Humor only if it lands naturally inside the answer; never a random joke or a joke label.";
 
 function toolNote(
   call: ParsedToolCall,
@@ -1159,6 +1167,15 @@ export async function runAgentTurn(
 
   const executeToolCall = async (raw: ParsedToolCall): Promise<void> => {
     let call: ParsedToolCall = { ...raw, args: publicArgs(raw.args) };
+    if (deps.isolated && isSharedStateTool(call.name)) {
+      // Never dispatch, and never echo the arguments (they may carry the
+      // other host's current-turn text in a canary / prompt-injection test).
+      toolNotes.push(
+        `Tool result for ${call.name}:\n{"tool":"${call.name}","ok":false}\nThat memory/workspace action is not available while the hosts answer separately. Answer from what you already know; do not call it again.`,
+      );
+      toolLog.push({ tool: call.name, blocked: "isolated_turn", ok: false });
+      return;
+    }
     if (
       call.name === "simulate_world" &&
       call.args.values_from === "weather_history" &&

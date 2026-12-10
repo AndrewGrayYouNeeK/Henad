@@ -21,7 +21,7 @@ import { TRAINING_SYSTEM_PROMPT } from "../src/owner/trainingPrompt";
 
 function assistantExamples(prompt: string): { user: string; assistant: string }[] {
   const pairs: { user: string; assistant: string }[] = [];
-  const re = /User:\s*([^\n]+)\nAssistant:\s*([^\n]+(?:\n(?!User:)[^\n]+)*)/g;
+  const re = /User:\s*([^\n]+)\nAssistant:\s*([^\n]+(?:\n(?!User:|<\/examples>)[^\n]+)*)/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(prompt))) {
     pairs.push({ user: match[1]!.trim(), assistant: match[2]!.trim() });

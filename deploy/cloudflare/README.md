@@ -32,6 +32,42 @@ callback renews the activity timeout and polls `GET /training/status` until
 the run is no longer `running`. Do not replace `Container.alarm()`; the base
 class uses it to apply `sleepAfter`.
 
+## What each host sees (Independent / Debate / Collaborative / Synthesis)
+
+Isolation is enforced in `src/dual/independent.ts`, `src/dual/orchestrator.ts`,
+`src/agent/handle.ts` and the `isolated` flag in `src/agent/loop.ts`.
+
+- **Independent** (default "both" mode, Talk included): each host's model call
+  gets only (1) the user's current message, (2) a per-host snapshot of the
+  shared conversation history from *before* this turn, and (3) its own persona
+  prompt. Both calls run in parallel. Neither host gets anything the other
+  produced this turn: no opener (there is no opener), no draft, no answer, no
+  follow-up brief, and no summary. There is no synthesis in an Independent turn.
+  Answers are shown to the user as each finishes, but are saved to the thread
+  only after both are final, in Henad-then-Nous order.
+- **Debate / Collaborative**: the first takes follow the same blind, parallel
+  rule and are locked once written. Only then do the discussion rounds show
+  each host the other's locked take (challenge / rebuttal / revision briefs).
+- **Synthesis** (and Collaborative/Debate's closing step, plus the user-opened
+  "Compare both answers"): a separate model call may read both answers, but
+  only *after* both are final. Its result is never fed back into a host's
+  current-turn call. Compare results are cached per account keyed by the exact
+  question and both final answers.
+- **Earlier turns**: prior-turn answers from both hosts inside the history
+  snapshot are visible to both hosts in every mode. That is intentional — the
+  user already saw them side by side. Current-turn answers join that history
+  only for the next turn. The shared memory prompt and any attached-file text
+  are likewise pre-turn snapshots built from the user's own message/files and
+  stored facts, never from a host's current-turn output.
+- **Tools and caching while isolated**: memory/scenario/workspace/report/alert
+  tools (`SHARED_STATE_TOOL_NAMES` in `src/agent/protocol.ts`) are blocked
+  during Independent turns and blind first takes, so one host cannot write
+  state mid-turn that the other reads back. Remaining tools (live data,
+  forecasts on named series, web/wiki) return external or deterministic data
+  keyed by their arguments — not by a host's answer — and knowledge/tool
+  caches are keyed the same way, so a cache hit cannot carry one host's
+  current-turn text to the other.
+
 ## Live knowledge and safety (chat)
 
 - `src/agent/knowledge.ts`: `web_search`, `wiki_summary`, `read_page` tools. Free, keyless
@@ -65,3 +101,7 @@ class uses it to apply `sleepAfter`.
 - **Usage dashboard** (`GET /owner/usage`, `POST /owner/email`) returns counts
   only and answers 404 to anyone but a role=owner session with a fresh second
   factor.
+- **What's changed** (`GET /owner/changes`, same owner gate) lists open PRs
+  (pending, not live) and recently merged PRs for the public
+  `AndrewGrayYouNeeK/Henad` repo from the unauthenticated GitHub API,
+  cached for ten minutes. No token or secret is needed.

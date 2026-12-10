@@ -10,7 +10,7 @@ import type { ToolContext } from "../src/agent/tools";
 
 // Unhinged is locked by hash so later voice tweaks do not quietly rewrite the cussing/roast rules.
 // Update this hash only when Unhinged is intentionally changed.
-const UNHINGED_PROMPT_SHA256 = "42c91b898148406ec8b185351e208f89602ce76ebd1097b108c604325132923a";
+const UNHINGED_PROMPT_SHA256 = "40a8b9d33bf30e5851d39bb9eb4502a4d8f9e5d0c3ae527cbc6d05b6ac95959b";
 
 /** Minimal D1 that always grants AI quota and knowledge lookups. */
 const openDb: D1Like = {
@@ -221,9 +221,11 @@ describe("Henad identity and humor", () => {
     expect(sayHenad("see real-neural-forge.example")).toBe("see real-neural-forge.example");
   });
 
-  it("gives default Henad a funny country smooth nerd voice and names it Henad everywhere", async () => {
+  it("gives default Henad a laid-back smooth voice and names it Henad everywhere", async () => {
     const { SYSTEM_PROMPT, UNHINGED_PROMPT } = await import("../src/live/ai");
-    expect(SYSTEM_PROMPT).toContain("country smooth nerd");
+    expect(SYSTEM_PROMPT).toContain("laid-back, open-minded, and always smooth");
+    expect(SYSTEM_PROMPT).toContain("confident without arrogance");
+    expect(SYSTEM_PROMPT).toContain("Never brag, name-drop, lecture");
     expect(SYSTEM_PROMPT).toContain("never tell a random or unprompted joke");
     expect(SYSTEM_PROMPT).toContain("Your name is Henad");
     expect(UNHINGED_PROMPT).toContain("You are Henad in unhinged mode");

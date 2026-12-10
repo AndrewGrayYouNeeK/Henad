@@ -14,6 +14,8 @@ export type Synthesis = {
   outcome: Outcome;
   answer: string;
   agree: string[];
+  /** What each host changed their mind about during the discussion (empty when nothing moved). */
+  changed_minds: Array<{ host: HostId; changed: string; because: string }>;
   disagree: Array<{ point: string; henad: string; nous: string; assumption_henad?: string; assumption_nous?: string }>;
   evidence: Array<{ claim: string; side: "henad" | "cohost" | "both"; support: "strong" | "some" | "weak" }>;
   confidence: Confidence;
@@ -202,6 +204,15 @@ export function parseSynthesis(
     })
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
   const agree = list(data.agree).map((item) => clean(item, 240)).filter(Boolean);
+  const changed_minds = list(data.changed_minds)
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const row = item as Record<string, unknown>;
+      const changed = clean(row.changed, 240);
+      if (!changed || /^nothing\.?$/i.test(changed)) return null;
+      return { host: sideOf(row.host), changed, because: clean(row.because, 240) };
+    })
+    .filter((item): item is { host: HostId; changed: string; because: string } => Boolean(item && item.host !== "both"));
   const evidence = list(data.evidence)
     .map((item) => {
       if (!item || typeof item !== "object") return null;
@@ -230,6 +241,7 @@ export function parseSynthesis(
     outcome,
     answer,
     agree,
+    changed_minds,
     disagree,
     evidence,
     confidence,
@@ -306,6 +318,7 @@ export function fallbackSynthesis(henadFinal: string, nousFinal: string, dFinal:
     outcome,
     answer,
     agree: [],
+    changed_minds: [],
     disagree,
     evidence: [],
     confidence: "low",

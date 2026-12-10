@@ -7,7 +7,7 @@
 
   const MODE_KEY = "henadDualMode";
   const MODES = [
-    { key: "independent", label: "Independent", hint: "Both answer without seeing each other's responses." },
+    { key: "independent", label: "Independent", hint: "Two takes, answered separately, neither sees the other's answer." },
     { key: "debate", label: "Debate", hint: "They see and challenge each other's reasoning." },
     { key: "synthesis", label: "Synthesis", hint: "Their independent answers are combined into one result. Disagreements are kept." },
     { key: "collaborative", label: "Collaborative", hint: "They answer blind, then work it out together." },
@@ -239,6 +239,18 @@
       grid.append(box);
     }
     if (grid.childElementCount) card.append(grid);
+
+    if (Array.isArray(s.changed_minds) && s.changed_minds.length) {
+      const box = el("div", "dt-box dt-changed");
+      box.append(el("h4", "", "Changed their minds"));
+      for (const c of s.changed_minds) {
+        const row = el("div", "dt-changed-row");
+        row.append(el("b", "", `${hostName(c.host)}: `), document.createTextNode(c.changed || ""));
+        if (c.because) row.append(el("small", "", ` Moved by: ${c.because}`));
+        box.append(row);
+      }
+      card.append(box);
+    }
 
     if (Array.isArray(s.evidence) && s.evidence.length) {
       const box = el("div", "dt-box dt-evidence");

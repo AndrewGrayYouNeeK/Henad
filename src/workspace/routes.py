@@ -9,6 +9,7 @@ from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from src.accounts.actor import Actor
+from src.accounts.changes import changes_summary
 from src.workspace.errors import WorkspaceError
 from src.workspace.runtime import runtime
 from src.workspace.service import (
@@ -151,6 +152,22 @@ def auth_me(
 ) -> dict[str, str]:
     actor = _actor(request, authorization)
     return actor.public()
+
+
+@router.get("/owner/changes", tags=["owner"])
+def owner_changes(
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """What's changed, for the verified owner only (see ``Actor.is_owner``).
+
+    Visitors get 401 and everyone else 404, mirroring the Worker's
+    /owner/* routes so the panel's existence is not advertised.
+    """
+    actor = _actor(request, authorization)
+    if not actor.is_owner:
+        raise HTTPException(status_code=404, detail="Not found.")
+    return changes_summary()
 
 
 @router.get("/workspace/limits", tags=["workspace"])

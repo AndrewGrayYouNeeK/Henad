@@ -139,14 +139,32 @@ def main(argv: list[str] | None = None) -> int:
         )
         if result.error:
             print(result.error, file=sys.stderr)
-    failed = bool(errors) or any(result.decision == "error" for result in results)
+    # Partial failure is not a workflow failure: every per-dataset error is
+    # already recorded in metrics-history (decision="error") and in the
+    # forecast index. Fail only when nothing succeeded (every dataset
+    # failed, or no dataset could even be selected) or on infrastructure
+    # errors such as the release pull/publish below.
+    succeeded = [result for result in results if result.decision != "error"]
+    failed_results = [result for result in results if result.decision == "error"]
+    print(
+        "Retrain summary: "
+        f"{len(succeeded)} succeeded, {len(failed_results)} failed"
+        + (f", {len(errors)} selection/discovery error(s)" if errors else "")
+        + (
+            f"; failed datasets: {', '.join(r.dataset_id for r in failed_results)}"
+            if failed_results
+            else ""
+        )
+    )
     if args.publish and release_dir is not None:
         try:
             publish_release(release_dir)
         except RuntimeError as exc:
             print(exc, file=sys.stderr)
             return 1
-    return 1 if failed else 0
+    if not results:
+        return 1 if errors else 0
+    return 0 if succeeded else 1
 
 
 def _select(
