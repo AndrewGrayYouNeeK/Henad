@@ -63,7 +63,7 @@ def test_voice_following_scroll_pauses_for_manual_scroll() -> None:
 def test_pause_keeps_highlight_and_end_clears_it() -> None:
     js = _read("karaoke.js")
     # The pause branch freezes the loop without unwrapping the words.
-    pause_branch = js[js.index('state.onPause = () =>') :]
+    pause_branch = js[js.index("state.onPause = () =>") :]
     assert "cancelLoop(state)" in pause_branch[:400]
     assert "unwrap" not in pause_branch[:400]
     assert 'addEventListener("ended", state.onEnded)' in js

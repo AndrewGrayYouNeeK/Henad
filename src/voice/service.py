@@ -245,7 +245,9 @@ def synthesize_speech_with_alignment(
                 "GQ voice returned no audio. Text on the site is unaffected.",
             )
         parts.append(audio)
-        alignments.append(parse_alignment(payload) if isinstance(payload, dict) else None)
+        alignments.append(
+            parse_alignment(payload) if isinstance(payload, dict) else None
+        )
         if isinstance(request_id, str) and request_id.strip():
             request_ids.append(request_id.strip())
     return concat_mp3(parts), merge_alignments(alignments)
@@ -598,9 +600,7 @@ def speak(
     try:
         store.cache_put(digest, audio)
         if alignment is not None:
-            store.cache_put_alignment(
-                digest, json.dumps(alignment).encode("utf-8")
-            )
+            store.cache_put_alignment(digest, json.dumps(alignment).encode("utf-8"))
         if actor.is_owner:
             store.record_usage(
                 actor.user_id,
