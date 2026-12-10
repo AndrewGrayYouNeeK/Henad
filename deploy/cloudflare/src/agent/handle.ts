@@ -3,7 +3,9 @@ import { sayHenad } from "./protocol";
 
 import { containerEnv } from "../containerEnv";
 import {
+  FAST_MAX_OUTPUT_TOKENS,
   chatMode,
+  parseReplyMode,
   resolveAiCaps,
   resolveChatModels,
   resolveLiteModels,
@@ -11,6 +13,7 @@ import {
   type AiQuotaEnv,
   type ChatMode,
   type D1Like,
+  type ReplyMode,
 } from "../live/ai";
 import { UNHINGED_HOST_ROAST_SHORT } from "../live/humor";
 import {
@@ -32,8 +35,12 @@ import {
   hostName,
   hostVoice,
   withTalkModel,
+  followRepeats,
   COHOST_TALK_MAX_TOKENS,
   COHOST_TALK_NOTE,
+  FAST_COHOST_MAX_TOKENS,
+  fastCohostBrief,
+  parseFastCohostReply,
   HENAD_TALK_NOTE,
   resolveCohostModels,
   talkModelFor,
@@ -184,6 +191,15 @@ function modeFrom(url: URL, body: Record<string, unknown> | null): ChatMode {
   return chatMode(raw);
 }
 
+/** Fast / Expert pace (`reply_mode`); missing or unknown stays legacy (null). */
+function replyModeFrom(url: URL, body: Record<string, unknown> | null): ReplyMode | null {
+  const raw = body?.reply_mode ?? body?.replyMode ?? url.searchParams.get("reply_mode");
+  return parseReplyMode(raw);
+}
+
+/** Agent answer ceiling for an Expert turn (the loop's answer budget). */
+const EXPERT_AGENT_MAX_TOKENS = 900;
+
 function historyFrom(body: Record<string, unknown> | null): HistoryMessage[] {
   const raw = body?.history;
   if (!Array.isArray(raw)) return [];
@@ -282,6 +298,7 @@ async function answerAgentChat(
   dualPreset: DualPreset | null = null,
   isGuest = false,
   guestBox: { decision?: GuestDecision } = {},
+  replyMode: ReplyMode | null = null,
   afterDark = false,
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
@@ -415,6 +432,11 @@ async function answerAgentChat(
     const talkModel = talkTurn ? talkModelFor(host, env) : null;
     return withTalkModel(base, talkModel);
   };
+  // Fast / Expert pace. Both give two-host answers (Henad first in Fast);
+  // a missing pace keeps the caller's host choice exactly as before.
+  const fastMode = replyMode === "fast" && !talkTurn && !afterDark;
+  const expertMode = replyMode === "expert" && !talkTurn && !afterDark;
+  const effectiveHostChoice: HostChoice = fastMode || expertMode ? "both" : hostChoice;
   const runFor = (
     host: HostId,
     extraSystem?: string,
@@ -435,6 +457,11 @@ async function answerAgentChat(
     if (talkTurn && mode === "unhinged") {
       extraSystem = extraSystem ? `${extraSystem}\n\n${UNHINGED_HOST_ROAST_SHORT}` : UNHINGED_HOST_ROAST_SHORT;
     }
+    if (fastMode) {
+      maxAnswerTokens = Math.min(maxAnswerTokens ?? FAST_MAX_OUTPUT_TOKENS, FAST_MAX_OUTPUT_TOKENS);
+    } else if (expertMode && maxAnswerTokens === undefined) {
+      maxAnswerTokens = EXPERT_AGENT_MAX_TOKENS;
+    }
     return runAgentTurn(clean, mode, opts.history ?? modelHistory, {
       ai: env.AI!,
       db: env.WORKSPACES_DB!,
@@ -451,6 +478,9 @@ async function answerAgentChat(
       host,
       extraSystem,
       maxAnswerTokens,
+      replyMode,
+      maxModelSteps: fastMode ? 3 : undefined,
+      maxToolCalls: fastMode ? 2 : undefined,
       noTools,
       toolContext: {
         question: clean,
@@ -579,7 +609,42 @@ async function answerAgentChat(
     return done.map((entry) => entry.value);
   };
 
-  const runBoth = (emit: (answer: HostAnswer) => Promise<void>) => runIndependent(emit);
+  /**
+   * Fast: Henad answers first, short. Nous then reads his answer and either
+   * adds a one-line agreement in her own voice (when she would say the same
+   * thing) or gives her own short answer. No opener, no tools for her, and
+   * Henad's turn is step-capped, so the pair stays quick and cheap.
+   */
+  const runFastDuo = async (emit: (answer: HostAnswer) => Promise<void>): Promise<HostAnswer[]> => {
+    const out: HostAnswer[] = [];
+    const push = async (answer: HostAnswer) => {
+      out.push(answer);
+      logAnswer(answer);
+      await persist(answer);
+      await emit(answer);
+    };
+    const henad = await runFor("henad");
+    await push({ host: "henad", result: henad, stage: "main" });
+    if (!henad.text || henad.capped || henad.safety || henad.limited) return out;
+    try {
+      const follow = await runFor("cohost", fastCohostBrief(henad.text), undefined, FAST_COHOST_MAX_TOKENS, true);
+      if (!follow.capped && follow.text) {
+        const parsed = parseFastCohostReply(follow.text);
+        // An agreement line that just restates Henad is no addition at all.
+        if (parsed.text && !(parsed.mode === "add" && followRepeats(parsed.text, henad.text))) {
+          await push({ host: "cohost", result: { ...follow, text: parsed.text }, stage: "follow", cohostMode: parsed.mode });
+        } else {
+          logAnswer({ host: "cohost", result: follow, stage: "follow", cohostMode: parsed.mode });
+        }
+      }
+    } catch {
+      // Henad's fast answer stands on its own.
+    }
+    return out;
+  };
+
+  const runBoth = (emit: (answer: HostAnswer) => Promise<void>) =>
+    fastMode ? runFastDuo(emit) : runIndependent(emit);
 
   const memoryScopeLabel = identity.signedIn ? (identity.owner ? "owner" : "user") : "visitor";
 
@@ -678,7 +743,7 @@ async function answerAgentChat(
   };
 
   let dualNoticeText: string | null = null;
-  if (hostChoice === "both" && dualMode) {
+  if (hostChoice === "both" && dualMode && !fastMode) {
     const allowance = await reserveDualRun({
       db: env.WORKSPACES_DB,
       owner: identity.owner || identity.ownerAccount,
@@ -754,7 +819,7 @@ async function answerAgentChat(
     }
   }
 
-  if (hostChoice === "both" && streamReply) {
+  if (effectiveHostChoice === "both" && streamReply) {
     // NDJSON: one line per answer the moment it is ready, then a "done" line.
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const writer = writable.getWriter();
@@ -790,7 +855,7 @@ async function answerAgentChat(
 
   try {
     let answers: HostAnswer[];
-    if (hostChoice === "both") {
+    if (effectiveHostChoice === "both") {
       answers = await runBoth(async () => undefined);
     } else if (afterDark) {
       const one = await runAfterDark();
@@ -810,15 +875,16 @@ async function answerAgentChat(
       ...shape(lead),
       memory_scope: memoryScopeLabel,
       thread_id: activeThreadId,
+      ...(replyMode ? { reply_mode: replyMode } : {}),
     };
     delete body.stage;
     // Default (no `host`) replies keep the exact old shape for API clients.
-    if (hostChoice === "henad") {
+    if (effectiveHostChoice === "henad") {
       delete body.host;
       delete body.host_id;
       delete body.voice;
     }
-    if (hostChoice === "both") {
+    if (effectiveHostChoice === "both") {
       body.hosts = answers.map((answer) => shape(answer));
       if (dualNoticeText) body.dual_notice = dualNoticeText;
       // Voice rests for the pair if either host's budget says so.
@@ -1532,6 +1598,7 @@ export async function handleAgent(
       presetFrom(body?.dual_preset ?? body?.dual),
       isGuest,
       guestBox,
+      replyModeFrom(url, body),
       afterDarkRequested(body?.after_dark),
     );
     if (!isGuest || !guestBox.decision) return response;

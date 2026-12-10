@@ -199,9 +199,19 @@ def decide_promotion(
 ) -> tuple[str, list[str]]:
     """Return ``(decision, baselines_not_beaten)``.
 
-    The candidate is promoted only when it strictly beats every baseline and,
-    when a champion scored successfully, that champion too. A champion file that
-    cannot be scored blocks promotion.
+    Selection uses validation metrics only (the caller scores candidate,
+    champion, and baselines on the same validation window; no test-window
+    number reaches this function). The candidate is promoted only when it
+    strictly beats every baseline and, when a champion scored successfully,
+    that champion too.
+
+    A champion file that cannot be scored on the current windows — e.g. a
+    stale checkpoint trained on fewer features than the current pipeline
+    produces — does not block promotion forever: it is treated as absent,
+    so a candidate that beats every baseline on validation replaces it.
+    The caller keeps recording ``champion_error`` in the forecast document,
+    so the replacement is auditable. Without this, the weekly retrain could
+    never self-heal once the feature width changed.
     """
     if metric not in METRICS:
         raise ValueError(f"Unknown promotion metric {metric!r}.")
@@ -213,7 +223,7 @@ def decide_promotion(
         if metric not in scores or not beats(candidate[metric], scores[metric])
     ]
     if champion_error:
-        return "champion_unevaluable", lost_to
+        champion = None
     if lost_to:
         if champion is None:
             return "rejected_baseline", lost_to

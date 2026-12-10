@@ -252,7 +252,7 @@ describe("AI quota", () => {
       { role: "user", content: "hey" },
     ]);
     expect(primary.reasoning).toEqual({ effort: "low" });
-    expect(primary.max_output_tokens).toBe(160);
+    expect(primary.max_output_tokens).toBe(800);
     const fallback = chatInputs(FALLBACK_MODEL, UNHINGED_PROMPT, "hey", "unhinged");
     expect(fallback.temperature).toBe(UNHINGED_TEMPERATURE);
     expect(fallback.messages).toBeTruthy();

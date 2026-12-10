@@ -1414,6 +1414,24 @@ def what_if_latest_model(
     return result
 
 
+def reset_personal_model(actor: Actor) -> dict[str, Any]:
+    """Reset the caller's personal trained model back to blank.
+
+    Only the caller's own private workspace state is wiped (see
+    ``WorkspaceStore.reset_user_personalization``). The shared starter
+    models, the owner's shared champion (``checkpoints/`` / ``/train``) and
+    every other account are untouched, and the default Henad/Nous hosts are
+    not part of the workspace store at all, so they cannot be reset here.
+    """
+    store = require_store()
+    removed = store.reset_user_personalization(actor.user_id)
+    return {
+        "status": "reset",
+        "removed": removed,
+        "shared_untouched": True,
+    }
+
+
 def training_active() -> bool:
     """True when the single global runner should stay awake."""
     if runtime.owner_busy() or runtime.member_job_id:

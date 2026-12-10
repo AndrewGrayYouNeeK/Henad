@@ -1215,8 +1215,8 @@ async function announceCsvTrainResult(status) {
       : forecast.prediction;
     const column = forecast.target_column || "value";
     const lines = [
-      `Training finished. The next value I forecast for “${column}” is ${formatMetric(value)}. ` +
-        "The run and this prediction are in your private workspace under Tools.",
+      `Training finished. My model forecasts the next “${column}” value as ${formatMetric(value)}. ` +
+        "That forecast is from your trained model, not Henad™ or Nous. The run and this prediction are in your private workspace under Tools.",
     ];
     const band = uncertaintyText(forecast.uncertainty);
     if (band) lines.push(band);
@@ -1230,7 +1230,11 @@ async function announceCsvTrainResult(status) {
     } catch {
       // The point forecast still stands when the backtest is unavailable.
     }
-    addReply(lines.join("\n\n"));
+    const message = addPersonalModelReply(lines.join("\n\n"));
+    attachReplyActions(message, [
+      ["Use My model in chat", () => setPersonalModel(modelId)],
+      ["Stay with Henad™ & Nous", () => setPersonalModel(null)],
+    ]);
     refreshWorkspace().catch(() => {});
   } catch (error) {
     addReply(
@@ -1413,6 +1417,109 @@ function chatMode() {
   return unhingedOn ? "unhinged" : "normal";
 }
 
+/* ------------------------------------------------------------ reply pace */
+
+/* Grok-style Fast / Expert switch. Fast: Henad answers first, short, then
+ * Nous adds a one-line agreement or her own short answer. Expert: the fuller
+ * dual-host path with longer answers. Sent as `reply_mode` on every chat
+ * call; the server treats a missing pace as legacy behaviour. */
+const REPLY_MODE_KEY = "henadReplyMode";
+let replyModeState = "fast";
+try {
+  const saved = localStorage.getItem(REPLY_MODE_KEY);
+  if (saved === "expert" || saved === "fast") replyModeState = saved;
+} catch {
+  // Storage blocked: Fast stays the default for this page.
+}
+
+function selectedReplyMode() {
+  return replyModeState;
+}
+
+function setReplyMode(mode) {
+  replyModeState = mode === "expert" ? "expert" : "fast";
+  try {
+    localStorage.setItem(REPLY_MODE_KEY, replyModeState);
+  } catch {
+    // The pick still applies until the page reloads.
+  }
+  for (const [id, value] of [["reply-mode-fast", "fast"], ["reply-mode-expert", "expert"]]) {
+    const button = document.getElementById(id);
+    if (button) button.setAttribute("aria-pressed", replyModeState === value ? "true" : "false");
+  }
+}
+
+/* ------------------------------------------------------------- dictation */
+
+/* Separate mic button: browser speech recognition into the chat box only.
+ * It never sends anything and never starts Talk. Browsers without the API
+ * (Firefox, iPhone Safari outside Talk's recorder path) hide the button. */
+const dictation = { recognition: null, active: false, base: "" };
+
+function stopDictation() {
+  const recognition = dictation.recognition;
+  dictation.recognition = null;
+  dictation.active = false;
+  const button = document.getElementById("dictate-btn");
+  if (button) {
+    button.classList.remove("is-listening");
+    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-label", "Dictate into the chat box");
+  }
+  if (recognition) {
+    recognition.onend = null;
+    recognition.onresult = null;
+    recognition.onerror = null;
+    try {
+      recognition.stop();
+    } catch {
+      // Already stopped.
+    }
+  }
+}
+
+function startDictation() {
+  const Recognition = speechRecognitionCtor();
+  const input = document.getElementById("chat-input");
+  const button = document.getElementById("dictate-btn");
+  if (!Recognition || !input || talk.active) return;
+  dictation.base = input.value ? `${input.value.replace(/\s+$/, "")} ` : "";
+  const recognition = new Recognition();
+  dictation.recognition = recognition;
+  dictation.active = true;
+  recognition.lang = "en-US";
+  recognition.interimResults = true;
+  recognition.continuous = false;
+  recognition.onresult = (event) => {
+    let finalText = "";
+    let interimText = "";
+    for (let index = event.resultIndex; index < event.results.length; index += 1) {
+      const result = event.results[index];
+      const text = result && result[0] ? String(result[0].transcript || "") : "";
+      if (result && result.isFinal) finalText += text;
+      else interimText += text;
+    }
+    input.value = `${dictation.base}${finalText}${interimText}`;
+    if (finalText) dictation.base = input.value.replace(/\s+$/, "") + " ";
+    resizeComposer();
+  };
+  recognition.onerror = () => stopDictation();
+  recognition.onend = () => {
+    if (dictation.recognition === recognition) stopDictation();
+    input.focus();
+  };
+  if (button) {
+    button.classList.add("is-listening");
+    button.setAttribute("aria-pressed", "true");
+    button.setAttribute("aria-label", "Stop dictation");
+  }
+  try {
+    recognition.start();
+  } catch {
+    stopDictation();
+  }
+}
+
 const NORMAL_PLACEHOLDER = "What do you want to understand?";
 const UNHINGED_PLACEHOLDER =
   "Unhinged is on. Ask anything. I'll roast the forecast and keep every number exact.";
@@ -1532,7 +1639,7 @@ function normalizeAskResult(result, facts) {
 
 async function askLive(question, options) {
   const facts = options && typeof options.facts === "string" ? options.facts : "";
-  const payload = { question, mode: chatMode() };
+  const payload = { question, mode: chatMode(), reply_mode: selectedReplyMode() };
   if (facts) payload.facts = facts;
   // Rewrites of a local factual reply (Unhinged) stay with Henad alone.
   if (!facts) payload.host = selectedHost();
@@ -1648,7 +1755,7 @@ async function askLive(question, options) {
     return { text: "Nous is unavailable just now. Nothing was answered by anyone else.", failed: true };
   }
   try {
-    const livePayload = { question, mode: chatMode() };
+    const livePayload = { question, mode: chatMode(), reply_mode: selectedReplyMode() };
     if (facts) livePayload.facts = facts;
     const result = await fetchJson("/live/ask", {
       method: "POST",
@@ -1703,7 +1810,98 @@ function agentReplyExtras(result) {
   return extras;
 }
 
+/* --------------------------------------------------------- personal model */
+
+/* A user's trained model is separate from the default hosts: it lives in
+ * their private workspace, is always labelled "My model", and only answers
+ * when the user explicitly switches to it. Henad™ and Nous stay the default;
+ * the bar above the composer is the one-tap way back. Reset (in Train) puts
+ * My model back to blank and never touches the defaults. */
+const PERSONAL_MODEL_KEY = "henadPersonalModelId";
+let personalModelId = null;
+let personalModels = [];
+try {
+  personalModelId = localStorage.getItem(PERSONAL_MODEL_KEY) || null;
+} catch {
+  personalModelId = null;
+}
+
+function personalModelActive() {
+  return Boolean(personalModelId);
+}
+
+function setPersonalModel(modelId) {
+  personalModelId = modelId || null;
+  try {
+    if (personalModelId) localStorage.setItem(PERSONAL_MODEL_KEY, personalModelId);
+    else localStorage.removeItem(PERSONAL_MODEL_KEY);
+  } catch {
+    // The switch still applies until the page reloads.
+  }
+  updatePersonalModelUi();
+}
+
+function updatePersonalModelUi() {
+  const bar = document.getElementById("personal-model-bar");
+  if (bar) bar.hidden = !personalModelActive();
+  const status = document.getElementById("personal-model-status");
+  if (status) {
+    status.textContent = personalModelActive()
+      ? "My model is on in chat. Its answers carry a “My model” badge; Henad™ and Nous are unchanged."
+      : personalModels.length
+        ? `${personalModels.length} personal model${personalModels.length === 1 ? "" : "s"} in your workspace. Henad™ and Nous are answering (default).`
+        : "No personal model yet. Train on your CSV and it will appear here.";
+  }
+  const useBtn = document.getElementById("personal-model-use");
+  if (useBtn) useBtn.disabled = !personalModels.length;
+}
+
+function addPersonalModelReply(text) {
+  const message = document.createElement("div");
+  message.className = "message assistant personal-model-message";
+  const head = document.createElement("div");
+  head.className = "personal-model-head-row";
+  const badge = document.createElement("span");
+  badge.className = "personal-model-badge";
+  badge.textContent = "My model";
+  const label = document.createElement("span");
+  label.className = "personal-model-label";
+  label.textContent = "Your trained model — not Henad™ or Nous";
+  head.append(badge, label);
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  appendLinkedText(bubble, String(text || ""));
+  const actions = document.createElement("div");
+  actions.className = "message-actions";
+  message.append(head, bubble, actions);
+  chatLog().append(message);
+  scrollToBottom();
+  return message;
+}
+
+async function personalModelAnswer() {
+  try {
+    const forecast = await fetchJson(`/workspace/models/${encodeURIComponent(personalModelId)}/predict-latest`, {
+      method: "POST",
+    });
+    const value = Array.isArray(forecast.prediction) ? forecast.prediction[0] : forecast.prediction;
+    const column = forecast.target_column || "value";
+    const lines = [
+      `My model forecasts the next “${column}” value as ${formatMetric(value)}. That is from your training data only — Henad™ and Nous did not make this forecast.`,
+    ];
+    const band = uncertaintyText(forecast.uncertainty);
+    if (band) lines.push(band);
+    return { text: lines.join("\n\n"), personalModel: true };
+  } catch (error) {
+    return {
+      text: `My model could not make a forecast just now. ${error.message || error} You can reset it in Train, or tap “Back to Henad™ & Nous” above the chat box.`,
+      personalModel: true,
+    };
+  }
+}
+
 async function answer(question) {
+  if (personalModelActive()) return personalModelAnswer();
   if (window.henadAbilities && window.henadAbilities.hasPendingFile()) return askLive(question);
   if (isMultiStepAsk(question)) return askLive(question);
   const intent = matchIntent(question);
@@ -1842,7 +2040,18 @@ function buildHostCard(hostId, modelId) {
   const name = document.createElement("span");
   name.className = "host-name";
   name.textContent = hostLabel(hostId);
-  head.append(hostAvatar(hostId), name);
+  const meter = document.createElement("span");
+  meter.className = `voice-meter voice-meter-${hostId}`;
+  meter.setAttribute("aria-hidden", "true");
+  const meterShape = document.createElement("span");
+  meterShape.className = "voice-meter-shape";
+  meter.append(meterShape);
+  if (hostId === "cohost") {
+    const dot = document.createElement("span");
+    dot.className = "voice-meter-dot";
+    meter.append(dot);
+  }
+  head.append(hostAvatar(hostId), name, meter);
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   const actions = document.createElement("div");
@@ -2204,6 +2413,101 @@ function appendSavedHostCard(row, hostId, text, stage) {
   return card;
 }
 
+/* --------------------------------------------------- speaking meter */
+
+/* Small audio-reactive shape beside the speaking host. Driven from the
+ * playing audio itself: an AnalyserNode per host (the overlap player's Web
+ * Audio graph, or a MediaElementSource on the sequential <audio> player
+ * sharing that same context). Henad gets an amber diamond that pulses with
+ * amplitude; Nous a rose ring whose dot orbits faster/brighter with the
+ * dominant frequency. One rAF loop, fftSize 256, only while a host talks;
+ * prefers-reduced-motion gets a still shape. */
+const voiceMeter = {
+  raf: 0,
+  host: null,
+  meter: null,
+  elementAnalyser: null,
+  elementSource: null,
+  timeData: null,
+  freqData: null,
+};
+
+function elementAnalyser() {
+  try {
+    if (voiceMeter.elementAnalyser) return voiceMeter.elementAnalyser;
+    const audio = talk.player;
+    const ctx = conversationPlayer && conversationPlayer._context ? conversationPlayer._context() : null;
+    if (!audio || !ctx || ctx.state !== "running") return null;
+    voiceMeter.elementSource = ctx.createMediaElementSource(audio);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.75;
+    voiceMeter.elementSource.connect(analyser);
+    analyser.connect(ctx.destination);
+    voiceMeter.elementAnalyser = analyser;
+    return analyser;
+  } catch {
+    return null;
+  }
+}
+
+function meterLevel(analyser) {
+  if (!analyser) return 0;
+  if (!voiceMeter.timeData || voiceMeter.timeData.length !== analyser.fftSize) {
+    voiceMeter.timeData = new Uint8Array(analyser.fftSize);
+    voiceMeter.freqData = new Uint8Array(analyser.frequencyBinCount);
+  }
+  analyser.getByteTimeDomainData(voiceMeter.timeData);
+  let sum = 0;
+  for (let i = 0; i < voiceMeter.timeData.length; i += 1) {
+    const v = (voiceMeter.timeData[i] - 128) / 128;
+    sum += v * v;
+  }
+  const amp = Math.min(1, Math.sqrt(sum / voiceMeter.timeData.length) * 3.2);
+  analyser.getByteFrequencyData(voiceMeter.freqData);
+  let weighted = 0;
+  let total = 0;
+  for (let i = 0; i < voiceMeter.freqData.length; i += 1) {
+    weighted += i * voiceMeter.freqData[i];
+    total += voiceMeter.freqData[i];
+  }
+  const freq = total > 0 ? Math.min(1, weighted / total / voiceMeter.freqData.length) : 0;
+  return { amp, freq };
+}
+
+function stopVoiceMeter() {
+  if (voiceMeter.raf) cancelAnimationFrame(voiceMeter.raf);
+  voiceMeter.raf = 0;
+  if (voiceMeter.meter) {
+    voiceMeter.meter.style.setProperty("--vm-amp", "0");
+    voiceMeter.meter.style.setProperty("--vm-freq", "0");
+  }
+  voiceMeter.host = null;
+  voiceMeter.meter = null;
+}
+
+function startVoiceMeter(hostId, card) {
+  stopVoiceMeter();
+  const meter = card ? card.querySelector(".voice-meter") : null;
+  if (!meter) return;
+  voiceMeter.host = hostId;
+  voiceMeter.meter = meter;
+  if (prefersReducedMotion()) {
+    meter.style.setProperty("--vm-amp", "0.35");
+    meter.style.setProperty("--vm-freq", "0.3");
+    return;
+  }
+  const tick = () => {
+    if (voiceMeter.meter !== meter) return;
+    const overlap = conversationPlayer && conversationPlayer.analyserFor ? meterLevel(conversationPlayer.analyserFor(hostId)) : { amp: 0, freq: 0 };
+    const level = overlap.amp > 0.01 ? overlap : meterLevel(elementAnalyser());
+    meter.style.setProperty("--vm-amp", level.amp.toFixed(3));
+    meter.style.setProperty("--vm-freq", level.freq.toFixed(3));
+    voiceMeter.raf = requestAnimationFrame(tick);
+  };
+  voiceMeter.raf = requestAnimationFrame(tick);
+}
+
 /** Light up whichever host is talking in Talk mode. */
 function markSpeakingHost(voice) {
   document.body.classList.toggle("talk-henad", voice === "gq");
@@ -2211,11 +2515,23 @@ function markSpeakingHost(voice) {
   const log = chatLog();
   if (!log) return;
   log.querySelectorAll(".host-card.is-talking").forEach((card) => card.classList.remove("is-talking"));
-  if (!voice) return;
+  if (!voice) {
+    stopVoiceMeter();
+    return;
+  }
   const duos = log.querySelectorAll(".message.duo");
   const latest = duos[duos.length - 1];
-  const card = latest && latest.querySelector(voice === "female" ? ".host-cohost" : ".host-henad");
-  if (card) card.classList.add("is-talking");
+  let card = latest && latest.querySelector(voice === "female" ? ".host-cohost" : ".host-henad");
+  if (!card) {
+    const cards = log.querySelectorAll(voice === "female" ? ".host-card.host-cohost" : ".host-card.host-henad");
+    card = cards[cards.length - 1] || null;
+  }
+  if (card) {
+    card.classList.add("is-talking");
+    startVoiceMeter(voice === "female" ? "cohost" : "henad", card);
+  } else {
+    stopVoiceMeter();
+  }
 }
 
 let henadQuestionBusy = false;
@@ -2271,6 +2587,11 @@ async function handleQuestion(question) {
       return reply.spoken ? { spoken: reply.spoken, text: reply.text } : reply.text || "";
     }
     if ((reply && reply.guestLimited) || (isGuest() && guest.remaining === 0)) showGuestPrompt();
+    if (reply && reply.personalModel) {
+      // My model answers under its own badge and is never spoken as a host.
+      addPersonalModelReply(reply.text);
+      return reply.text || "";
+    }
     if (Array.isArray(reply.duo) && reply.duo.length) {
       return await showDuoReply(reply.duo);
     }
@@ -2607,6 +2928,22 @@ const TALK_PLAYBACK_MAX_MS = 120000;
 // A zero-sample WAV is not a playable clip on WebKit, so keep the one sample.
 const TALK_SILENT_WAV =
   "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==";
+
+/* Short bundled cues (frontend/talk-on.wav, talk-off.wav): a pleasant rising
+ * chime when Talk starts, a softer falling one when it stops. No service,
+ * no charge; a blocked or missing clip must never break Talk. */
+let talkCueAudio = null;
+function playTalkCue(kind) {
+  try {
+    if (!talkCueAudio) talkCueAudio = new Audio();
+    talkCueAudio.src = kind === "off" ? "/assets/talk-off.wav" : "/assets/talk-on.wav";
+    talkCueAudio.volume = kind === "off" ? 0.5 : 0.8;
+    const played = talkCueAudio.play();
+    if (played && typeof played.catch === "function") played.catch(() => {});
+  } catch {
+    // Sound is a nicety only.
+  }
+}
 /* iPhone Safari only lets audio start from an activation tap: touchend, pointerup
    (touch), click or keydown. A touch pointerdown is NOT one, so an unlock run there
    is silently refused and every later host clip is blocked. */
@@ -2717,14 +3054,17 @@ function setTalkState(state) {
     thinking: "Thinking",
     speaking: "Speaking",
   };
-  button.textContent = labels[state] || "Talk";
+  const label = labels[state] || "Talk";
+  const labelEl = button.querySelector(".talk-label");
+  if (labelEl) labelEl.textContent = label;
+  else button.textContent = label;
   button.dataset.state = state;
   const on = Boolean(talk.active || talk.armed);
   button.setAttribute("aria-pressed", on ? "true" : "false");
   button.setAttribute(
     "aria-label",
     talk.active
-      ? `${button.textContent}. Tap to stop or interrupt.`
+      ? `${label}. Tap to stop or interrupt.`
       : talk.armed
         ? "Talk mode is on. Tap to turn off."
         : "Start Talk mode"
@@ -3125,7 +3465,7 @@ async function speakConversationTurn(segments, mine, unit) {
         onEvent: (event) => {
           if (event.type === "sound") {
             showHostReaction(event.by, event.skeptical ? `${event.display}…` : event.display);
-          } else if (event.type === "line-scheduled") {
+          } else if (event.type === "line-start") {
             markSpeakingHost(event.host === "cohost" ? "female" : "gq");
           } else if (event.type === "interrupted") {
             showHostReaction(event.by, "—");
@@ -3236,6 +3576,7 @@ function stopTalkAudio() {
   // pause (which never reaches here) keeps the current word lit instead.
   clearVoiceHighlight();
   const audio = talk.audio;
+  stopVoiceMeter();
   if (conversationPlayer) conversationPlayer.stop();
   talk.audio = null;
   if (!audio) {
@@ -3279,8 +3620,10 @@ function scheduleListen(delay) {
 }
 
 function stopTalk() {
+  const wasActive = talk.active;
   window.clearTimeout(talk.restartTimer);
   talk.active = false;
+  if (wasActive) playTalkCue("off");
   talk.armed = false;
   talk.turn += 1;
   abortTalkRecognition();
@@ -3950,6 +4293,7 @@ async function beginTalk() {
   unlockTalkAudio();
   talk.opening = true;
   talk.active = true;
+  playTalkCue("on");
   talk.voiceOff = false;
   talk.toldVoice = false;
   talk.toldPlayback = false;
@@ -4223,6 +4567,141 @@ async function refreshVoiceStatus() {
   renderVoicePanel();
 }
 
+/* --------------------------------------------------------- plans popup */
+
+/* Get Premium: the plans sheet (#289). The plan catalogue comes from
+ * /voice/status "plans" (#290's ALL_PLANS in src/voice/config.py is the
+ * source of truth: Free, Plus $9 / 60,000 chars, Pro $19 / 150,000 chars).
+ * HENAD_PLANS below is only the fallback for an API that does not send
+ * "plans" yet, and carries the same numbers. Subscribing goes through the
+ * existing /voice/checkout flow with plan_id. Nothing here creates or
+ * changes a Stripe product or price. */
+const HENAD_PLANS = {
+  free: { id: "free", name: "Free", price_usd: 0, voice_chars: 5000, voice_period: "one time" },
+  plus: { id: "plus", name: "Henad Plus", price_usd: 9, monthly_chars: 60000 },
+  pro: { id: "pro", name: "Henad Pro", price_usd: 19, monthly_chars: 150000 },
+};
+
+/** Plan from the server catalogue (/voice/status plans), else the fallback. */
+function premiumPlan(id) {
+  const status = state.voiceStatus;
+  const list = status && Array.isArray(status.plans) ? status.plans : [];
+  const found = list.find((entry) => entry && entry.id === id);
+  return found || HENAD_PLANS[id];
+}
+
+/** True once the API sends the plan catalogue, which means it also accepts plan_id at checkout. */
+function premiumServerHasPlans() {
+  const status = state.voiceStatus;
+  return Boolean(status && Array.isArray(status.plans) && status.plans.some((entry) => entry && entry.id === "pro"));
+}
+
+function renderPremiumModal() {
+  const status = state.voiceStatus;
+  const plan = premiumPlan("plus");
+  const pro = premiumPlan("pro");
+  const price = document.getElementById("plan-plus-price");
+  if (price) price.textContent = planPriceText(plan);
+  const chars = document.getElementById("plan-plus-chars");
+  if (chars) chars.textContent = Number(plan.monthly_chars).toLocaleString();
+  const proPrice = document.getElementById("plan-pro-price");
+  if (proPrice) proPrice.textContent = planPriceText(pro);
+  const proChars = document.getElementById("plan-pro-chars");
+  if (proChars) proChars.textContent = Number(pro.monthly_chars).toLocaleString();
+  const title = document.getElementById("plan-plus-title");
+  if (title) title.textContent = plan.name || "Henad Plus";
+  const proTitle = document.getElementById("plan-pro-title");
+  if (proTitle) proTitle.textContent = pro.name || "Henad Pro";
+  const freeBtn = document.getElementById("plan-free-btn");
+  if (freeBtn) {
+    if (status && status.subscribed) {
+      freeBtn.textContent = "Free is included with your plan";
+      freeBtn.disabled = true;
+    } else if (state.account) {
+      freeBtn.textContent = "Current plan";
+      freeBtn.disabled = true;
+    } else {
+      freeBtn.textContent = "Start free";
+      freeBtn.disabled = false;
+    }
+  }
+  const plusBtn = document.getElementById("plan-plus-btn");
+  if (plusBtn) {
+    plusBtn.disabled = false;
+    if (status && status.subscribed) {
+      plusBtn.textContent = isNativeApp() ? ((status.plan && status.plan.name) || "Henad Plus") + " is on" : "Manage subscription";
+      plusBtn.disabled = isNativeApp();
+    } else if (isNativeApp()) {
+      plusBtn.textContent = "Plus coming to the app soon";
+      plusBtn.disabled = true;
+    } else if (status && !status.signed_in) {
+      plusBtn.textContent = "Sign up to subscribe";
+    } else if (status && !status.checkout_available) {
+      plusBtn.textContent = "Subscriptions are not live yet";
+      plusBtn.disabled = true;
+    } else {
+      plusBtn.textContent = "Subscribe · " + planPriceText(plan);
+    }
+  }
+  const proBtn = document.getElementById("plan-pro-btn");
+  if (proBtn) {
+    const currentId = status && status.plan && status.plan.id;
+    if (!premiumServerHasPlans()) {
+      // Older API: checkout ignores plan_id and would sell Plus, so do not offer Pro.
+      proBtn.textContent = "Henad Pro is coming soon";
+      proBtn.disabled = true;
+    } else if (status.subscribed && currentId === "pro") {
+      proBtn.textContent = isNativeApp() ? "Henad Pro is on" : "Manage subscription";
+      proBtn.disabled = isNativeApp();
+    } else if (status.subscribed) {
+      proBtn.textContent = isNativeApp() ? "Henad Pro is on the website" : "Change plan in Manage subscription";
+      proBtn.disabled = isNativeApp();
+    } else if (isNativeApp()) {
+      proBtn.textContent = "Pro coming to the app soon";
+      proBtn.disabled = true;
+    } else if (!status.signed_in) {
+      proBtn.textContent = "Sign up to subscribe";
+      proBtn.disabled = false;
+    } else if (!status.checkout_available) {
+      proBtn.textContent = "Subscriptions are not live yet";
+      proBtn.disabled = true;
+    } else {
+      proBtn.textContent = "Subscribe · " + planPriceText(pro);
+      proBtn.disabled = false;
+    }
+  }
+  const note = document.getElementById("premium-note");
+  if (note) {
+    note.textContent =
+      status && status.checkout_test_mode && !status.subscribed
+        ? "Checkout is in test mode and will not charge a real card."
+        : isNativeApp()
+          ? "Paid plans are not sold in the app yet — text stays free here."
+          : "";
+  }
+}
+
+async function openPremiumModal() {
+  if (isNativeApp()) return;
+  const modal = document.getElementById("premium-modal");
+  if (!modal) return;
+  renderPremiumModal();
+  modal.hidden = false;
+  try {
+    await refreshVoiceStatus();
+  } catch {
+    // The sheet still shows the plan from the code defaults.
+  }
+  renderPremiumModal();
+  const close = document.getElementById("premium-close");
+  if (close) close.focus();
+}
+
+function closePremiumModal() {
+  const modal = document.getElementById("premium-modal");
+  if (modal) modal.hidden = true;
+}
+
 async function startSubscribe(planId) {
   const message = document.getElementById("voice-message");
   if (isNativeApp()) {
@@ -4452,10 +4931,42 @@ function renderWorkspaceLists(datasets, models, predictions) {
     datasetList.append(row);
   }
   if (!models.length) appendTextItem(modelList, "No models yet.");
-  for (const model of models) {
-    const shared = model.shared ? "starter weights" : "your checkpoint";
-    appendTextItem(modelList, `${model.name} · ${shared}`);
+  personalModels = models.filter((model) => !model.shared);
+  if (personalModelId && !personalModels.some((model) => model.id === personalModelId)) {
+    // The personal model was reset or deleted: fall back to the defaults.
+    personalModelId = null;
+    try {
+      localStorage.removeItem(PERSONAL_MODEL_KEY);
+    } catch {
+      // Nothing stored to clear.
+    }
   }
+  for (const model of models) {
+    if (model.shared) {
+      appendTextItem(modelList, `${model.name} · starter weights`);
+      continue;
+    }
+    const row = document.createElement("li");
+    row.className = "personal-model-row";
+    const badge = document.createElement("span");
+    badge.className = "personal-model-badge";
+    badge.textContent = "My model";
+    const label = document.createElement("span");
+    label.textContent = `${model.name} · your checkpoint`;
+    const use = document.createElement("button");
+    use.type = "button";
+    use.className = "btn secondary btn-small";
+    use.textContent = personalModelId === model.id ? "In use in chat" : "Use in chat";
+    use.disabled = personalModelId === model.id;
+    use.setAttribute("aria-label", `Use ${model.name} in chat`);
+    use.addEventListener("click", () => {
+      setPersonalModel(model.id);
+      showToolView("chat");
+    });
+    row.append(badge, label, use);
+    modelList.append(row);
+  }
+  updatePersonalModelUi();
   if (!predictions.length) appendTextItem(predictionList, "No saved predictions yet.");
   for (const prediction of predictions) {
     const value =
@@ -6002,9 +6513,7 @@ function renderToolsMenu() {
       : tool.description || "";
     item.append(title, desc);
     item.addEventListener("click", () => {
-      menu.hidden = true;
-      const toggle = document.getElementById("tools-menu-btn");
-      if (toggle) toggle.setAttribute("aria-expanded", "false");
+      if (typeof closePlusMenu === "function") closePlusMenu();
       activateTool(tool);
     });
     menu.append(item);
@@ -6357,6 +6866,7 @@ if (attachImageBtn && attachMenu) {
   if (attachMenuFile) {
     attachMenuFile.addEventListener("click", () => {
       closeAttachMenu();
+      closePlusMenu();
       promptImagePicker();
     });
   }
@@ -6364,6 +6874,7 @@ if (attachImageBtn && attachMenu) {
   if (attachMenuCsv) {
     attachMenuCsv.addEventListener("click", () => {
       closeAttachMenu();
+      closePlusMenu();
       promptCsvPicker();
     });
   }
@@ -6643,12 +7154,163 @@ if (historySearch) {
 }
 
 const toolsMenuBtn = document.getElementById("tools-menu-btn");
-const toolsMenu = document.getElementById("tools-menu");
-if (toolsMenuBtn && toolsMenu) {
-  toolsMenuBtn.addEventListener("click", () => {
-    const open = toolsMenu.hidden;
-    toolsMenu.hidden = !open;
+const plusMenu = document.getElementById("plus-menu");
+function closePlusMenu() {
+  if (!plusMenu || !toolsMenuBtn) return;
+  plusMenu.hidden = true;
+  toolsMenuBtn.setAttribute("aria-expanded", "false");
+}
+if (toolsMenuBtn && plusMenu) {
+  toolsMenuBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const open = plusMenu.hidden;
+    plusMenu.hidden = !open;
     toolsMenuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  plusMenu.addEventListener("click", (event) => event.stopPropagation());
+  document.addEventListener("click", (event) => {
+    if (plusMenu.hidden) return;
+    if (toolsMenuBtn.contains(event.target) || plusMenu.contains(event.target)) return;
+    closePlusMenu();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closePlusMenu();
+  });
+}
+
+setReplyMode(replyModeState);
+for (const [id, value] of [["reply-mode-fast", "fast"], ["reply-mode-expert", "expert"]]) {
+  const button = document.getElementById(id);
+  if (button) button.addEventListener("click", () => setReplyMode(value));
+}
+
+const dictateBtn = document.getElementById("dictate-btn");
+if (dictateBtn) {
+  if (!speechRecognitionCtor()) {
+    dictateBtn.hidden = true;
+    dictateBtn.disabled = true;
+  } else {
+    dictateBtn.addEventListener("click", () => {
+      if (dictation.active) stopDictation();
+      else startDictation();
+    });
+  }
+}
+
+const getPremiumBtn = document.getElementById("get-premium-btn");
+if (getPremiumBtn) {
+  getPremiumBtn.addEventListener("click", () => {
+    closePlusMenu();
+    void openPremiumModal();
+  });
+}
+const premiumClose = document.getElementById("premium-close");
+if (premiumClose) premiumClose.addEventListener("click", closePremiumModal);
+const premiumModal = document.getElementById("premium-modal");
+if (premiumModal) {
+  premiumModal.addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) closePremiumModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closePremiumModal();
+  });
+}
+updatePersonalModelUi();
+const personalExit = document.getElementById("personal-model-exit");
+if (personalExit) personalExit.addEventListener("click", () => setPersonalModel(null));
+const personalUse = document.getElementById("personal-model-use");
+if (personalUse) {
+  personalUse.addEventListener("click", () => {
+    const latest = personalModels[personalModels.length - 1];
+    if (latest) {
+      setPersonalModel(latest.id);
+      showToolView("chat");
+    }
+  });
+}
+const personalDefault = document.getElementById("personal-model-default");
+if (personalDefault) personalDefault.addEventListener("click", () => setPersonalModel(null));
+
+function closeResetModelModal() {
+  const modal = document.getElementById("reset-model-modal");
+  if (modal) modal.hidden = true;
+}
+const personalReset = document.getElementById("personal-model-reset");
+if (personalReset) {
+  personalReset.addEventListener("click", () => {
+    const modal = document.getElementById("reset-model-modal");
+    if (modal) modal.hidden = false;
+    const note = document.getElementById("reset-model-note");
+    if (note) note.textContent = "";
+    const cancel = document.getElementById("reset-model-cancel");
+    if (cancel) cancel.focus();
+  });
+}
+for (const id of ["reset-model-close", "reset-model-cancel"]) {
+  const button = document.getElementById(id);
+  if (button) button.addEventListener("click", closeResetModelModal);
+}
+const resetModal = document.getElementById("reset-model-modal");
+if (resetModal) {
+  resetModal.addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) closeResetModelModal();
+  });
+}
+const personalResetConfirm = document.getElementById("reset-model-confirm");
+if (personalResetConfirm) {
+  personalResetConfirm.addEventListener("click", async () => {
+    const note = document.getElementById("reset-model-note");
+    personalResetConfirm.disabled = true;
+    try {
+      const result = await fetchJson("/workspace/personal-model/reset", { method: "POST" });
+      setPersonalModel(null);
+      personalModels = [];
+      updatePersonalModelUi();
+      closeResetModelModal();
+      await refreshWorkspace().catch(() => {});
+      const status = document.getElementById("personal-model-status");
+      if (status) {
+        const removed = (result && result.removed) || {};
+        status.textContent = `My model is blank again. Removed ${Number(removed.models || 0)} personal model(s) and ${Number(removed.datasets || 0)} private dataset(s). Henad™ and Nous were not touched.`;
+      }
+    } catch (error) {
+      if (note) note.textContent = error.message || "Reset did not work. Try again.";
+    } finally {
+      personalResetConfirm.disabled = false;
+    }
+  });
+}
+
+const planFreeBtn = document.getElementById("plan-free-btn");
+if (planFreeBtn) {
+  planFreeBtn.addEventListener("click", () => {
+    closePremiumModal();
+    if (!state.account) openGate("signup");
+  });
+}
+const planPlusBtn = document.getElementById("plan-plus-btn");
+if (planPlusBtn) {
+  planPlusBtn.addEventListener("click", () => {
+    const status = state.voiceStatus;
+    closePremiumModal();
+    if (status && status.subscribed && !isNativeApp()) {
+      void manageSubscription();
+      return;
+    }
+    void startSubscribe("plus");
+  });
+}
+const planProBtn = document.getElementById("plan-pro-btn");
+if (planProBtn) {
+  planProBtn.addEventListener("click", () => {
+    const status = state.voiceStatus;
+    if (!premiumServerHasPlans()) return;
+    closePremiumModal();
+    if (status && status.subscribed && !isNativeApp()) {
+      void manageSubscription();
+      return;
+    }
+    void startSubscribe("pro");
   });
 }
 
