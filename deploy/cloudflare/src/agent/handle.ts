@@ -112,6 +112,20 @@ import { dualModeFrom, publicMessage, type DualMode } from "../dual/protocol";
 import { presetFrom, type DualPreset } from "../dual/presets";
 import { feedbackPickFrom, saveDualFeedback, saveDualRun } from "../dual/store";
 import {
+  buildReportMarkdown,
+  COMPARE_SYSTEM,
+  compareBrief,
+  compareCacheKey,
+  fallbackCompare,
+  isPlusUser,
+  normalizeCompareInput,
+  parseCompare,
+  readCachedCompare,
+  reportSnapshot,
+  writeCachedCompare,
+  type CompareResult,
+} from "../dual/compare";
+import {
   authHeadersFromRequest,
   visitorFromRequest,
   type ContainerFetcher,
@@ -1412,6 +1426,14 @@ export async function handleAgent(
     if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
     return handleDualFeedback(request, env, body);
   }
+  if (path === "/agent/dual/compare") {
+    if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+    return handleDualCompare(request, env, body);
+  }
+  if (path === "/agent/dual/export") {
+    if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+    return handleDualExport(request, env, body);
+  }
   if (path === "/agent/chat") {
     if (request.method !== "POST" && request.method !== "GET") {
       return json({ error: "Method not allowed." }, 405);
@@ -1456,4 +1478,127 @@ async function handleDualFeedback(
   } catch {
     return json({ error: "Could not save that right now." }, 500);
   }
+}
+
+function compareFromBody(raw: unknown): CompareResult | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const row = raw as Record<string, unknown>;
+  const text = (value: unknown, max = 260) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const agree = (Array.isArray(row.agree) ? row.agree : []).map((item) => text(item)).filter(Boolean).slice(0, 5);
+  const diverge = (Array.isArray(row.diverge) ? row.diverge : [])
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const itemRow = item as Record<string, unknown>;
+      const point = text(itemRow.point, 200);
+      if (!point) return null;
+      return { point, henad: text(itemRow.henad), nous: text(itemRow.nous) };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item))
+    .slice(0, 4);
+  return agree.length || diverge.length ? { agree, diverge } : null;
+}
+
+/**
+ * Compare both answers: one cheap text call, only when opened, then cached
+ * per account in D1. No voice. Never declares a winner.
+ */
+async function handleDualCompare(
+  request: Request,
+  env: AgentEnv,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB || !env.AI) return json({ error: "Compare is not configured." }, 503);
+  const input = normalizeCompareInput(body);
+  if (!input) return json({ error: "question, henad and nous are required." }, 400);
+  const identity = await identityFor(request, env);
+  if (!identity.signedIn) {
+    return json({ error: "Create a free account to compare both answers. Text chat is free." }, 401);
+  }
+  const db = env.WORKSPACES_DB;
+  const key = await compareCacheKey(identity.scope, input);
+  try {
+    const cached = await readCachedCompare(db, key);
+    if (cached) return json({ compare: cached, cached: true });
+  } catch {
+    // Cache is an optimisation; a missing table must not block the comparison.
+  }
+  const aIsHenad = Math.random() < 0.5;
+  let compare: CompareResult | null = null;
+  try {
+    const lite = resolveLiteModels(env);
+    const call = await callDualModel(
+      env.AI,
+      lite,
+      COMPARE_SYSTEM,
+      compareBrief({ question: input.question, a: aIsHenad ? input.henad : input.nous, b: aIsHenad ? input.nous : input.henad }),
+      420,
+    );
+    await recordDualNeurons({
+      db,
+      owner: identity.owner || identity.ownerAccount,
+      capKey: capKey(identity, clientIp(request)),
+      neurons: call.neurons,
+      direct: true,
+    });
+    compare = parseCompare(call.text, aIsHenad ? "henad" : "cohost", input.question);
+  } catch {
+    compare = null;
+  }
+  if (!compare) compare = fallbackCompare(input.henad, input.nous);
+  try {
+    await writeCachedCompare(db, key, identity.scope, compare);
+  } catch {
+    // Best-effort cache write.
+  }
+  return json({ compare, cached: false });
+}
+
+/**
+ * Export a Debate/Synthesis as a polished report (Henad Plus perk).
+ * Free accounts get a friendly 402 upsell; Plus accounts get Markdown plus
+ * a public share link (`/app?report=<id>`, backed by the reports store).
+ */
+async function handleDualExport(
+  request: Request,
+  env: AgentEnv,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB) return json({ error: "Export is not configured." }, 503);
+  const input = normalizeCompareInput(body);
+  if (!input) return json({ error: "question, henad and nous are required." }, 400);
+  const identity = await identityFor(request, env);
+  if (!identity.signedIn) {
+    return json({ error: "Create a free account first — then Henad Plus can export this as a report.", upsell: true }, 401);
+  }
+  const plus = await isPlusUser(env.WORKSPACES_DB, identity.userId, identity.owner || identity.ownerAccount).catch(() => false);
+  if (!plus) {
+    return json(
+      {
+        error: "Exporting a polished report is a Henad Plus perk. Your chat stays free — Plus adds voice and report exports for $9/month.",
+        upsell: true,
+        plan: { name: "Henad Plus", price_usd: 9 },
+      },
+      402,
+    );
+  }
+  const createdAt = new Date().toISOString();
+  const reportInput = { ...input, compare: compareFromBody(body?.compare), createdAt };
+  const markdown = buildReportMarkdown(reportInput);
+  const snapshot = reportSnapshot(reportInput, markdown);
+  const created = await createReport(env.WORKSPACES_DB, identity.scope, {
+    series: "dual-report",
+    title: input.question,
+    snapshot,
+  });
+  if (!created.ok) return json({ error: created.error }, 400);
+  return json({
+    markdown,
+    report: {
+      id: created.report.id,
+      title: created.report.title,
+      created_at: created.report.created_at,
+      share_path: `/agent/reports/${created.report.id}`,
+      share_url: `/app?report=${created.report.id}`,
+    },
+  });
 }
