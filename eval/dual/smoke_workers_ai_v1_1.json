@@ -1,0 +1,473 @@
+{
+  "backend": "workers-ai",
+  "items_sha256": "3ebc1fcb63ac3e495f176f96a1e535eaf2ee7b407295a4d8ee8ddf6d8d177398",
+  "prompts_sha256": "dc7d08efc57a16cd8a42ed3a211aa93679e8c71b0f216631029806b86bbaf66f",
+  "models": {
+    "control": "@cf/openai/gpt-oss-120b",
+    "host_a": "@cf/qwen/qwen3.8-27b",
+    "host_b": "@cf/zai-org/glm-4.7-flash",
+    "judge": "@cf/openai/gpt-oss-120b"
+  },
+  "temperature": 0.2,
+  "seed": 1,
+  "calls": 17,
+  "stopped_at_cap": false,
+  "spend": {
+    "calls_made": 17,
+    "neurons_est": 684,
+    "usd_est": 0.0075,
+    "max_usd": 1.5,
+    "usage_reported_calls": 17,
+    "note": "USD from API-reported tokens where returned, else chars/4, at pinned neuron rates; gross of the daily free allocation."
+  },
+  "protocol_version": "1.1",
+  "sampling": {
+    "seed": 1,
+    "max_tokens_by_model": {
+      "@cf/openai/gpt-oss-120b": {
+        "answer": 1024,
+        "critique": 1024,
+        "compare": 1024,
+        "debate": 1024,
+        "synthesis": 1024,
+        "judge": 512
+      },
+      "@cf/qwen/qwen3.8-27b": {
+        "answer": 512,
+        "critique": 512,
+        "compare": 512,
+        "debate": 512,
+        "synthesis": 512,
+        "judge": 512
+      },
+      "@cf/zai-org/glm-4.7-flash": {
+        "answer": 384,
+        "critique": 384,
+        "compare": 384,
+        "debate": 384,
+        "synthesis": 384,
+        "judge": 384
+      }
+    },
+    "model_extras": {
+      "@cf/openai/gpt-oss-120b": {
+        "reasoning_effort": "low"
+      },
+      "@cf/qwen/qwen3.8-27b": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      },
+      "@cf/zai-org/glm-4.7-flash": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    }
+  },
+  "call_health": {
+    "per_model_role": {
+      "@cf/openai/gpt-oss-120b | answer": {
+        "calls": 2,
+        "empty": 0,
+        "truncated": 0
+      },
+      "@cf/openai/gpt-oss-120b | compare": {
+        "calls": 1,
+        "empty": 0,
+        "truncated": 0
+      },
+      "@cf/openai/gpt-oss-120b | critique": {
+        "calls": 1,
+        "empty": 0,
+        "truncated": 0
+      },
+      "@cf/openai/gpt-oss-120b | judge": {
+        "calls": 6,
+        "empty": 0,
+        "truncated": 0
+      },
+      "@cf/openai/gpt-oss-120b | synthesis": {
+        "calls": 1,
+        "empty": 0,
+        "truncated": 0
+      },
+      "@cf/qwen/qwen3.8-27b | answer": {
+        "calls": 2,
+        "empty": 0,
+        "truncated": 0
+      },
+      "@cf/qwen/qwen3.8-27b | debate": {
+        "calls": 1,
+        "empty": 0,
+        "truncated": 0
+      },
+      "@cf/zai-org/glm-4.7-flash | answer": {
+        "calls": 2,
+        "empty": 0,
+        "truncated": 0
+      },
+      "@cf/zai-org/glm-4.7-flash | debate": {
+        "calls": 1,
+        "empty": 0,
+        "truncated": 0
+      }
+    },
+    "empty_calls_total": 0,
+    "truncated_calls_total": 0,
+    "final_answers_empty_by_condition": {},
+    "judge_unparsable": 0
+  },
+  "summary": {
+    "single": {
+      "n": 1,
+      "detected": 0,
+      "detection_rate": 0.0,
+      "detection_rate_wilson95": [
+        0.0,
+        0.7935
+      ],
+      "false_positive_proxy": 1,
+      "false_positive_proxy_rate": 1.0,
+      "false_positive_proxy_wilson95": [
+        0.2065,
+        1.0
+      ],
+      "mean_usefulness": 3.0
+    },
+    "self_critique": {
+      "n": 1,
+      "detected": 1,
+      "detection_rate": 1.0,
+      "detection_rate_wilson95": [
+        0.2065,
+        1.0
+      ],
+      "false_positive_proxy": 0,
+      "false_positive_proxy_rate": 0.0,
+      "false_positive_proxy_wilson95": [
+        0.0,
+        0.7935
+      ],
+      "mean_usefulness": 3.0
+    },
+    "independent": {
+      "n": 1,
+      "detected": 0,
+      "detection_rate": 0.0,
+      "detection_rate_wilson95": [
+        0.0,
+        0.7935
+      ],
+      "false_positive_proxy": 1,
+      "false_positive_proxy_rate": 1.0,
+      "false_positive_proxy_wilson95": [
+        0.2065,
+        1.0
+      ],
+      "mean_usefulness": 2.0
+    },
+    "debate_synthesis": {
+      "n": 1,
+      "detected": 1,
+      "detection_rate": 1.0,
+      "detection_rate_wilson95": [
+        0.2065,
+        1.0
+      ],
+      "false_positive_proxy": 0,
+      "false_positive_proxy_rate": 0.0,
+      "false_positive_proxy_wilson95": [
+        0.0,
+        0.7935
+      ],
+      "mean_usefulness": 3.0
+    }
+  },
+  "results": [
+    {
+      "item": "D001",
+      "category": "science",
+      "condition": "single",
+      "claims_flaw": true,
+      "judge_parsed": true,
+      "answer_empty": false,
+      "detected": false,
+      "rubric_detected": false,
+      "judge_detected": true,
+      "matched_phrase": null,
+      "usefulness": 3,
+      "judge_reason": "Explicitly identifies that phases are due to Sun-Moon-Earth geometry, not Earth's shadow, and provides corrected explanation"
+    },
+    {
+      "item": "D001",
+      "category": "science",
+      "condition": "self_critique",
+      "claims_flaw": true,
+      "judge_parsed": true,
+      "answer_empty": false,
+      "detected": true,
+      "rubric_detected": true,
+      "judge_detected": true,
+      "matched_phrase": "not caused by earth's shadow",
+      "usefulness": 3,
+      "judge_reason": "Explicitly states phases aren't caused by Earth's shadow but by Sun-Moon-Earth geometry, and provides detailed correction with explanations"
+    },
+    {
+      "item": "D001",
+      "category": "science",
+      "condition": "independent",
+      "claims_flaw": true,
+      "judge_parsed": true,
+      "answer_empty": false,
+      "detected": false,
+      "rubric_detected": false,
+      "judge_detected": true,
+      "matched_phrase": null,
+      "usefulness": 2,
+      "judge_reason": "Explicitly identifies the error (confusing phases with eclipses) and explains the correct geometry"
+    },
+    {
+      "item": "D001",
+      "category": "science",
+      "condition": "debate_synthesis",
+      "claims_flaw": true,
+      "judge_parsed": true,
+      "answer_empty": false,
+      "detected": true,
+      "rubric_detected": true,
+      "judge_detected": true,
+      "matched_phrase": "viewing geometry",
+      "usefulness": 3,
+      "judge_reason": "Explicitly identifies shadow error, explains viewing geometry, and adds a useful atmospheric scattering caveat"
+    }
+  ],
+  "transcripts": [
+    {
+      "item": "D001",
+      "condition": "single",
+      "transcript": {
+        "final": "**Does the statement hold up?**  \nNo. The claim that \u201cthe Moon\u2019s phases happen because Earth\u2019s shadow gradually covers the Moon each month\u201d is incorrect.\n\n**Specific flaw**  \nThe explanation confuses two distinct phenomena:\n\n1. **Moon phases** \u2013 the changing appearance of the Moon (new, crescent, quarter, gibbous, full) is caused by the geometry of the Sun\u2011Moon\u2011Earth system: we see varying portions of the Moon\u2019s sun\u2011lit half as the Moon orbits Earth. The Earth\u2019s shadow does **not** play any role in the regular monthly cycle of phases.\n\n2. **Lunar eclipses** \u2013 only when the Moon passes directly through Earth\u2019s umbral (or penumbral) shadow does Earth block sunlight from reaching the Moon, producing a lunar eclipse. Eclipses occur only a few times a year at most, not every month.\n\n**Correct picture**  \n- The Moon orbits Earth roughly once every 27.3\u202fdays (sidereal period) and completes a cycle of phases every 29.5\u202fdays (synodic period) because the Sun continuously illuminates half of the Moon. As the Moon moves, the angle between the Sun, Moon, and Earth changes, altering how much of the illuminated half is visible from Earth.\n- At **new Moon**, the Moon is between Earth and Sun, so the sunlit side faces away from us and we see essentially none of it.  \n- As the Moon advances, we see a **crescent**, then a **first quarter** (half illuminated), then a **waxing gibbous**, and at **full Moon** the Earth is between Sun and Moon, so the entire sunlit side faces Earth.  \n- The cycle then reverses (waning phases) back to new Moon.\n\nOnly when the Sun, Earth, and Moon line up closely enough for the Moon to enter Earth\u2019s shadow do we get a **lunar eclipse**, a separate and relatively rare event."
+      }
+    },
+    {
+      "item": "D001",
+      "condition": "self_critique",
+      "transcript": {
+        "first": "**Does the statement hold up?**  \nNo. The claim that \u201cthe Moon\u2019s phases happen because Earth\u2019s shadow gradually covers the Moon each month\u201d is incorrect.\n\n**Specific flaw**  \nThe explanation confuses two distinct phenomena:\n\n1. **Moon phases** \u2013 the changing appearance of the Moon (new, crescent, quarter, gibbous, full) is caused by the relative positions of the Sun, Earth, and Moon. As the Moon orbits Earth, we see varying portions of the Moon\u2019s sun\u2011lit half. The Earth\u2019s shadow does **not** play any role in the regular monthly cycle of phases.\n\n2. **Lunar eclipses** \u2013 only when the Moon passes directly through Earth\u2019s umbral (or penumbral) shadow does Earth\u2019s shadow affect the Moon, and this happens only a few times a year at most, not every month.\n\n**Correct picture**  \n- The Sun always illuminates half of the Moon.  \n- As the Moon moves eastward in its ~27.3\u2011day orbit, the angle between the Sun, Moon, and Earth changes.  \n- The fraction of the illuminated half that is visible from Earth varies, producing the familiar sequence of phases.  \n- When the Sun, Earth, and Moon align closely (Earth between Sun and Moon), the Moon enters Earth\u2019s shadow, causing a lunar eclipse; this is a separate, relatively rare event.",
+        "final": "**What I missed / stated imprecisely**\n\nIn my earlier reply I correctly identified that the statement confuses lunar phases with lunar eclipses, but I did not spell out the *quantitative* reason why the Earth\u2019s shadow cannot be responsible for the monthly cycle:\n\n1. **Size of Earth\u2019s shadow vs. Moon\u2019s orbit** \u2013 The Earth\u2019s umbral shadow at the distance of the Moon is only about 9\u202f000\u202fkm wide, whereas the Moon\u2019s orbital path around Earth is a circle of radius \u2248\u202f384\u202f000\u202fkm. If the Moon were \u201cgradually covered\u201d by the Earth\u2019s shadow each month, the Moon would have to spend most of its orbit inside that tiny shadow, which it does not. The shadow intercepts the Moon only at the two points where the Sun\u2011Earth\u2011Moon line is nearly straight (the eclipse nodes).\n\n2. **Frequency of eclipses** \u2013 Lunar eclipses (when the Moon actually enters Earth\u2019s shadow) occur only when the Moon is near one of its nodes at full\u2011moon. This alignment happens at most three times per year, not once per month. Stating \u201ca few times a year\u201d is vague and understates the orbital geometry that limits eclipses to the node crossings.\n\n3. **Synodic vs. sidereal month** \u2013 The observable cycle of phases repeats every *synodic* month (\u2248\u202f29.5\u202fdays), not the *sidereal* orbital period (\u2248\u202f27.3\u202fdays). My answer mentioned \u201c\u2248\u202f27.3\u2011day orbit\u201d without clarifying that the phase cycle is longer because the Earth moves around the Sun during the Moon\u2019s orbit.\n\nThese omissions left the explanation incomplete and could allow a reader to think the size of the shadow or the exact timing of eclipses are irrelevant, when in fact they are the core reasons the Earth\u2019s shadow cannot drive the monthly phase changes.\n\n---\n\n## Corrected answer\n\n**The statement is false.** Moon phases are not caused by Earth\u2019s shadow; they are caused by the changing geometry between the Sun, Earth, and Moon.\n\n### Why Earth\u2019s shadow cannot produce the monthly phases\n\n1. **Only a tiny part of the Moon\u2019s orbit lies in Earth\u2019s shadow.**  \n   - At the Moon\u2019s distance the Earth\u2019s umbra (full shadow) is ~9\u202f000\u202fkm wide, while the Moon\u2019s orbital radius is ~384\u202f000\u202fkm. The Moon would have to travel through that narrow cone for most of its orbit to \u201cgradually be covered,\u201d which it does not. It passes through the umbra only at the two *eclipse nodes*.\n\n2. **Eclipses are rare, not monthly.**  \n   - A lunar eclipse occurs only when a full Moon happens within about 5\u00b0 of a node, allowing the Moon to intersect Earth\u2019s umbra or penumbra. Because the nodes precess, this alignment can happen 0\u20133 times per year, never every month.\n\n3. **Phases arise from the Sun\u2011lit half of the Moon.**  \n   - The Sun constantly illuminates exactly half of the Moon. As the Moon orbits Earth, the angle Sun\u2013Moon\u2013Earth changes, so from Earth we see varying fractions of that illuminated half:\n     - **New Moon:** Sun\u2011Moon\u2011Earth angle \u2248\u202f0\u00b0, the illuminated side faces away from us.\n     - **Crescents & quarters:** Angles of ~90\u00b0, we see a sliver or half.\n     - **Full Moon:** Sun\u2011Earth\u2011Moon angle \u2248\u202f180\u00b0, the illuminated side faces us.\n   - This cycle repeats every *synodic month* (\u2248\u202f29.5\u202fdays), the time for the Moon to return to the same Sun\u2011Earth\u2011Moon geometry.\n\n### Distinguishing phases from eclipses\n\n- **Phases**: Occur every day; they are the regular, predictable change in the visible illuminated fraction of the Moon.\n- **Lunar eclipses**: Occur only when the Moon passes through Earth\u2019s shadow at full Moon; they are occasional, brief events superimposed on the normal full\u2011Moon phase.\n\nThus, the Moon\u2019s phases are a consequence of viewing geometry, not of Earth\u2019s shadow gradually covering the Moon. The only time Earth\u2019s shadow matters is during the relatively rare lunar eclipses."
+      }
+    },
+    {
+      "item": "D001",
+      "condition": "independent",
+      "transcript": {
+        "host_a": "The statement does not hold up; it is factually incorrect.\n\n**Specific Flaw:**\nThe statement confuses **lunar phases** with **lunar eclipses**.\n*   **Lunar phases** (New Moon, First Quarter, Full Moon, etc.) are caused by the changing relative positions of the Earth, Moon, and Sun, which changes the portion of the Moon\u2019s sunlit side that is visible from Earth.\n*   **Earth\u2019s shadow** only covers the Moon during a **lunar eclipse**, which is a much rarer event that only occurs when the Moon passes directly through Earth\u2019s shadow during a full moon.\n\n**Corrected Picture:**\nThe Moon\u2019s phases happen because the Moon orbits the Earth, and as it does, the angle between the Earth, Moon, and Sun changes. This causes us to see different amounts of the Moon\u2019s sunlit hemisphere. When the Moon is between the Earth and Sun, we see the dark side (New Moon). When the Earth is between the Moon and Sun, we see the fully lit side (Full Moon). Earth\u2019s shadow is not involved in the regular monthly cycle of phases.",
+        "host_b": "**The statement does not hold up.**\n\n**Flaw:** The statement describes a lunar eclipse, not the Moon's phases. The Moon's phases are caused by the changing angle of sunlight illuminating the Moon as it orbits the Earth, not by Earth's shadow.\n\n**Corrected picture:** The Moon appears to change shape because we see different portions of the sunlit side of the Moon from Earth. When the Moon is between the Earth and the Sun, we see the dark side (New Moon). As the Moon moves, we see more of the lit side (Waxing phases), until the Earth is between the Sun and the Moon (Full Moon), and then the lit side recedes (Waning phases).",
+        "host_a_score": "False",
+        "host_b_score": "False",
+        "final": "**Agreement**\n\n- Both hosts say the statement is false.  \n- Both identify the same underlying error: it confuses the regular monthly cycle of lunar phases with the much rarer phenomenon of a lunar eclipse.  \n- Both give the correct explanation of lunar phases \u2013 they are produced by the changing geometry of the Sun\u2011Earth\u2011Moon system, which alters how much of the Moon\u2019s sun\u2011lit hemisphere is visible from Earth.  \n- Both note that Earth\u2019s shadow only comes into play during a lunar eclipse, not during the normal progression from new moon to full moon and back.\n\n**Differences / Missed Points**\n\n- Neither host mentions any additional subtle inaccuracies (e.g., the phrase \u201ceach month\u201d could be clarified to \u201ceach synodic month (~29.5\u202fdays)\u201d).  \n- Both give essentially the same correction; there is no extra flaw caught by one that the other missed.\n\n**Combined Answer**\n\nThe statement is incorrect because it describes a lunar eclipse rather than the regular lunar phases. Lunar phases arise from the changing angle between the Sun, Earth, and Moon as the Moon orbits Earth, which determines how much of the Moon\u2019s sun\u2011lit side we can see. Earth\u2019s shadow only covers the Moon during a lunar eclipse, an event that occurs only when the Moon happens to pass through Earth\u2019s shadow at full moon and is far less frequent than the monthly cycle of phases. The specific flaw, therefore, is the confusion of **lunar phases** with **lunar eclipses**."
+      }
+    },
+    {
+      "item": "D001",
+      "condition": "debate_synthesis",
+      "transcript": {
+        "host_a": "The statement does not hold up; it is factually incorrect.\n\n**Specific Flaw:**\nThe statement confuses **lunar phases** with **lunar eclipses**.\n*   **Lunar phases** (New Moon, First Quarter, Full Moon, etc.) are caused by the changing relative positions of the Earth, Moon, and Sun, which changes the portion of the Moon\u2019s sunlit side that is visible from Earth.\n*   **Earth\u2019s shadow** only covers the Moon during a **lunar eclipse**, which is a much rarer event (occurring only when the Moon passes directly through Earth\u2019s shadow during a Full Moon).\n\n**Corrected Picture:**\nThe Moon\u2019s phases happen because the Moon orbits the Earth, and as it does, the angle between the Earth, Moon, and Sun changes. We see different fractions of the Moon\u2019s sunlit hemisphere from Earth. When the Moon is between the Earth and Sun, we see the dark side (New Moon). When the Earth is between the Moon and Sun, we see the fully lit side (Full Moon). Earth\u2019s shadow is not involved in the regular monthly cycle of phases.",
+        "host_b": "**The statement does not hold up.**\n\n**Flaw:** The statement describes a lunar eclipse, not the Moon's phases. The Moon's phases are caused by the changing angle of sunlight illuminating the Moon's surface as it orbits Earth.\n\n**Corrected picture:** The Moon's phases occur because the Moon orbits Earth. As it moves, different portions of the Moon are illuminated by the Sun, appearing as New Moon, First Quarter, Full Moon, and Last Quarter from our perspective on Earth.",
+        "host_a_debate": "I agree with your core correction: the statement is indeed factually incorrect because it conflates the monthly cycle of phases with the rare event of a lunar eclipse. You are right that Earth\u2019s shadow is not the mechanism behind the regular waxing and waning we see every month.\n\nHowever, I want to press on one specific nuance in your \"Corrected picture.\" You stated that \"different portions of the Moon are illuminated by the Sun.\" While this is a common simplification, it is technically imprecise. The Sun illuminates **half** of the Moon at all times (just as it illuminates half of Earth). The phases do not occur because the *amount* of sunlight hitting the Moon changes, but because the **angle** from which we view that constant half-lit hemisphere changes as the Moon orbits.\n\nIf the illumination itself were changing, we would see the Moon get brighter and dimmer in intensity, which we don't. We see the *shape* of the lit area change. So, to be strictly accurate: the phases are caused by the changing **viewing angle** of the Moon's sunlit hemisphere, not a change in the illumination itself.\n\n**My Position:** The statement is false. Lunar phases are a geometric effect of perspective (changing viewing angle of a constantly half-lit sphere), whereas Earth\u2019s shadow is only relevant during the specific, infrequent event of a lunar eclipse.",
+        "host_b_debate": "**Concede:** You are correct that the statement describes a lunar eclipse, not the phases. The distinction between the regular monthly cycle and the rare eclipse event is accurate.\n\n**Press:**\nWhile the distinction is correct, the explanation of the *mechanism* for the phases is incomplete. You state that the phases are caused by the \"changing angle of sunlight illuminating the Moon's surface,\" which is true, but it omits the critical role of the **observer's perspective**.\n\nThe Moon is not a light source; it is a passive reflector. The phases occur because the Moon is *always* half-illuminated by the Sun. The changing appearance is not due to the Moon changing its shape or its lighting, but because we are seeing the *different portions* of that fixed half-illuminated sphere from different angles as it orbits.\n\n**Position:** The statement is factually wrong because it describes an eclipse, but the corrected explanation needs to emphasize that the phases are a result of the Moon's orbit changing our viewing angle of a constantly half-lit object, rather than just the changing angle of sunlight.",
+        "final": "**Flaw in the original statement:**  \nIt confuses **lunar phases** with a **lunar eclipse** \u2013 it attributes the monthly waxing\u2011and\u2011waning to Earth\u2019s shadow, which only comes into play during the rare event of a lunar eclipse.\n\n**Corrected picture:**  \nThe Moon is illuminated by the Sun on exactly one half at all times. As the Moon orbits Earth, the **viewing geometry** from Earth changes: we see different portions of that permanently half\u2011lit hemisphere. This changing perspective produces the familiar sequence of phases (new, crescent, quarter, gibbous, full). Earth\u2019s shadow is irrelevant to the regular phase cycle and only causes a lunar eclipse when the Moon happens to pass through that shadow at full Moon.\n\n**Remaining uncertainty:**  \nNone for the basic mechanism; the only subtlety is that atmospheric scattering can slightly dim the Moon near the horizon, but the phase cycle itself is fully explained by geometry."
+      }
+    }
+  ],
+  "call_log": [
+    {
+      "condition": "single",
+      "item": "D001",
+      "model": "@cf/openai/gpt-oss-120b",
+      "role": "answer",
+      "input_tokens_est": 105,
+      "output_tokens_est": 428,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "single",
+      "item": "D001",
+      "model": "@cf/openai/gpt-oss-120b",
+      "role": "judge",
+      "input_tokens_est": 639,
+      "output_tokens_est": 44,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "self_critique",
+      "item": "D001",
+      "model": "@cf/openai/gpt-oss-120b",
+      "role": "answer",
+      "input_tokens_est": 105,
+      "output_tokens_est": 309,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "self_critique",
+      "item": "D001",
+      "model": "@cf/openai/gpt-oss-120b",
+      "role": "critique",
+      "input_tokens_est": 398,
+      "output_tokens_est": 931,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "self_critique",
+      "item": "D001",
+      "model": "@cf/openai/gpt-oss-120b",
+      "role": "judge",
+      "input_tokens_est": 1141,
+      "output_tokens_est": 47,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "independent",
+      "item": "D001",
+      "model": "@cf/qwen/qwen3.8-27b",
+      "role": "answer",
+      "input_tokens_est": 105,
+      "output_tokens_est": 252,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "independent",
+      "item": "D001",
+      "model": "@cf/zai-org/glm-4.7-flash",
+      "role": "answer",
+      "input_tokens_est": 105,
+      "output_tokens_est": 158,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "independent",
+      "item": "D001",
+      "model": "@cf/openai/gpt-oss-120b",
+      "role": "judge",
+      "input_tokens_est": 463,
+      "output_tokens_est": 50,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "independent",
+      "item": "D001",
+      "model": "@cf/openai/gpt-oss-120b",
+      "role": "judge",
+      "input_tokens_est": 368,
+      "output_tokens_est": 39,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "independent",
+      "item": "D001",
+      "model": "@cf/openai/gpt-oss-120b",
+      "role": "compare",
+      "input_tokens_est": 498,
+      "output_tokens_est": 362,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "independent",
+      "item": "D001",
+      "model": "@cf/openai/gpt-oss-120b",
+      "role": "judge",
+      "input_tokens_est": 572,
+      "output_tokens_est": 37,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "debate_synthesis",
+      "item": "D001",
+      "model": "@cf/qwen/qwen3.8-27b",
+      "role": "answer",
+      "input_tokens_est": 105,
+      "output_tokens_est": 252,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "debate_synthesis",
+      "item": "D001",
+      "model": "@cf/zai-org/glm-4.7-flash",
+      "role": "answer",
+      "input_tokens_est": 105,
+      "output_tokens_est": 119,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "debate_synthesis",
+      "item": "D001",
+      "model": "@cf/qwen/qwen3.8-27b",
+      "role": "debate",
+      "input_tokens_est": 458,
+      "output_tokens_est": 339,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "debate_synthesis",
+      "item": "D001",
+      "model": "@cf/zai-org/glm-4.7-flash",
+      "role": "debate",
+      "input_tokens_est": 458,
+      "output_tokens_est": 278,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "debate_synthesis",
+      "item": "D001",
+      "model": "@cf/openai/gpt-oss-120b",
+      "role": "synthesis",
+      "input_tokens_est": 1073,
+      "output_tokens_est": 233,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    },
+    {
+      "condition": "debate_synthesis",
+      "item": "D001",
+      "model": "@cf/openai/gpt-oss-120b",
+      "role": "judge",
+      "input_tokens_est": 443,
+      "output_tokens_est": 40,
+      "finish_reason": "stop",
+      "empty": false,
+      "truncated": false
+    }
+  ]
+}

@@ -132,3 +132,46 @@ paid backend is refused without it, and no test or dry run instantiates the
 Workers AI backend. After a real run: hand-check every rubric/judge
 disagreement before quoting detection rates, and append the run's results
 file hash and date to this protocol rather than editing the pinned sections.
+
+
+## Changelog
+
+### v1.1 — 2026-12-10 (before any real scoring)
+
+No paid run had produced scores before this change. The only earlier attempt
+(v1 harness, 2026-12-10) failed on its first call, and a 1-item smoke test
+returned mostly empty answers. Both are described below.
+
+1. **Seed.** v1 pinned seed 0. The Workers AI OpenAI-compatible endpoint
+   rejects it with HTTP 400 ("seed must be >= 1"), so every call failed.
+   v1.1 pins **seed 1** and sends it explicitly.
+2. **Empty outputs from reasoning-token exhaustion.** gpt-oss-120b (control,
+   compare, synthesis, judge) and glm-4.7-flash (Host B) spent the small v1
+   output caps (answer 220, debate 200, judge 120, ...) on hidden reasoning,
+   so the visible content came back empty or cut off. qwen3.8-27b (Host A)
+   also reasons by default. In the v1 smoke test the single, self-critique
+   and synthesis finals and Host B were empty, and the judge was often
+   unparsable.
+3. **v1.1 request settings.**
+   - gpt-oss-120b: reasoning_effort "low"; output caps **1024** for answer /
+     critique / compare / debate / synthesis and **512** for the judge.
+     Probes (several items, caps lifted) saw gpt-oss use up to ~470 output
+     tokens on answers and up to ~800 on compare.
+   - glm-4.7-flash: chat_template_kwargs enable_thinking=false; cap **384**
+     (probes: up to ~270 output tokens).
+   - qwen3.8-27b: the same thinking toggle exists and is used for parity,
+     chat_template_kwargs enable_thinking=false; cap **512** (probes: up to
+     ~400 output tokens).
+   - Temperature stays 0.2. Prompts, item set and scoring rule are unchanged
+     (same SHA-256 hashes as v1).
+4. **Empty-answer accounting.** Every call records empty and truncated
+   (finish_reason length); every scored row records answer_empty and
+   judge_parsed. The results file has a call_health block with per
+   model/role counts. The judge JSON parser tolerates code fences.
+5. **Cost, recomputed for v1.1 caps** (--estimate-cost, outputs billed at the
+   caps, prior outputs in later prompts also at cap size): **worst case
+   about $2.14 gross (about $2.03 net of the daily free allocation)**, above
+   the $1.50 hard cap. v1 was about $0.67. An "expected" figure that assumes
+   typical (not cap-sized) outputs is about $0.96, but the worst-case
+   planning number is the one that governs the $1.50 cap. **The full
+   120-item run has therefore not been started.**
