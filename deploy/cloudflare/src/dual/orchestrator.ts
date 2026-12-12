@@ -107,6 +107,8 @@ export type DualDeps = {
   /** One of the ten mode presets, or none for plain Collaborative / Debate. */
   preset?: DualPreset | null;
   chatMode: ChatMode;
+  /** Compact durable memory block appended to each host's discussion prompt. */
+  durableMemory?: string;
   question: string;
   /** Discussion rounds allowed (mode default, owner may raise to 5). */
   maxRounds: number;
@@ -386,7 +388,7 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
         const maxTokens = ROUND_MAX_TOKENS[type as keyof typeof ROUND_MAX_TOKENS] ?? 240;
         let call: ModelCall;
         try {
-          call = await deps.call(host, dualSystemPrompt(host, deps.chatMode, deps.preset), brief, maxTokens);
+          call = await deps.call(host, dualSystemPrompt(host, deps.chatMode, deps.preset, deps.durableMemory), brief, maxTokens);
         } catch {
           return null;
         }

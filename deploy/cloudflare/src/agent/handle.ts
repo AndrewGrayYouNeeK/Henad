@@ -61,6 +61,7 @@ import {
   setMemoryEnabled,
   upsertMemory,
 } from "./memory";
+import { composeMemoryPrompt, loadDurableMemory } from "./durableMemory";
 import {
   acknowledgeAlertEvent,
   createAlertRule,
@@ -378,6 +379,11 @@ async function answerAgentChat(
     }
   }
 
+  // Durable memory shared by both hosts loads first on every new conversation
+  // (guests included); the per-user memory above keeps its own block after it.
+  const durable = await loadDurableMemory(env.WORKSPACES_DB);
+  memoryPrompt = composeMemoryPrompt(durable.full, memoryPrompt);
+
   let activeThreadId: string | null = null;
   let modelHistory = history;
   try {
@@ -662,6 +668,7 @@ async function answerAgentChat(
       mode: kind,
       preset: dualPreset,
       chatMode: mode,
+      durableMemory: durable.short,
       question: clean,
       maxRounds: isGuest && !identity.signedIn ? 1 : clampRounds(kind, dualRounds, ownerAccount),
       primaryModels: { henad: henadModels.primary, cohost: nousModels.primary },
