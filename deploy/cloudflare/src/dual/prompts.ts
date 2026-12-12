@@ -55,7 +55,12 @@ export function dualRole(host: HostId, preset?: DualPreset | null): string {
 }
 
 /** System prompt for the round turns (no tools; compact to keep cost low). */
-export function dualSystemPrompt(host: HostId, chatMode: ChatMode = "normal", preset?: DualPreset | null): string {
+export function dualSystemPrompt(
+  host: HostId,
+  chatMode: ChatMode = "normal",
+  preset?: DualPreset | null,
+  durableMemory?: string,
+): string {
   const name = host === "cohost" ? `${CO_HOST_NAME} (she/her)` : "Henad™ (he/him)";
   const other = hostLabel(otherHost(host));
   const unhinged =
@@ -72,7 +77,8 @@ export function dualSystemPrompt(host: HostId, chatMode: ChatMode = "normal", pr
     together +
     `${hostIdentityInstruction(host)} ` +
     HARD_LIMITS +
-    unhinged
+    unhinged +
+    (durableMemory?.trim() ? "\n\n" + durableMemory.trim() : "")
   );
 }
 

@@ -105,3 +105,12 @@ Isolation is enforced in `src/dual/independent.ts`, `src/dual/orchestrator.ts`,
   (pending, not live) and recently merged PRs for the public
   `AndrewGrayYouNeeK/Henad` repo from the unauthenticated GitHub API,
   cached for ten minutes. No token or secret is needed.
+
+## Durable conversation memory (Henad and Nous)
+
+Both hosts load a short shared block, "## Durable Conversation Memory", at the start of every conversation, guests and signed-in users alike. It sits in front of the per-user memory (`user_memory`) and never replaces it.
+
+- Source of truth: `src/agent/durableMemory.ts` (full form for agent chat, compact form for Dual Thinking rounds).
+- D1: migration `0028_durable_memory.sql` creates `durable_memory` and seeds the same text with INSERT OR IGNORE. A row is used only if its version is at least `DURABLE_MEMORY_VERSION` and it passes the loader checks (length, no model or provider names, no override wording); otherwise the code text is used. Bump the version whenever the code text changes. `enabled = 0` is the off switch.
+- It adds lessons only. Safety limits and refusal boundaries live in the base prompts and are not touched.
+
