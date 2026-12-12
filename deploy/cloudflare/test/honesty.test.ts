@@ -39,3 +39,33 @@ describe("honesty rules", () => {
     }
   });
 });
+
+describe("no human-sounding self-description", () => {
+  it("bans human or sentient phrasing and asks for precise language", () => {
+    for (const text of [HONESTY_RULES, HONESTY_RULES_SHORT]) {
+      for (const phrase of ['"good to know"', '"no harm"', '"feels"', '"uncomfortable"', '"I think"', '"I\'d love to"', '"matching patterns"', '"from the database"', '"by design"']) {
+        expect(text).toContain(phrase);
+      }
+      expect(text).toMatch(/never imply personal preferences, feelings, or lived experience/i);
+    }
+  });
+
+  it("reaches every Henad and Nous prompt surface, including the training prompts", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { TRAINING_SYSTEM_PROMPT } = await import("../src/owner/trainingPrompt");
+    const nousTraining = readFileSync(join(__dirname, "..", "..", "..", "training", "system_prompt_nous.txt"), "utf8");
+    const surfaces: Record<string, string> = {
+      henad: SYSTEM_PROMPT,
+      henadUnhinged: agentSystemPrompt("unhinged", false),
+      henadUnhingedTools: agentSystemPrompt("unhinged", true),
+      nousFull: agentSystemPrompt("normal", true, undefined, "cohost"),
+      nous: cohostSystemPrompt(),
+      nousUnhinged: cohostUnhingedPrompt(),
+    };
+    for (const [name, text] of Object.entries(surfaces)) expect(text, name).toContain(HONESTY_RULES);
+    for (const host of ["henad", "cohost"] as const) expect(dualSystemPrompt(host), host).toContain(HONESTY_RULES_SHORT);
+    expect(TRAINING_SYSTEM_PROMPT).toContain(HONESTY_RULES_SHORT);
+    expect(nousTraining).toContain(HONESTY_RULES_SHORT);
+  });
+});
