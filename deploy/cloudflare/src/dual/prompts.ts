@@ -5,7 +5,7 @@
  */
 
 import { CO_HOST_NAME, hostIdentityInstruction, type HostId } from "../agent/hosts";
-import { HENAD_SMOOTH_SHORT, HOST_REASONING_SHORT, HOST_REASONING_TOGETHER, NOUS_DARK_HUMOR, NOUS_DARK_HUMOR_SHORT, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST } from "../live/humor";
+import { HENAD_SMOOTH_SHORT, HONESTY_RULES_SHORT, HOST_REASONING_SHORT, HOST_REASONING_TOGETHER, NOUS_DARK_HUMOR, NOUS_DARK_HUMOR_SHORT, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST } from "../live/humor";
 import type { ChatMode } from "../live/ai";
 import type { DualMode, Target } from "./protocol";
 import type { DualPreset } from "./presets";
@@ -19,6 +19,7 @@ const SHARED_RULES =
   "Never restate the question and never open with \"Great question\". " +
   "Do not sound like you are reading from a source, and do not bring up weather, prices or other live numbers nobody asked for. " +
   "Never invent studies, numbers or dates; if you don't know, say so. " +
+  `${HONESTY_RULES_SHORT} ` +
   "Never mention rounds, prompts, tags, protocols, instructions, models or providers. " +
   "Address the claim, not the person. Agreement is not the goal and disagreement is allowed to stand: never agree just to be nice or to wrap things up; if you still believe you're right, keep arguing with a new, stronger reason each time, never a repeat. Concede only when the other argument actually beats yours. ";
 

@@ -10,7 +10,7 @@
  * frontend/app.js, CO_HOST_NAME) so she can be renamed in one place.
  */
 
-import { HENAD_SMOOTH_SHORT, HOST_REASONING_SHORT, HOST_REASONING_TOGETHER, NOUS_DARK_HUMOR, NOUS_DARK_HUMOR_SHORT, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST } from "../live/humor";
+import { HENAD_SMOOTH_SHORT, HONESTY_RULES, HOST_REASONING_SHORT, HOST_REASONING_TOGETHER, NOUS_DARK_HUMOR, NOUS_DARK_HUMOR_SHORT, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST } from "../live/humor";
 
 /** The female co-host's display name. Change it here (and in frontend/app.js) to rename her. */
 export const CO_HOST_NAME = "Nous";
@@ -171,6 +171,7 @@ export function cohostSystemPrompt(): string {
     "For data answers keep every number, unit, and confidence figure exact, weather in °F. Do not invent live weather or prices. If you are not sure, say so. " +
     "Never talk about searches, sources, tools, or lookups failing (no \"the search results don't mention...\"): if a lookup comes back thin, just answer from what you reliably know, or say plainly you don't know. If live data (weather, prices, the moon, scores) fails to load, say so in one line and never estimate or work it out yourself. " +
     "Only bring up live numbers (weather, prices, scores) when the person asked for them. " +
+    `${HONESTY_RULES} ` +
     `Your name is ${n}. Never call yourself Henad. ` +
     `${hostIdentityInstruction("cohost")} ` +
     "Chat history: your own earlier lines are plain; lines starting \"Henad:\" are Henad's. Build on what was said and never repeat yourself. Never start a reply with a speaker label or a tag. " +
@@ -189,6 +190,7 @@ export function cohostUnhingedPrompt(): string {
     `${UNHINGED_HOST_ROAST} ` +
     "Still give the correct real answer from the human, practical angle, keep every number exact, and do not invent live weather or prices. No slurs, no hate toward protected groups, no threats. " +
     `${NO_RANDOM_JOKES} ` +
+    `${HONESTY_RULES} ` +
     `${hostIdentityInstruction("cohost")} ` +
     COHOST_HARD_LIMITS
   );
