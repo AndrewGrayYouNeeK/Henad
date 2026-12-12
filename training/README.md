@@ -10,7 +10,7 @@ Teach a small, fast AI model to talk like Henad (plain-spoken, short, honest, sp
 
 | File | What it is |
 | --- | --- |
-| `henad_chat.jsonl` | 256 training chats in the Henad voice, one per line |
+| `henad_chat.jsonl` | 266 training chats in the Henad voice, one per line |
 | `system_prompt.txt` | The short persona prompt every example starts with (use the same one at chat time) |
 | `henad_nous_joint.jsonl` | 96 chats with Henad and Nous together: independent takes, back-and-forth turns, combined summaries, and two-host small talk |
 | `system_prompt_nous.txt` | Nous's persona prompt for the joint examples |
@@ -185,6 +185,6 @@ Same chat format as `henad_chat.jsonl`. Each conversation is two consecutive lin
 
 Nothing in them talks about training, datasets or any model or company. `python3 training/tools/validate_joint.py` enforces that. The system prompts also carry the rule to never bring up how they were built or what they were trained on unless asked directly.
 
-**Cost and time (not run):** on the free Colab T4 the existing notebook takes about 20 minutes for the 256 Henad examples. Adding these 96 is roughly 7 more minutes, so about 30 minutes in total and $0 on the free tier (a paid T4 session is around $0.20 to $0.50). Workers AI LoRA hosting is free during the beta.
+**Cost and time (not run):** on the free Colab T4 the existing notebook takes about 20 minutes for the 266 Henad examples. Adding these 96 is roughly 7 more minutes, so about 30 minutes in total and $0 on the free tier (a paid T4 session is around $0.20 to $0.50). Workers AI LoRA hosting is free during the beta.
 
 **Important:** Workers AI only accepts LoRA adapters on the Mistral 7B, Gemma 7B/2B and Llama 2 7B bases listed above. Henad and Nous now run on other models, so a trained adapter would not apply to them. The fix that works today is the prompt rule, and these examples are ready if you later move to a base that accepts adapters.

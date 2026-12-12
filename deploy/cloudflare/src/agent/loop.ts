@@ -53,7 +53,7 @@ import {
 } from "./hosts";
 import { KNOWLEDGE_NOTE, collectSources, isKnowledgeTool, needsFactLookup, wantsRecent } from "./knowledge";
 import { checkInput, checkOutput, enforceCreatorAnswer } from "./safety";
-import { scrubTrainingTalk } from "../live/humor";
+import { HONESTY_RULES, scrubTrainingTalk } from "../live/humor";
 import {
   buildArtifacts,
   checklistNote,
@@ -259,7 +259,9 @@ export function agentSystemPrompt(
   memoryPrompt?: string,
   host: HostId = "henad",
 ): string {
-  const base = hostBasePrompt(mode, host);
+  // Henad's Unhinged prompt is hash-locked, so its honesty rules ride after it (Nous's carry their own).
+  const honesty = mode === "unhinged" && host === "henad" ? "\n\n" + HONESTY_RULES : "";
+  const base = hostBasePrompt(mode, host) + honesty;
   const style = understandingStyleFor(host);
   const memory =
     typeof memoryPrompt === "string" && memoryPrompt.trim()
