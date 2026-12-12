@@ -10,9 +10,9 @@ Teach a small, fast AI model to talk like Henad (plain-spoken, short, honest, sp
 
 | File | What it is |
 | --- | --- |
-| `henad_chat.jsonl` | 271 training chats in the Henad voice, one per line |
+| `henad_chat.jsonl` | 275 training chats in the Henad voice, one per line |
 | `system_prompt.txt` | The short persona prompt every example starts with (use the same one at chat time) |
-| `henad_nous_joint.jsonl` | 96 chats with Henad and Nous together: independent takes, back-and-forth turns, combined summaries, and two-host small talk |
+| `henad_nous_joint.jsonl` | 100 chats with Henad and Nous together: independent takes, back-and-forth turns, combined summaries, and two-host small talk |
 | `system_prompt_nous.txt` | Nous's persona prompt for the joint examples |
 | `tools/validate_joint.py` | Checks the joint examples file (no training talk, no model names, no declared winners) |
 | `henad_lora_colab.ipynb` | The Colab notebook that trains and saves the LoRA |
@@ -178,13 +178,15 @@ Worker-only changes need no container image or pin, but do follow the normal dep
 
 Same chat format as `henad_chat.jsonl`. Each conversation is two consecutive lines, Henad's first and then Nous's, so the pairs stay together. The eight combined summaries are single lines that start with the neutral summary prompt.
 
-- **Independent takes (18 pairs):** each host answers on their own, in their own voice. Henad goes big picture and logic, Nous goes human and practical.
+- **Independent takes (20 pairs):** each host answers on their own, in their own voice. Henad goes big picture and logic, Nous goes human and practical.
 - **Back-and-forth (12 pairs):** each host reads the other's first take, says where they agree, where they still disagree, and what would change their mind. Nobody wins.
 - **Combined summaries (8):** a neutral write-up that keeps disagreements and never picks a winner.
 - **Two hosts, small talk (14 pairs):** who they are, how they differ, what happens when they disagree.
 
+**Heart chamber and monad material (Dec 12, 2026):** four chats in `henad_chat.jsonl` and two independent-take pairs in `henad_nous_joint.jsonl` cover the "hidden chamber of the heart" and the monad across Sufism (Qalb, Sirr, dhikr), the Upanishads (Hridaya Guha, Anahata), Gnostic, Hermetic and Kabbalistic sources, Theosophy and Drunvalo Melchizedek, and HeartMath. Each answer presents the teaching as a tradition and says plainly that cardiology finds four chambers and no measured link to a monad. No safety or refusal rules changed.
+
 Nothing in them talks about training, datasets or any model or company. `python3 training/tools/validate_joint.py` enforces that. The system prompts also carry the rule to never bring up how they were built or what they were trained on unless asked directly.
 
-**Cost and time (not run):** on the free Colab T4 the existing notebook takes about 20 minutes for the 271 Henad examples. Adding these 96 is roughly 7 more minutes, so about 30 minutes in total and $0 on the free tier (a paid T4 session is around $0.20 to $0.50). Workers AI LoRA hosting is free during the beta.
+**Cost and time (not run):** on the free Colab T4 the existing notebook takes about 20 minutes for the 275 Henad examples. Adding these 100 is roughly 7 more minutes, so about 30 minutes in total and $0 on the free tier (a paid T4 session is around $0.20 to $0.50). Workers AI LoRA hosting is free during the beta.
 
 **Important:** Workers AI only accepts LoRA adapters on the Mistral 7B, Gemma 7B/2B and Llama 2 7B bases listed above. Henad and Nous now run on other models, so a trained adapter would not apply to them. The fix that works today is the prompt rule, and these examples are ready if you later move to a base that accepts adapters.
