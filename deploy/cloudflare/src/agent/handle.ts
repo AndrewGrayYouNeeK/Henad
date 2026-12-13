@@ -126,6 +126,19 @@ import { planLabel, planTierFor, type PlanTier } from "../abilities/plans";
 import { configureSearchProviders } from "./knowledge";
 import { deleteResearch, getResearch, listResearch, researchAllowance, runResearch } from "./research";
 import {
+  canvasAllowance,
+  createCanvas,
+  deleteCanvas,
+  getCanvas,
+  getVersion,
+  listCanvases,
+  listVersions,
+  restoreVersion,
+  reviseCanvas,
+  updateCanvas,
+  validCanvasId,
+} from "./canvas";
+import {
   acknowledgeDeliveries,
   cancelReminders,
   createReminder,
@@ -1709,6 +1722,9 @@ export async function handleAgent(
   if (path === "/agent/research" || path.startsWith("/agent/research/")) {
     return handleResearch(request, env, path, body);
   }
+  if (path === "/agent/canvases" || path.startsWith("/agent/canvases/")) {
+    return handleCanvases(request, env, path, body);
+  }
   if (path.startsWith("/agent/reminders/")) {
     return handleReminders(request, env, path, body);
   }
@@ -2095,4 +2111,86 @@ async function handleResearch(
     return (await deleteResearch(db, identity.scope, id)) ? json({ deleted: id }) : json({ error: "Not found." }, 404);
   }
   return json({ error: "Method not allowed." }, 405);
+}
+
+
+async function handleCanvases(
+  request: Request,
+  env: AgentEnv,
+  path: string,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB) return json({ error: "Canvas isn't configured." }, 503);
+  const identity = await identityFor(request, env);
+  if (!identity.signedIn) {
+    return json({ error: "Saving canvases needs a free account. Create one to keep your work — text chat stays free.", signup_required: true }, 401);
+  }
+  const db = env.WORKSPACES_DB;
+  const scope = identity.scope;
+  const rest = path.replace(/^\/agent\/canvases\/?/, "");
+  const parts = rest ? rest.split("/") : [];
+  const input = (body || {}) as Record<string, unknown>;
+  try {
+    if (!parts.length) {
+      if (request.method === "GET") return json({ canvases: await listCanvases(db, scope) });
+      if (request.method === "POST") {
+        const created = await createCanvas(db, scope, input);
+        return created.ok ? json({ canvas: created.value }, 201) : json({ error: created.error }, created.status);
+      }
+      return json({ error: "Method not allowed." }, 405);
+    }
+    if (parts[0] === "limits" && parts.length === 1 && request.method === "GET") {
+      const tier = await planTierFor(db, identity.userId, identity.owner);
+      return json({ allowance: await canvasAllowance(db, scope, tier), plan_name: planLabel(tier) });
+    }
+    const id = parts[0];
+    if (!validCanvasId(id)) return json({ error: "Not found." }, 404);
+    if (parts.length === 1) {
+      if (request.method === "GET") {
+        const canvas = await getCanvas(db, scope, id);
+        return canvas ? json({ canvas, versions: await listVersions(db, scope, id) }) : json({ error: "Not found." }, 404);
+      }
+      if (request.method === "PUT" || request.method === "PATCH") {
+        const saved = await updateCanvas(db, scope, id, {
+          title: input.title,
+          kind: input.kind,
+          language: input.language,
+          content: input.content,
+        });
+        return saved.ok ? json({ canvas: saved.value }) : json({ error: saved.error }, saved.status);
+      }
+      if (request.method === "DELETE") {
+        return (await deleteCanvas(db, scope, id)) ? json({ deleted: id }) : json({ error: "Not found." }, 404);
+      }
+      return json({ error: "Method not allowed." }, 405);
+    }
+    if (parts[1] === "versions" && parts.length === 3 && request.method === "GET") {
+      const content = await getVersion(db, scope, id, Number(parts[2]));
+      return content === null ? json({ error: "Not found." }, 404) : json({ content });
+    }
+    if (parts[1] === "restore" && parts.length === 2 && request.method === "POST") {
+      const restored = await restoreVersion(db, scope, id, Number(input.version_id));
+      return restored.ok ? json({ canvas: restored.value, versions: await listVersions(db, scope, id) }) : json({ error: restored.error }, restored.status);
+    }
+    if (parts[1] === "revise" && parts.length === 2 && request.method === "POST") {
+      if (!env.AI) return json({ error: "Canvas revisions aren't available right now." }, 503);
+      const tier = await planTierFor(db, identity.userId, identity.owner);
+      const revised = await reviseCanvas(
+        { ai: env.AI as AiLike, db, scope, tier, capKey: capKey(identity, clientIp(request)), env },
+        id,
+        { instruction: input.instruction, selection: input.selection, host: input.host },
+      );
+      if (!revised.ok) return json({ error: revised.error, capped: Boolean(revised.capped) }, revised.status);
+      return json({
+        canvas: revised.value.canvas,
+        host: revised.value.host,
+        partial: revised.value.partial,
+        versions: await listVersions(db, scope, id),
+        allowance: await canvasAllowance(db, scope, tier),
+      });
+    }
+    return json({ error: "Not found." }, 404);
+  } catch {
+    return json({ error: "Canvas hit a snag. Try again in a moment." }, 500);
+  }
 }
