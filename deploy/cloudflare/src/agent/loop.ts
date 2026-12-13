@@ -39,6 +39,7 @@ import {
 } from "../live/ai";
 import { detectMarketKind, isWeatherAsk } from "../live/kind";
 import { routeClearIntent } from "./intent";
+import { LORA_FAST_MAX_OUTPUT_TOKENS, LORA_MAX_OUTPUT_TOKENS, loraFitsQuestion, loraSystemPrompt, runLoraChat } from "../live/lora";
 import {
   CO_HOST_NAME,
   COHOST_TOOL_VOICE,
@@ -120,6 +121,8 @@ export type AgentTurnResult = {
   sources?: Array<{ title: string; url: string }>;
   /** Safety filter category when the turn was blocked (S1/S4/S9/S11). */
   safety?: string;
+  /** This answer came from the host's own voice adapter (not a backup engine). */
+  lora?: boolean;
 };
 
 export type AgentLoopDeps = {
@@ -168,6 +171,12 @@ export type AgentLoopDeps = {
    * read current-turn content back through a tool. See `dual/independent.ts`.
    */
   isolated?: boolean;
+  /**
+   * The host's voice adapter name (HENAD_LORA_NAME / NOUS_LORA_NAME). When set,
+   * plain conversational turns try the adapter first and fall back to the
+   * normal models on any error, timeout, or empty/broken reply.
+   */
+  lora?: string | null;
 };
 
 const JSON_PROTOCOL =
@@ -1158,6 +1167,62 @@ export async function runAgentTurn(
   let lookupForced = false;
   let toolCallsThisTurn = 0;
 
+  // Voice adapter: plain conversation only. Tools, live data, lookups, other
+  // personas and pace/relay notes all stay on the normal path.
+  const loraName = deps.lora?.trim() || "";
+  let loraUsed = false;
+  const now = deps.now ?? new Date();
+  if (
+    loraName &&
+    !lite &&
+    mode === "normal" &&
+    !deps.forceSearch &&
+    !deps.noTools &&
+    !deps.extraSystem?.trim() &&
+    deps.replyMode !== "expert" &&
+    !multiStep &&
+    !routeClearIntent(clean) &&
+    !wantsRecent(clean, now) &&
+    !needsFactLookup(clean) &&
+    loraFitsQuestion(clean)
+  ) {
+    try {
+      const day = now.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+      const loraSystem = loraSystemPrompt(host, [deps.memoryPrompt ?? "", "Today's date is " + day + " (UTC).", paceNote]);
+      const capTokens = deps.replyMode === "fast" ? LORA_FAST_MAX_OUTPUT_TOKENS : LORA_MAX_OUTPUT_TOKENS;
+      const result = await runLoraChat(deps.ai, {
+        lora: loraName,
+        host,
+        system: loraSystem,
+        question: clean,
+        history: historyForModel(history, host),
+        maxTokens: Math.min(capTokens, deps.maxAnswerTokens ?? capTokens),
+      });
+      const cleaned = sanitize(result.text);
+      if (!cleaned || isDegenerateAnswer(cleaned) || collectToolCalls(null, cleaned).length) {
+        throw new Error("adapter reply was unusable after cleanup");
+      }
+      totalNeurons += result.neurons;
+      await settleExtraNeurons(deps, caps, result.neurons, lite);
+      answer = cleaned;
+      modelId = result.modelId;
+      loraUsed = true;
+      stopReason = "lora";
+    } catch (error) {
+      const details = errorDetails(error);
+      console.error(
+        JSON.stringify({
+          message: "agent.lora_failed",
+          event: "agent.lora_failed",
+          host,
+          adapter: loraName,
+          error: details.message,
+          fallback: models.primary,
+        }),
+      );
+    }
+  }
+
   const notesForModel = (extra?: string): string[] => {
     const notes = [...toolNotes];
     if (progressNote) notes.push(progressNote);
@@ -1283,7 +1348,7 @@ export async function runAgentTurn(
 
   let pendingExtra: string | undefined;
 
-  while (true) {
+  while (!loraUsed) {
     const room = outOfRoom();
     if (room) {
       stopReason = room;
@@ -1597,6 +1662,7 @@ export async function runAgentTurn(
     planned_routes: plannedRoutes,
     stop_reason: stopReason,
     lite,
+    ...(loraUsed ? { lora: loraName } : {}),
   });
 
   return {
@@ -1614,5 +1680,6 @@ export async function runAgentTurn(
     ...(multiStep ? { steps: { planned: plan.deliverables, missing: missingAtEnd } } : {}),
     ...(sources.length ? { sources } : {}),
     ...(safetyCategory ? { safety: safetyCategory } : {}),
+    ...(loraUsed ? { lora: true } : {}),
   };
 }

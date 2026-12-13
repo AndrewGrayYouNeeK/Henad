@@ -2,6 +2,7 @@ import { getContainer } from "@cloudflare/containers";
 import { sayHenad } from "./protocol";
 
 import { containerEnv } from "../containerEnv";
+import { loraNameFor } from "../live/lora";
 import {
   FAST_MAX_OUTPUT_TOKENS,
   chatMode,
@@ -236,6 +237,9 @@ export type AgentEnv = AiQuotaEnv & VisionEnv & {
   NEURAL_FORGE_COHOST_FALLBACK_MODEL?: string;
   NEURAL_FORGE_TALK_MODEL_HENAD?: string;
   NEURAL_FORGE_TALK_MODEL_COHOST?: string;
+  /** Per-host voice adapters (src/live/lora.ts). Empty keeps the normal models. */
+  HENAD_LORA_NAME?: string;
+  NOUS_LORA_NAME?: string;
   NEURAL_FORGE: Parameters<typeof getContainer>[0];
   FORGE_VOICE_ID?: string;
   NEURAL_FORGE_VOICE_ID?: string;
@@ -610,6 +614,12 @@ async function answerAgentChat(
       maxModelSteps: fastMode ? 3 : undefined,
       maxToolCalls: fastMode ? 2 : undefined,
       noTools,
+      // Voice adapter for plain chat (signed-in, standard turns only; never
+      // guests, After Dark, labs, Talk mode or a caller-picked model).
+      lora:
+        !chat && !afterDark && !dualLab && !talkTurn && !(isGuest && !identity.signedIn)
+          ? loraNameFor(host, env)
+          : null,
       toolContext: {
         question: clean,
         visitor: visitorFromRequest(request),
@@ -634,6 +644,7 @@ async function answerAgentChat(
       answer.result.modelId &&
         !answer.result.capped &&
         !answer.result.limited &&
+        !answer.result.lora &&
         !afterDark &&
         answer.result.modelId !== modelsFor(answer.host).primary,
     );
