@@ -10,7 +10,7 @@
 
 import { utcDay, type D1Like } from "../live/ai";
 
-export type AbilityKind = "files" | "images" | "reminders";
+export type AbilityKind = "files" | "images" | "reminders" | "research" | "canvas";
 
 export type AbilityCaps = { member: number; owner: number; global: number };
 
@@ -18,6 +18,9 @@ export const ABILITY_CAPS: Record<AbilityKind, AbilityCaps> = {
   files: { member: 10, owner: 50, global: 300 },
   images: { member: 5, owner: 30, global: 100 },
   reminders: { member: 10, owner: 50, global: 1000 },
+  // Per-plan limits for these two live in agent/research.ts and agent/canvas.ts.
+  research: { member: 1, owner: 30, global: 60 },
+  canvas: { member: 30, owner: 300, global: 3000 },
 };
 
 function positiveInt(value: unknown, fallback: number): number {

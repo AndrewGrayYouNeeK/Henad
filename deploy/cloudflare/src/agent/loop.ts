@@ -124,6 +124,8 @@ export type AgentTurnResult = {
 
 export type AgentLoopDeps = {
   ai: AiLike;
+  /** The person turned on Web search in the + menu: look it up before answering. */
+  forceSearch?: boolean;
   db: D1Like;
   ip: string | null;
   /** Skips the per-account caps (the owner account). Not owner powers. */
@@ -1378,8 +1380,9 @@ export async function runAgentTurn(
       !calls.length &&
       !toolResults.length &&
       !lookupForced &&
-      (wantsRecent(clean, deps.now ?? new Date()) || needsFactLookup(clean)) &&
-      !routeClearIntent(clean)
+      (deps.forceSearch
+        ? allowTools
+        : (wantsRecent(clean, deps.now ?? new Date()) || needsFactLookup(clean)) && !routeClearIntent(clean))
     ) {
       lookupForced = true;
       answer = null;

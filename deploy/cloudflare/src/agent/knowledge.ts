@@ -53,7 +53,33 @@ export type KnowledgeContext = {
   signal?: AbortSignal;
   now?: Date;
   fetcher?: typeof fetch;
+  /** Also search recent news articles (GDELT, free, no key). Set by the chat tool. */
+  newsSearch?: boolean;
 };
+
+/**
+ * Optional search providers, configured once per isolate from Worker env.
+ * - GDELT DOC 2.0 news search: free, no key, ON unless HENAD_NEWS_SEARCH=off.
+ * - Brave Search API: paid key, OFF unless HENAD_BRAVE_SEARCH=on AND the
+ *   BRAVE_SEARCH_API_KEY secret is set (neither is set today).
+ */
+export type SearchProviders = { news: boolean; braveKey: string | null };
+let SEARCH_PROVIDERS: SearchProviders = { news: true, braveKey: null };
+
+export function configureSearchProviders(env: Record<string, unknown> = {}): SearchProviders {
+  const flag = (value: unknown) => String(value ?? "").trim().toLowerCase();
+  const braveOn = ["1", "on", "true", "yes"].includes(flag(env.HENAD_BRAVE_SEARCH));
+  const key = typeof env.BRAVE_SEARCH_API_KEY === "string" ? env.BRAVE_SEARCH_API_KEY.trim() : "";
+  SEARCH_PROVIDERS = {
+    news: !["0", "off", "false", "no"].includes(flag(env.HENAD_NEWS_SEARCH)),
+    braveKey: braveOn && key ? key : null,
+  };
+  return SEARCH_PROVIDERS;
+}
+
+export function searchProviders(): SearchProviders {
+  return SEARCH_PROVIDERS;
+}
 
 export type Source = { title: string; url: string; site: string; snippet?: string; date?: string };
 
@@ -296,6 +322,65 @@ export async function wikipediaSearch(ctx: KnowledgeContext, query: string, limi
     site: "Wikipedia",
     snippet: clip(stripTags(hit.snippet || ""), 240),
   }));
+}
+
+const GDELT_DOC = "https://api.gdeltproject.org/api/v2/doc/doc";
+
+function gdeltDate(raw: unknown): string | undefined {
+  const match = typeof raw === "string" ? raw.match(/^(\d{4})(\d{2})(\d{2})/) : null;
+  return match ? match[1] + "-" + match[2] + "-" + match[3] : undefined;
+}
+
+/** Recent news articles from the GDELT DOC 2.0 API (free, no key, ~3 months back). */
+export async function gdeltNewsSearch(ctx: KnowledgeContext, query: string, limit = 4): Promise<Source[]> {
+  const terms = queryTerms(query).slice(0, 6);
+  if (!terms.length) return [];
+  const q = terms.join(" ") + " sourcelang:english";
+  const url = GDELT_DOC + "?query=" + encodeURIComponent(q) + "&mode=artlist&format=json&sort=hybridrel&timespan=3m&maxrecords=" + Math.min(10, limit * 2);
+  const doFetch = ctx.fetcher ?? fetch;
+  const response = await doFetch(url, { headers: { "User-Agent": KNOWLEDGE_USER_AGENT, Accept: "application/json" }, signal: ctx.signal });
+  if (!response.ok) return [];
+  const text = await response.text();
+  let data: { articles?: Array<Record<string, unknown>> } | null = null;
+  try {
+    data = JSON.parse(text) as { articles?: Array<Record<string, unknown>> };
+  } catch {
+    return []; // GDELT answers plain text for queries it refuses.
+  }
+  const out: Source[] = [];
+  const seen = new Set<string>();
+  for (const item of data?.articles ?? []) {
+    const link = typeof item.url === "string" ? item.url : "";
+    const title = typeof item.title === "string" ? decodeEntities(item.title).trim() : "";
+    if (!/^https?:\/\//.test(link) || !title) continue;
+    const host = siteName(link);
+    if (seen.has(host + title.toLowerCase())) continue;
+    seen.add(host + title.toLowerCase());
+    out.push({ title: clip(title, 160), url: link, site: host, date: gdeltDate(item.seendate) });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** Brave Search API (paid; only when HENAD_BRAVE_SEARCH=on and a key is set). */
+export async function braveWebSearch(ctx: KnowledgeContext, query: string, key: string, limit = 5): Promise<Source[]> {
+  const doFetch = ctx.fetcher ?? fetch;
+  const response = await doFetch(
+    "https://api.search.brave.com/res/v1/web/search?count=" + limit + "&q=" + encodeURIComponent(query),
+    { headers: { Accept: "application/json", "X-Subscription-Token": key }, signal: ctx.signal },
+  );
+  if (!response.ok) return [];
+  const data = (await response.json()) as { web?: { results?: Array<Record<string, unknown>> } };
+  const out: Source[] = [];
+  for (const item of data.web?.results ?? []) {
+    const link = typeof item.url === "string" ? item.url : "";
+    const title = typeof item.title === "string" ? stripTags(item.title) : "";
+    if (!/^https?:\/\//.test(link) || !title) continue;
+    const snippet = typeof item.description === "string" ? clip(stripTags(item.description), 240) : undefined;
+    out.push({ title: clip(title, 160), url: link, site: siteName(link), snippet });
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 type SummaryPayload = {
@@ -592,21 +677,36 @@ export async function runWebSearch(ctx: KnowledgeContext, args: Record<string, u
   if (!(await takeLookup(ctx))) return { ok: false, limited: true, text: LOOKUP_LIMIT_TEXT };
   const recent = args.recent === true || wantsRecent(`${query} ${ctx.question}`, ctx.now ?? new Date());
   const { value, hit } = await cached(
-    recent ? "search-recent" : "search",
+    (recent ? "search-recent" : "search") + (ctx.newsSearch ? "+news" : ""),
     query,
     recent ? RECENT_CACHE_TTL_SECONDS : SEARCH_CACHE_TTL_SECONDS,
     async () => {
-      const [wiki, news] = await Promise.allSettled([
+      const providers = searchProviders();
+      const extraNews = Boolean(ctx.newsSearch && providers.news);
+      const [wiki, news, gdelt, brave] = await Promise.allSettled([
         wikipediaSearch(ctx, query, 4),
         recent ? recentNews(ctx, query, 4) : Promise.resolve([] as Source[]),
+        extraNews ? withTimeout(gdeltNewsSearch(ctx, query, recent ? 4 : 2), 3_500) : Promise.resolve([] as Source[]),
+        ctx.newsSearch && providers.braveKey ? withTimeout(braveWebSearch(ctx, query, providers.braveKey, 5), 3_500) : Promise.resolve([] as Source[]),
       ]);
       const results: Source[] = [];
-      if (news.status === "fulfilled") results.push(...news.value);
-      if (wiki.status === "fulfilled") results.push(...wiki.value);
+      const seenUrls = new Set<string>();
+      const push = (items: Source[]) => {
+        for (const item of items) {
+          if (seenUrls.has(item.url)) continue;
+          seenUrls.add(item.url);
+          results.push(item);
+        }
+      };
+      if (brave.status === "fulfilled") push(brave.value);
+      if (news.status === "fulfilled") push(news.value);
+      if (recent && gdelt.status === "fulfilled") push(gdelt.value);
+      if (wiki.status === "fulfilled") push(wiki.value);
+      if (!recent && gdelt.status === "fulfilled") push(gdelt.value);
       if (!results.length && wiki.status === "rejected" && news.status !== "fulfilled") {
         throw new Error("search unavailable");
       }
-      return results.slice(0, 7);
+      return results.slice(0, 8);
     },
   );
   const results = value as Source[];
@@ -623,6 +723,20 @@ export async function runWebSearch(ctx: KnowledgeContext, args: Record<string, u
     ...(results.length ? {} : { text: "No matching sources found. Say so plainly instead of guessing." }),
     _sources: sourcesFrom(results),
   };
+}
+
+async function withTimeout<T>(work: Promise<T[]>, ms: number): Promise<T[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<T[]>((resolve) => {
+        timer = setTimeout(() => resolve([]), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export const TOP_STORY_TIMEOUT_MS = 3_500;

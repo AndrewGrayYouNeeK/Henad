@@ -114,7 +114,17 @@ import {
   uploadFile,
   type FilesAi,
 } from "../abilities/files";
-import { generateImage, isImageRequest, serveImage } from "../abilities/imagegen";
+import {
+  generateImage,
+  imageLimitsFor,
+  imagesThisMonth,
+  isImageRequest,
+  listImages,
+  serveImage,
+} from "../abilities/imagegen";
+import { planLabel, planTierFor, type PlanTier } from "../abilities/plans";
+import { configureSearchProviders } from "./knowledge";
+import { deleteResearch, getResearch, listResearch, researchAllowance, runResearch } from "./research";
 import {
   acknowledgeDeliveries,
   cancelReminders,
@@ -327,6 +337,7 @@ async function answerAgentChat(
   replyMode: ReplyMode | null = null,
   afterDark = false,
   projectId: string | null = null,
+  webSearch = false,
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -511,6 +522,7 @@ async function answerAgentChat(
     }
     return runAgentTurn(clean, mode, opts.history ?? modelHistory, {
       ai: env.AI!,
+      ...(webSearch && !afterDark ? { forceSearch: true } : {}),
       db: env.WORKSPACES_DB!,
       ip,
       ...(opts.isolated ? { isolated: true } : {}),
@@ -967,6 +979,7 @@ async function answerImageRequest(
         capKey: capKeyValue,
         env,
         aiCaps: resolveAiCaps(env),
+        tier: await planTierFor(db, identity.userId, identity.owner),
       },
       question,
     );
@@ -1095,15 +1108,69 @@ async function handleFiles(request: Request, env: AgentEnv, path: string): Promi
 async function handleImages(request: Request, env: AgentEnv, path: string): Promise<Response> {
   if (!env.WORKSPACES_DB || !env.WORKSPACES) return json({ error: "Not found." }, 404);
   const identity = await identityFor(request, env);
+  const db = env.WORKSPACES_DB;
   if (path === "/agent/images/limits" && request.method === "GET") {
+    const tier: PlanTier = identity.signedIn ? await planTierFor(db, identity.userId, identity.owner) : "free";
+    const limits = imageLimitsFor(tier, env);
     const allowance = await abilityAllowance({
-      db: env.WORKSPACES_DB,
+      db,
       kind: "images",
       scope: identity.scope,
-      owner: identity.owner,
-      caps: abilityCaps("images", env),
+      owner: tier !== "free",
+      caps: { ...abilityCaps("images", env), member: limits.daily, owner: limits.daily },
     });
-    return json({ allowance });
+    return json({
+      allowance,
+      plan: tier,
+      plan_name: planLabel(tier),
+      monthly: { limit: limits.monthly, used: await imagesThisMonth(db, identity.scope) },
+      signed_in: identity.signedIn,
+    });
+  }
+  if (path === "/agent/images" && request.method === "GET") {
+    if (!identity.signedIn) return json({ images: [], signed_in: false });
+    try {
+      return json({ images: await listImages(db, identity.scope), signed_in: true });
+    } catch {
+      return json({ images: [], signed_in: true });
+    }
+  }
+  if (path === "/agent/images/generate") {
+    if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+    if (!identity.signedIn) {
+      return json({ error: "Making images needs a free account. Create one to try it — text stays free.", signup_required: true }, 401);
+    }
+    if (!env.AI) return json({ error: "Image making isn't available right now." }, 503);
+    let prompt = "";
+    try {
+      const parsed = (await request.json()) as { prompt?: unknown; style?: unknown };
+      const style = typeof parsed?.style === "string" ? parsed.style.replace(/[^a-z0-9 ,-]/gi, "").trim().slice(0, 40) : "";
+      prompt = typeof parsed?.prompt === "string" ? parsed.prompt.replace(/\s+/g, " ").trim().slice(0, 500) : "";
+      if (prompt && style) prompt = prompt + ", " + style + " style";
+    } catch {
+      prompt = "";
+    }
+    if (prompt.length < 3) return json({ error: "Describe the image you want." }, 400);
+    try {
+      const tier = await planTierFor(db, identity.userId, identity.owner);
+      const result = await generateImage(
+        {
+          ai: env.AI as AiLike,
+          db,
+          bucket: env.WORKSPACES as R2Like,
+          scope: identity.scope,
+          owner: identity.owner,
+          capKey: capKey(identity, clientIp(request)),
+          env,
+          aiCaps: resolveAiCaps(env),
+          tier,
+        },
+        "draw " + prompt,
+      );
+      return json({ text: result.text, image_id: result.imageId ?? null, capped: Boolean(result.capped), blocked: Boolean(result.blocked), plan: tier });
+    } catch {
+      return json({ error: "The image didn't come out this time. Give it another try in a moment." }, 502);
+    }
   }
   if (request.method !== "GET") return json({ error: "Method not allowed." }, 405);
   const id = path.replace(/^\/agent\/images\//, "");
@@ -1590,6 +1657,7 @@ export async function handleAgent(
 ): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
+  configureSearchProviders(env);
   if (request.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
@@ -1602,7 +1670,7 @@ export async function handleAgent(
   if (path === "/agent/files" || path.startsWith("/agent/files/")) {
     return handleFiles(request, env, path);
   }
-  if (path.startsWith("/agent/images/")) {
+  if (path === "/agent/images" || path.startsWith("/agent/images/")) {
     return handleImages(request, env, path);
   }
   if (path === "/agent/transcribe") return handleTranscribe(request, env);
@@ -1637,6 +1705,9 @@ export async function handleAgent(
   }
   if (path === "/agent/instructions") {
     return handleInstructions(request, env, body);
+  }
+  if (path === "/agent/research" || path.startsWith("/agent/research/")) {
+    return handleResearch(request, env, path, body);
   }
   if (path.startsWith("/agent/reminders/")) {
     return handleReminders(request, env, path, body);
@@ -1694,6 +1765,7 @@ export async function handleAgent(
       replyModeFrom(url, body),
       afterDarkRequested(body?.after_dark),
       projectIdFrom(body),
+      body?.web_search === true,
     );
     if (!isGuest || !guestBox.decision) return response;
     const headers = new Headers(response.headers);
@@ -1947,4 +2019,80 @@ async function handleInstructions(
   } catch {
     return json({ error: "Custom instructions are unavailable right now." }, 500);
   }
+}
+
+
+/** Deep research: multi-step web search -> structured cited report (per plan limits). */
+async function handleResearch(
+  request: Request,
+  env: AgentEnv,
+  path: string,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB) return json({ error: "Deep research isn't configured." }, 503);
+  const identity = await identityFor(request, env);
+  if (!identity.signedIn) {
+    return json({ error: "Deep research needs a free account. Create one to try it — text chat stays free.", signup_required: true }, 401);
+  }
+  const db = env.WORKSPACES_DB;
+  const tier = await planTierFor(db, identity.userId, identity.owner);
+  const rest = path.replace(/^\/agent\/research\/?/, "");
+  if (rest === "limits" && request.method === "GET") {
+    return json({ allowance: await researchAllowance(db, identity.scope, tier), plan_name: planLabel(tier) });
+  }
+  if (!rest && request.method === "GET") {
+    try {
+      return json({ reports: await listResearch(db, identity.scope) });
+    } catch {
+      return json({ reports: [] });
+    }
+  }
+  if (!rest && request.method === "POST") {
+    if (!env.AI) return json({ error: "Deep research isn't available right now." }, 503);
+    const question = typeof body?.question === "string" ? body.question : "";
+    const result = await runResearch(
+      {
+        ai: env.AI as AiLike,
+        db,
+        scope: identity.scope,
+        userId: identity.userId,
+        tier,
+        capKey: capKey(identity, clientIp(request)),
+        env,
+      },
+      question,
+    );
+    if (!result.ok) return json({ error: result.error, capped: Boolean(result.capped) }, result.status);
+    // Keep it in chat history too, so it is searchable and reopenable.
+    let threadId: string | null = null;
+    try {
+      const requested = threadIdFrom(body);
+      const thread = await ensureThreadForTurn(db, identity.scope, requested, "Research: " + result.report.question);
+      threadId = thread.id;
+      const projectId = projectIdFrom(body);
+      if (projectId && thread.id !== requested) await assignThreadToProject(db, identity.scope, thread.id, projectId);
+      await appendMessage(db, thread.id, "user", "Deep research: " + result.report.question);
+      const summary = result.report.markdown.length > 3_800
+        ? result.report.markdown.slice(0, 3_700) + "\n\n…(full report: [[research:" + result.report.id + "]])"
+        : result.report.markdown + "\n[[research:" + result.report.id + "]]";
+      await appendMessage(db, thread.id, "assistant", summary);
+    } catch {
+      threadId = null;
+    }
+    return json({
+      report: result.report,
+      steps: result.steps,
+      thread_id: threadId,
+      allowance: await researchAllowance(db, identity.scope, tier),
+    });
+  }
+  const id = decodeURIComponent(rest.split("/")[0] || "");
+  if (request.method === "GET") {
+    const report = await getResearch(db, identity.scope, id);
+    return report ? json({ report }) : json({ error: "Not found." }, 404);
+  }
+  if (request.method === "DELETE") {
+    return (await deleteResearch(db, identity.scope, id)) ? json({ deleted: id }) : json({ error: "Not found." }, 404);
+  }
+  return json({ error: "Method not allowed." }, 405);
 }
