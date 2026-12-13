@@ -1,9 +1,11 @@
 name: iOS TestFlight
 
 # Signed build + TestFlight upload for the Henad iOS app, so no Mac/Xcode
-# is needed locally. The signed job runs on manual dispatch and on pushes
-# to main that touch mobile/**. Pull requests only do an unsigned compile
-# (CODE_SIGNING_ALLOWED=NO), so PR CI stays green without signing secrets.
+# is needed locally. The signed upload runs ONLY on manual dispatch (Run
+# workflow), so nothing reaches App Store Connect without an explicit go.
+# Pull requests and pushes to main that touch mobile/** only do an unsigned
+# compile (CODE_SIGNING_ALLOWED=NO), so CI stays green without signing
+# secrets and merging a mobile change never uploads a build by itself.
 #
 # Signing is manual, from the durable secrets (never committed):
 #   APPLE_TEAM_ID, APP_STORE_CONNECT_ISSUER_ID,
@@ -105,10 +107,11 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build
 
-      # Signed archive + TestFlight only on main / manual runs. PRs stay
-      # unsigned so compile checks stay green without secrets.
+      # Signed archive + TestFlight only on manual runs. PRs and pushes stay
+      # unsigned so compile checks stay green without secrets and merges
+      # never upload a build on their own.
       - name: Build and upload to TestFlight
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch'
         working-directory: mobile
         env:
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
