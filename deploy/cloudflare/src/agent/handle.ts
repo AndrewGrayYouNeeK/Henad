@@ -63,6 +63,26 @@ import {
 } from "./memory";
 import { composeMemoryPrompt, loadDurableMemory } from "./durableMemory";
 import {
+  addProjectFile,
+  assignThreadToProject,
+  clearInstructions,
+  createProject,
+  deleteProject,
+  deleteProjectFile,
+  getInstructions,
+  getProject,
+  isProjectId,
+  listProjectFiles,
+  listProjects,
+  listThreadsWithProjects,
+  personalContextBlock,
+  projectIdForThread,
+  renameThread,
+  saveInstructions,
+  searchThreads,
+  updateProject,
+} from "./projects";
+import {
   acknowledgeAlertEvent,
   createAlertRule,
   deleteAlertRule,
@@ -274,6 +294,11 @@ function makeContainerFetcher(env: AgentEnv, request: Request): ContainerFetcher
   };
 }
 
+function projectIdFrom(body: Record<string, unknown> | null): string | null {
+  const raw = body?.project_id;
+  return isProjectId(raw) ? raw : null;
+}
+
 function threadIdFrom(body: Record<string, unknown> | null): string | null {
   const raw = body?.thread_id;
   if (typeof raw !== "string") return null;
@@ -301,6 +326,7 @@ async function answerAgentChat(
   guestBox: { decision?: GuestDecision } = {},
   replyMode: ReplyMode | null = null,
   afterDark = false,
+  projectId: string | null = null,
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -389,6 +415,14 @@ async function answerAgentChat(
   try {
     const thread = await ensureThreadForTurn(env.WORKSPACES_DB, identity.scope, threadId, clean);
     activeThreadId = thread.id;
+    // A new chat started inside a project joins it (signed-in accounts only).
+    if (projectId && identity.signedIn && thread.id !== threadId) {
+      try {
+        await assignThreadToProject(env.WORKSPACES_DB, identity.scope, thread.id, projectId);
+      } catch {
+        // Projects are best-effort; the chat still answers.
+      }
+    }
     await appendMessage(env.WORKSPACES_DB, thread.id, "user", clean);
     const stored = await listMessages(env.WORKSPACES_DB, thread.id);
     const fromStore = historyFromMessages(stored);
@@ -396,6 +430,13 @@ async function answerAgentChat(
   } catch {
     // Persistence is best-effort; chat still answers without a saved thread.
     activeThreadId = null;
+  }
+
+  // Custom instructions and the chat's project (instructions + project files),
+  // per signed-in account only. Never for guests or After Dark.
+  if (identity.signedIn && !afterDark) {
+    const personal = await personalContextBlock(env.WORKSPACES_DB, identity.scope, activeThreadId);
+    if (personal.block) memoryPrompt = memoryPrompt + "\n\n" + personal.block;
   }
 
   const reminderAsk = afterDark || fileIds.length ? null : reminderIntent(clean);
@@ -1151,10 +1192,23 @@ async function handleChats(
   const rest = path.replace(/^\/agent\/chats\/?/, "");
 
   if (request.method === "GET" && !rest) {
-    const threads = await listThreads(db, identity.scope);
+    const url = new URL(request.url);
+    const query = url.searchParams.get("q") || "";
+    const projectParam = url.searchParams.get("project");
+    const projectFilter = isProjectId(projectParam) ? projectParam : null;
+    let threads;
+    try {
+      threads = query.trim()
+        ? await searchThreads(db, identity.scope, query, projectFilter)
+        : await listThreadsWithProjects(db, identity.scope, projectFilter, projectFilter ? 100 : 40);
+    } catch {
+      // Before migration 0029 (or on a read error) fall back to the plain list.
+      threads = await listThreads(db, identity.scope);
+    }
     return json({
       scope: identity.signedIn ? (identity.owner ? "owner" : "user") : "visitor",
       threads,
+      ...(query.trim() ? { query: query.trim().slice(0, 100) } : {}),
     });
   }
 
@@ -1176,7 +1230,33 @@ async function handleChats(
     const thread = await getThreadOwned(db, identity.scope, threadId);
     if (!thread) return json({ error: "Not found." }, 404);
     const messages = await listMessages(db, threadId);
-    return json({ thread, messages });
+    let projectOfThread: string | null = null;
+    try {
+      projectOfThread = await projectIdForThread(db, identity.scope, threadId);
+    } catch {
+      projectOfThread = null;
+    }
+    return json({ thread: { ...thread, project_id: projectOfThread }, messages });
+  }
+
+  if (request.method === "PUT" || request.method === "PATCH") {
+    if (!identity.signedIn) return json({ error: "Sign in to organize chats." }, 401);
+    const thread = await getThreadOwned(db, identity.scope, threadId);
+    if (!thread) return json({ error: "Not found." }, 404);
+    let title = thread.title;
+    if (typeof body?.title === "string") {
+      const renamed = await renameThread(db, identity.scope, threadId, body.title);
+      if (!renamed) return json({ error: "Give the chat a title." }, 400);
+      title = renamed;
+    }
+    if (body && "project_id" in body) {
+      const raw = body.project_id;
+      if (raw !== null && !isProjectId(raw)) return json({ error: "That project doesn't exist." }, 404);
+      const moved = await assignThreadToProject(db, identity.scope, threadId, raw === null ? null : (raw as string));
+      if (!moved.ok) return json({ error: moved.error }, moved.status);
+    }
+    const projectOfThread = await projectIdForThread(db, identity.scope, threadId);
+    return json({ thread: { ...thread, title, project_id: projectOfThread } });
   }
 
   if (request.method === "DELETE") {
@@ -1552,6 +1632,12 @@ export async function handleAgent(
   if (path === "/agent/chats" || path.startsWith("/agent/chats/")) {
     return handleChats(request, env, path, body);
   }
+  if (path === "/agent/projects" || path.startsWith("/agent/projects/")) {
+    return handleProjects(request, env, path, body);
+  }
+  if (path === "/agent/instructions") {
+    return handleInstructions(request, env, body);
+  }
   if (path.startsWith("/agent/reminders/")) {
     return handleReminders(request, env, path, body);
   }
@@ -1607,6 +1693,7 @@ export async function handleAgent(
       guestBox,
       replyModeFrom(url, body),
       afterDarkRequested(body?.after_dark),
+      projectIdFrom(body),
     );
     if (!isGuest || !guestBox.decision) return response;
     const headers = new Headers(response.headers);
@@ -1763,4 +1850,101 @@ async function handleDualExport(
       share_url: `/app?report=${created.report.id}`,
     },
   });
+}
+
+
+/** Projects: folders for chats with their own instructions and text files. */
+async function handleProjects(
+  request: Request,
+  env: AgentEnv,
+  path: string,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB) return json({ error: "Projects are not configured." }, 503);
+  const identity = await identityFor(request, env);
+  if (!identity.signedIn) return json({ error: "Create a free account to use projects.", signup_required: true }, 401);
+  const db = env.WORKSPACES_DB;
+  const scope = identity.scope;
+  const parts = path.replace(/^\/agent\/projects\/?/, "").split("/").filter(Boolean).map((part) => decodeURIComponent(part));
+  try {
+    if (!parts.length) {
+      if (request.method === "GET") return json({ projects: await listProjects(db, scope) });
+      if (request.method === "POST") {
+        const created = await createProject(db, scope, { name: body?.name, instructions: body?.instructions });
+        return created.ok ? json({ project: created.project }, 201) : json({ error: created.error }, created.status);
+      }
+      return json({ error: "Method not allowed." }, 405);
+    }
+    const projectId = parts[0];
+    if (parts.length === 1) {
+      if (request.method === "GET") {
+        const project = await getProject(db, scope, projectId);
+        if (!project) return json({ error: "Not found." }, 404);
+        const [files, threads] = await Promise.all([
+          listProjectFiles(db, scope, projectId),
+          listThreadsWithProjects(db, scope, projectId, 100),
+        ]);
+        return json({ project, files, threads });
+      }
+      if (request.method === "PUT" || request.method === "PATCH") {
+        const updated = await updateProject(db, scope, projectId, { name: body?.name, instructions: body?.instructions });
+        return updated.ok ? json({ project: updated.project }) : json({ error: updated.error }, updated.status);
+      }
+      if (request.method === "DELETE") {
+        const removed = await deleteProject(db, scope, projectId);
+        return removed ? json({ deleted: projectId }) : json({ error: "Not found." }, 404);
+      }
+      return json({ error: "Method not allowed." }, 405);
+    }
+    if (parts[1] === "files") {
+      if (parts.length === 2 && request.method === "GET") {
+        if (!(await getProject(db, scope, projectId))) return json({ error: "Not found." }, 404);
+        return json({ files: await listProjectFiles(db, scope, projectId) });
+      }
+      if (parts.length === 2 && request.method === "POST") {
+        const added = await addProjectFile(db, scope, projectId, { name: body?.name, content: body?.content });
+        return added.ok ? json({ file: added.file }, 201) : json({ error: added.error }, added.status);
+      }
+      if (parts.length === 3 && request.method === "DELETE") {
+        const removed = await deleteProjectFile(db, scope, projectId, parts[2]);
+        return removed ? json({ deleted: parts[2] }) : json({ error: "Not found." }, 404);
+      }
+    }
+    return json({ error: "Not found." }, 404);
+  } catch {
+    return json({ error: "Projects are unavailable right now. Try again in a moment." }, 500);
+  }
+}
+
+/** Custom instructions: what Henad and Nous should know about you and how to reply. */
+async function handleInstructions(
+  request: Request,
+  env: AgentEnv,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB) return json({ error: "Not configured." }, 503);
+  const identity = await identityFor(request, env);
+  if (!identity.signedIn) {
+    if (request.method === "GET") return json({ signed_in: false, instructions: null });
+    return json({ error: "Create a free account to save custom instructions.", signup_required: true }, 401);
+  }
+  const db = env.WORKSPACES_DB;
+  try {
+    if (request.method === "GET") return json({ signed_in: true, instructions: await getInstructions(db, identity.scope) });
+    if (request.method === "PUT" || request.method === "POST") {
+      const saved = await saveInstructions(db, identity.scope, {
+        about: body?.about,
+        style: body?.style,
+        enabled: body?.enabled,
+      });
+      return json({ signed_in: true, instructions: saved });
+    }
+    if (request.method === "DELETE") {
+      await clearInstructions(db, identity.scope);
+      return json({ cleared: true });
+    }
+    return json({ error: "Method not allowed." }, 405);
+  } catch {
+    return json({ error: "Custom instructions are unavailable right now." }, 500);
+  }
 }

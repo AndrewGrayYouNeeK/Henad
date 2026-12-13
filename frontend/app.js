@@ -1656,6 +1656,10 @@ async function askLive(question, options) {
   }
   if (payload.after_dark) delete payload.talk;
   if (window.henadAbilities) Object.assign(payload, window.henadAbilities.takeChatExtras());
+  // Projects / web search toggle (features.js): project_id for a new chat, etc.
+  if (window.henadFeatures && typeof window.henadFeatures.chatExtras === "function") {
+    Object.assign(payload, window.henadFeatures.chatExtras());
+  }
   const history = chatHistoryPayload();
   if (history.length) payload.history = history;
   if (currentThreadId) payload.thread_id = currentThreadId;
@@ -6651,6 +6655,11 @@ async function openSavedChat(entry) {
     if (log) log.replaceChildren();
     currentThreadId = entry.id;
     setChatMode("normal");
+    document.dispatchEvent(
+      new CustomEvent("henad:chat-opened", {
+        detail: { id: entry.id, project_id: (data.thread && data.thread.project_id) || null },
+      })
+    );
     // A saved Both answer is: her opener (right after the question), Henad's
     // answer, then maybe her note. Rebuild it in the same stacked layout.
     let saved = null;
@@ -6731,6 +6740,7 @@ function renderChatHistory(filterText) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "history-item";
+      if (row.id) button.dataset.threadId = row.id;
       if (row.id && row.id === currentThreadId) button.setAttribute("aria-current", "true");
       button.textContent = row.title;
       button.addEventListener("click", () => {
@@ -6748,6 +6758,7 @@ function startNewChat() {
   currentThreadId = null;
   showToolView("chat");
   syncHasChatClass();
+  document.dispatchEvent(new CustomEvent("henad:new-chat"));
   const search = document.getElementById("history-search");
   renderChatHistory(search ? search.value : "");
   const input = document.getElementById("chat-input");
@@ -7671,6 +7682,28 @@ function exitPreview() {
 
 const previewExit = document.getElementById("preview-exit");
 if (previewExit) previewExit.addEventListener("click", exitPreview);
+
+/* Small bridge for features.js / canvas.js (Projects, search, research, Canvas). */
+window.henadChat = {
+  fetchJson,
+  addMessage,
+  addReply,
+  showSources,
+  handleQuestion,
+  startNewChat,
+  openSavedChat,
+  refreshHistory: refreshRemoteChatHistory,
+  renderHistory: renderChatHistory,
+  currentThreadId: () => currentThreadId,
+  setThreadId: (id) => {
+    currentThreadId = typeof id === "string" && id ? id : null;
+  },
+  closePlusMenu: () => closePlusMenu(),
+  showChat: () => {
+    showToolView("chat");
+    syncHasChatClass();
+  },
+};
 
 window.henadPreview = {
   enter: enterPreview,
