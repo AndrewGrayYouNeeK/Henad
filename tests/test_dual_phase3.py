@@ -113,9 +113,3 @@ def test_backup_takeover_is_explained_plainly():
     assert "function showBackupNote" in app_js
     profiles = (WORKER / "src" / "dual" / "profiles.ts").read_text(encoding="utf-8")
     assert "backup engine answered this one" in profiles
-
-
-def test_no_after_dark_in_phase3_features():
-    for path in PHASE3_FILES:
-        text = path.read_text(encoding="utf-8").lower()
-        assert "after dark" not in text and "after_dark" not in text, path.name

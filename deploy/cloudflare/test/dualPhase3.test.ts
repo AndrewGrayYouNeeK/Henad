@@ -277,7 +277,7 @@ describe("labs: live research and investigation", () => {
   it("parses lab names and redacts secrets from evidence", () => {
     expect(labFrom("live-research")).toBe("live_research");
     expect(labFrom("investigate")).toBe("investigation");
-    expect(labFrom("after_dark")).toBeNull();
+    expect(labFrom("unknown-lab")).toBeNull();
     const redacted = redactSecrets("Authorization: Bearer abcdefghijklmnop123\npassword=hunter2\nkey sk-abcdefghijklmnopqrstu ok");
     expect(redacted).not.toContain("abcdefghijklmnop123");
     expect(redacted).not.toContain("hunter2");

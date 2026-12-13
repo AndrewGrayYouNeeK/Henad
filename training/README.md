@@ -132,7 +132,7 @@ python3 training/tools/validate_dataset.py training/henad_chat.jsonl
 python3 training/tools/validate_dataset.py training/nous_chat.jsonl
 python3 training/tools/validate_joint.py
 ```
-They check format, the matching system prompt, the canonical creator answer, adult/after-dark terms, model/provider leaks in assistant answers, and anything that looks like a secret.
+They check format, the matching system prompt, the canonical creator answer, adult terms, model/provider leaks in assistant answers, and anything that looks like a secret.
 
 Rules for examples: short and spoken-friendly, honest when unsure, with humor only inside a real answer (never a labeled or unprompted joke), controversial topics from every side with named sources, no hidden reasoning, no secrets, no live weather or prices made up. Serious topics get kindness first.
 
