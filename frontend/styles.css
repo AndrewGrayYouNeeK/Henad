@@ -1904,7 +1904,7 @@ body:not(.has-chat) .chat-stage {
   justify-content: flex-start;
 }
 
-/* Grok/ChatGPT-style single composer box: text on top, tools below. */
+/* Single composer box: text on top, tools below. */
 .chat-form.composer {
   gap: 0;
   padding: 10px 12px 8px;

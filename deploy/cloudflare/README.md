@@ -119,7 +119,7 @@ Both hosts load a short shared block, "## Durable Conversation Memory", at the s
 
 - **Side by side** (`frontend/dual-lab.js`): every two-host answer gets a *Side by side* button. It shows Henad™ (amber) and Nous (rose) in two columns, with a switch between *Two independent answers* and *One answer (synthesis)*, a sources and evidence panel, and confidence and uncertainty meters for each answer.
 - **Three ways to think**: Independent, Challenge and Synthesis. Challenge is the engine's `debate`; `collaborative` is the *Challenge + build* variant.
-- **Meters** (`POST /agent/dual/meters`, public, no AI call): each meter is low, medium or high (never a percentage) and comes with the reason for that level.
+- **Meters** (`POST /agent/dual/meters`, account required, no AI call): each meter is low, medium or high (never a percentage) and comes with the reason for that level.
 - **Third Opinion** (`POST /agent/dual/evaluate`, account required): a separate reviewer that sees the answers as A and B in random order. Any sentence that picks a winner is dropped, and `winner_declared` is always false. It makes at most one lite call per pair of answers, and the result is cached in `dual_compare_cache` under an `eval_` key.
 - **Labs** (`dual_lab` on `/agent/chat`):
   - `live_research` forces web search for both hosts.
