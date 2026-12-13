@@ -194,9 +194,9 @@ curl -sS -X POST https://henad.youneek.dev/live/ask \
         answer <code>401</code> without one.
       </p>
       <ul>
-        <li><code>GET /agent/dual/profiles</code> (public): both host profiles and the three ways to think
+        <li><code>GET /agent/dual/profiles</code> (account required): both host profiles and the three ways to think
           (Independent, Challenge, Synthesis) mapped onto the engine modes.</li>
-        <li><code>POST /agent/dual/meters</code> (public, no AI call): confidence and uncertainty levels
+        <li><code>POST /agent/dual/meters</code> (account required, no AI call): confidence and uncertainty levels
           (low / medium / high, never percentages) for two answers, each with the reason behind it.</li>
         <li><code>POST /agent/dual/evaluate</code> (free, account required): Third Opinion, a separate
           reviewer of both answers' reasoning, assumptions and evidence. <code>winner_declared</code> is always false.</li>
