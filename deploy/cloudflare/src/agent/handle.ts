@@ -243,9 +243,11 @@ export type AgentEnv = AiQuotaEnv & VisionEnv & {
 };
 
 function json(body: unknown, status = 200): Response {
+  // Agent replies are per account (chat history, memory, projects), so no
+  // browser or edge cache may keep one and hand it to the next visitor.
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8" },
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store, private" },
   });
 }
 
@@ -1324,6 +1326,13 @@ async function handleMemory(
   return json({ error: "Method not allowed." }, 405);
 }
 
+function chatsSignedOut(): Response {
+  return new Response(JSON.stringify({ detail: "Sign in to continue.", auth_required: true, threads: [] }), {
+    status: 401,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store, private" },
+  });
+}
+
 async function handleChats(
   request: Request,
   env: AgentEnv,
@@ -1334,6 +1343,10 @@ async function handleChats(
     return json({ error: "Chat store is not configured." }, 503);
   }
   const identity = await identityFor(request, env);
+  // Saved chats belong to an account. Signed out there is no history to
+  // show: never fall back to an IP-scoped or shared list (defence in depth;
+  // the front door already 401s /agent/chats without a session).
+  if (!identity.signedIn) return chatsSignedOut();
   const db = env.WORKSPACES_DB;
   const rest = path.replace(/^\/agent\/chats\/?/, "");
 

@@ -4933,6 +4933,8 @@ function refreshAuthModal() {
     button.textContent = "Log in";
     renderAfterDarkToggle();
   }
+  // Chat history follows the account (cleared on sign-out or a switch).
+  syncChatHistoryAccount();
   // training.js re-checks owner powers with the server.
   window.dispatchEvent(new Event("henad:account"));
 }
@@ -5316,7 +5318,34 @@ function watchTraining() {
 
 /* ----------------------------------------------------------- tool registry */
 
-const HISTORY_KEY = "neuralForgeChatHistory";
+// Saved-chat cache is per account (chat-history-store.js); signed out it
+// holds only this visit's chats in memory.
+const chatHistory = (() => {
+  const lib = typeof window !== "undefined" && window.HenadChatHistory;
+  let storage = null;
+  try {
+    storage = window.localStorage;
+  } catch {
+    storage = null;
+  }
+  if (lib) return lib.createChatHistory({ storage });
+  let memory = [];
+  return {
+    load: (account) => (account ? [] : memory.slice()),
+    save: (account, entries) => {
+      if (!account) memory = (entries || []).slice(0, 40);
+    },
+    remember: (account, entry) => {
+      if (!account && entry && entry.title) memory = [entry, ...memory].slice(0, 40);
+      return account ? [] : memory.slice();
+    },
+    clearAll: () => {
+      memory = [];
+    },
+    removeLegacy: () => {},
+    acceptRemote: () => null,
+  };
+})();
 let currentThreadId = null;
 let remoteChatThreads = null;
 const toolsApi =
@@ -6722,52 +6751,102 @@ function historyBucket(iso) {
 }
 
 function loadChatHistory() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-    return Array.isArray(raw) ? raw : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveChatHistory(entries) {
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(entries.slice(0, 40)));
-  } catch {
-    // History is best-effort when storage is blocked.
-  }
+  return chatHistory.load(state.account);
 }
 
 function rememberChatTurn(question) {
   const title = String(question || "").replace(/\s+/g, " ").trim().slice(0, 80);
   if (!title) return;
-  const entries = loadChatHistory().filter((row) => row && row.title !== title);
-  entries.unshift({
+  chatHistory.remember(state.account, {
     title,
     at: new Date().toISOString(),
     id: currentThreadId || null,
   });
-  saveChatHistory(entries);
+  // A signed-in list comes from the server; keep showing the fresh local row
+  // until the next refresh lands.
+  if (remoteChatThreads && state.account) {
+    remoteChatThreads = [
+      { title, at: new Date().toISOString(), id: currentThreadId || null },
+      ...remoteChatThreads.filter((row) => row && row.title !== title),
+    ];
+  }
   renderChatHistory();
 }
 
+function rerenderChatHistory() {
+  const search = document.getElementById("history-search");
+  renderChatHistory(search ? search.value : "");
+}
+
 async function refreshRemoteChatHistory() {
+  const askedFor = state.account;
+  if (!askedFor) {
+    // Signed out: there is no account history to fetch or show.
+    remoteChatThreads = null;
+    rerenderChatHistory();
+    return;
+  }
   try {
     const data = await fetchJson("/agent/chats");
-    const threads = Array.isArray(data.threads) ? data.threads : [];
-    remoteChatThreads = threads.map((row) => ({
-      id: row.id,
-      title: row.title,
-      at: row.updated_at || row.created_at || new Date().toISOString(),
-    }));
-    saveChatHistory(remoteChatThreads);
-    const search = document.getElementById("history-search");
-    renderChatHistory(search ? search.value : "");
-  } catch {
-    remoteChatThreads = null;
-    const search = document.getElementById("history-search");
-    renderChatHistory(search ? search.value : "");
+    const rows = chatHistory.acceptRemote(data, askedFor, state.account);
+    if (!rows) return; // Account changed (or signed out) while loading.
+    remoteChatThreads = rows;
+    chatHistory.save(state.account, rows);
+  } catch (error) {
+    if (error && error.status === 401) {
+      // The session is gone: never fall back to a cached account list.
+      remoteChatThreads = null;
+      chatHistory.clearAll();
+    } else if (state.account !== askedFor) {
+      return;
+    } else {
+      remoteChatThreads = null;
+    }
   }
+  rerenderChatHistory();
+}
+
+/* Sign-out, session loss or an account switch: drop every trace of the last
+ * account's chats from memory, the sidebar, the open chat and this browser. */
+function clearAccountChatState() {
+  remoteChatThreads = null;
+  currentThreadId = null;
+  chatHistory.clearAll();
+  const log = chatLog();
+  if (log) log.replaceChildren();
+  try {
+    localStorage.removeItem(PERSONAL_MODEL_KEY);
+  } catch {
+    // Storage blocked: nothing saved to clear.
+  }
+  personalModelId = null;
+  try {
+    // Open project, canvas draft and landing hand-off are per tab and per account.
+    sessionStorage.clear();
+  } catch {
+    // Storage blocked: nothing saved to clear.
+  }
+  const search = document.getElementById("history-search");
+  if (search) search.value = "";
+  renderChatHistory();
+  if (typeof syncHasChatClass === "function") syncHasChatClass();
+}
+
+/* Called whenever the signed-in account may have changed. The owner's
+ * preview modes swap state.account without changing who is signed in. */
+function syncChatHistoryAccount() {
+  if (state.preview) {
+    renderChatHistory();
+    return;
+  }
+  const id = (state.account && state.account.id) || null;
+  if (id === (state.chatHistoryAccountId || null)) return;
+  const previous = state.chatHistoryAccountId || null;
+  state.chatHistoryAccountId = id;
+  if (previous) clearAccountChatState();
+  remoteChatThreads = null;
+  renderChatHistory();
+  if (id) void refreshRemoteChatHistory();
 }
 
 async function openSavedChat(entry) {
@@ -6838,7 +6917,7 @@ function renderChatHistory(filterText) {
   const host = document.getElementById("history-groups");
   if (!host) return;
   const needle = String(filterText || "").trim().toLowerCase();
-  let entries = remoteChatThreads || loadChatHistory();
+  let entries = (state.account && remoteChatThreads) || loadChatHistory();
   if (needle) {
     entries = entries.filter((row) => String(row.title || "").toLowerCase().includes(needle));
   }
@@ -6908,6 +6987,8 @@ try {
 } catch {
   // Storage blocked: nothing saved to clear.
 }
+// Older builds kept every account's chat list under one shared key.
+chatHistory.removeLegacy();
 setChatMode("normal");
 renderHostPicker();
 applyCohostName();
@@ -7520,11 +7601,13 @@ document.addEventListener("keydown", (event) => {
 });
 
 document.getElementById("sign-out-btn").addEventListener("click", async () => {
+  clearAccountChatState();
   try {
     await fetchJson("/auth/logout", { method: "POST" });
   } catch (error) {
     reportError(error);
   }
+  state.account = null;
   window.location.assign("/");
 });
 
@@ -7938,6 +8021,8 @@ function onSessionLost() {
   if (isGuest()) return;
   if (!document.body.classList.contains("auth-in")) return;
   state.account = null;
+  clearAccountChatState();
+  syncChatHistoryAccount();
   openGate("login");
 }
 
@@ -8238,11 +8323,13 @@ document.getElementById("gate-recovery-done").addEventListener("click", () => {
   if (next) next();
 });
 document.getElementById("gate-sign-out").addEventListener("click", async () => {
+  clearAccountChatState();
   try {
     await fetchJson("/auth/logout", { method: "POST" });
   } catch {
     // Leaving anyway.
   }
+  state.account = null;
   window.location.assign("/");
 });
 document.getElementById("security-add-passkey").addEventListener(
