@@ -1,4 +1,4 @@
-/* Henad ChatGPT-style features, part 2: Web search toggle, image creation
+/* Henad features, part 2: Web search toggle, image creation
  * (with your gallery) and Deep research reports with numbered citations.
  * Uses window.henadFeatures (features.js) for the + menu and dialogs and
  * window.henadChat (app.js) to post into the chat.

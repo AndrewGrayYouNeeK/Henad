@@ -1,4 +1,4 @@
-/* Henad ChatGPT-style features, part 3: Canvas. A side panel (full screen on
+/* Henad features, part 3: Canvas. A side panel (full screen on
  * phones) for documents and code that you edit directly while Henad or Nous
  * revise the whole thing or just the part you select. Every change keeps a
  * version, so Undo always works. Saved per account; signed-out visitors can

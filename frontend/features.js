@@ -1,4 +1,4 @@
-/* Henad ChatGPT-style features, part 1: Projects, chat search, custom
+/* Henad features, part 1: Projects, chat search, custom
  * instructions and a memory manager. Everything is per signed-in account
  * (the Worker filters every row by the caller's scope). Entry points live in
  * the composer's + menu and the sidebar; app.js exposes window.henadChat.
