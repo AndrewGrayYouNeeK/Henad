@@ -131,7 +131,10 @@ def test_talking_shapes_always_visible_on_every_host_reply():
     assert "if (!analyser) return 0;" not in app
     # Reduced motion: animations off.
     reduced = css.split("@keyframes vm-nous-orbit", 1)[1]
-    assert "prefers-reduced-motion: reduce" in reduced and "animation: none !important" in reduced
+    assert (
+        "prefers-reduced-motion: reduce" in reduced
+        and "animation: none !important" in reduced
+    )
     # Cache-bust bumped for changed assets.
     assert "app.js?v=shapes-1" in html and "styles.css?v=shapes-1" in html
 
