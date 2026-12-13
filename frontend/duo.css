@@ -37,6 +37,7 @@
   box-shadow: 0 0 10px rgba(160, 100, 255, 0.28);
 }
 .host-card.is-talking .host-avatar-cohost,
+.host-card.is-speaking .host-avatar-cohost,
 body.talk-cohost .host-avatar-cohost {
   box-shadow: 0 0 12px rgba(170, 110, 255, 0.75);
 }

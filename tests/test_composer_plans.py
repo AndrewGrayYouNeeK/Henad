@@ -94,14 +94,46 @@ def test_speaking_meter_is_per_host_and_analyser_driven():
     app = _read("app.js")
     player = _read("overlap-player.js")
     css = _read("styles.css")
-    assert "voice-meter-${hostId}" in app and "voice-meter-shape" in app
+    assert "voice-meter-${id}" in app and "voice-meter-shape" in app
     assert "createAnalyser" in player and "analyserFor" in player
     assert "createMediaElementSource" in app
     assert "getByteTimeDomainData" in app and "getByteFrequencyData" in app
     assert "prefersReducedMotion" in app
     assert ".voice-meter-henad" in css and "#f0c27a" in css  # Henad amber diamond
     assert ".voice-meter-cohost" in css and "#e8a0b8" in css  # Nous rose ring
-    assert ".host-card.is-talking .voice-meter" in css
+    assert ".is-talking .voice-meter-henad.is-synth" in css
+
+
+def test_talking_shapes_always_visible_on_every_host_reply():
+    import re
+
+    app = _read("app.js")
+    css = _read("styles.css")
+    html = _read("index.html")
+    # Shape box is visible at rest (no display: none) and bigger than the old 11-13px.
+    meter_rule = css.split(".voice-meter {", 1)[1].split("}", 1)[0]
+    assert "display: none" not in meter_rule
+    assert "width: 28px" in meter_rule
+    henad = css.split(".voice-meter-henad .voice-meter-shape {", 1)[1].split("}", 1)[0]
+    assert "width: 16px" in henad
+    nous = css.split(".voice-meter-cohost .voice-meter-shape {", 1)[1].split("}", 1)[0]
+    assert "width: 20px" in nous
+    # Plain single-host replies get the host's shape too, and can be marked talking.
+    add_reply = app.split("function addReply(", 1)[1].split("\nfunction ", 1)[0]
+    assert "hostMeter(host)" in add_reply and "host-reply" in add_reply
+    assert ".host-reply.is-talking" in app
+    # Lively motion while replying (is-speaking) or a clip plays without an analyser.
+    assert ".is-speaking .voice-meter-henad .voice-meter-shape" in css
+    assert ".is-speaking .voice-meter-cohost .voice-meter-dot" in css
+    assert '"is-synth"' in app and "@keyframes vm-henad-pulse" in css
+    # meterLevel(null) returns a level object so .toFixed() never crashes.
+    assert re.search(r"if \(!analyser\) return \{ amp: 0, freq: 0 \};", app)
+    assert "if (!analyser) return 0;" not in app
+    # Reduced motion: animations off.
+    reduced = css.split("@keyframes vm-nous-orbit", 1)[1]
+    assert "prefers-reduced-motion: reduce" in reduced and "animation: none !important" in reduced
+    # Cache-bust bumped for changed assets.
+    assert "app.js?v=shapes-1" in html and "styles.css?v=shapes-1" in html
 
 
 def test_train_area_is_calm_and_type_is_smaller():
