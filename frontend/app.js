@@ -3187,7 +3187,7 @@ function isTalkOffControl(target) {
   if (!target || typeof target.closest !== "function") return false;
   return Boolean(
     target.closest(
-      "#talk-toggle, #talk-start-dismiss, #karaoke-follow-voice, .modal-backdrop, #sidebar-toggle, #sidebar, .sidebar-backdrop"
+      "#talk-toggle, #talk-start-dismiss, #karaoke-follow-voice, .modal-backdrop, #sidebar-toggle, #sidebar, .sidebar-backdrop, .feature-dialog, .history-menu, #canvas-panel"
     )
   );
 }
