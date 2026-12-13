@@ -53,7 +53,8 @@
     <link rel="stylesheet" href="/assets/native.css?v=native-1" />
     <link rel="stylesheet" href="/assets/karaoke.css?v=karaoke-1" />
     <link rel="stylesheet" href="/assets/features.css?v=features-3" />
-    <link rel="stylesheet" href="/assets/dual-lab.css?v=dt3-1" />
+    <link rel="stylesheet" href="/assets/dual-lab.css?v=grok-1" />
+    <link rel="stylesheet" href="/assets/layout-grok.css?v=grok-1" />
   </head>
   <body class="auth-pending">
     <a class="skip-link" href="#chat-input">Skip to the chat box</a>
@@ -455,6 +456,7 @@
               <button type="button" class="profile-menu-item" id="profile-sign-out" role="menuitem">Sign out</button>
             </div>
           </div>
+          <footer class="site-legal app-legal">Henad™ · YouNeeK™ · © 2026 Andrew Gray</footer>
         </div>
       </aside>
 
@@ -469,7 +471,8 @@
 
           <div id="guest-banner" class="guest-banner" role="status" hidden>
             <span id="guest-banner-text">You&rsquo;re trying Henad as a guest.</span>
-            <button type="button" class="btn primary btn-small" id="guest-banner-signup">Create a free account</button>
+            <button type="button" class="btn primary btn-small" id="guest-banner-signup">Sign up free</button>
+            <button type="button" class="guest-banner-dismiss" id="guest-banner-dismiss" aria-label="Dismiss guest banner" title="Dismiss">✕</button>
           </div>
           <div id="guest-prompt" class="guest-prompt" role="dialog" aria-labelledby="guest-prompt-title" hidden>
             <h2 id="guest-prompt-title">You&rsquo;ve used your 3 free messages</h2>
@@ -483,7 +486,6 @@
 
           <div class="chat-stage" id="chat-stage">
             <div class="empty-greeting" id="empty-greeting">
-              <img class="hn-mark hn-mark-hero" src="/assets/brand/hn-monogram.webp" width="822" height="651" alt="" />
               <p class="hn-names"><span class="hn-names-henad">Henad™</span> <span class="hn-names-amp">&amp;</span> <span class="hn-names-nous">Nous</span></p>
               <p class="greeting-line" id="greeting-line">What do you want to understand?</p>
               <p class="duo-intro" id="duo-intro">
@@ -556,6 +558,47 @@
                   ×
                 </button>
               </div>
+              <div class="composer-meta" id="composer-meta">
+                    <div class="chat-mode-wrap">
+                      <button
+                        id="chat-mode-btn"
+                        class="mode-chip"
+                        type="button"
+                        aria-haspopup="dialog"
+                        aria-expanded="false"
+                        aria-controls="chat-mode-menu"
+                        aria-label="Chat mode, hosts and settings"
+                        title="Chat mode"
+                      >
+                        <span class="mode-chip-dot" aria-hidden="true"></span><span class="mode-chip-label" id="composer-mode-label">Both · Independent</span><span class="mode-chip-caret" aria-hidden="true">▾</span>
+                      </button>
+                      <div id="chat-mode-menu" class="chat-mode-menu" hidden role="dialog" aria-label="Chat mode">
+                        <p class="chat-mode-title">Chat mode</p>
+                        <div id="host-picker" class="host-picker" role="radiogroup" aria-label="Who answers"></div>
+                        <div id="dual-picker-wrap" class="dual-picker-wrap">
+                          <p class="chat-mode-title dual-picker-title">How they think</p>
+                          <div id="dual-picker" class="host-picker dual-picker" role="radiogroup" aria-label="How they think"></div>
+                          <p id="dual-picker-hint" class="dual-picker-hint"></p>
+                        </div>
+                        <button
+                          id="unhinged-toggle"
+                          class="unhinged-switch"
+                          type="button"
+                          role="switch"
+                          aria-checked="false"
+                          aria-label="Unhinged mode"
+                          title="Unhinged is off. Tap to turn it on."
+                        >
+                          <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                          <span class="switch-label">Unhinged off</span>
+                        </button>
+                      </div>
+                    </div>
+                <div class="reply-mode-switch" role="group" aria-label="Reply pace">
+                  <button id="reply-mode-fast" class="reply-mode-option" type="button" aria-pressed="true" title="Fast: two quick answers, Henad first, then Nous">Fast</button>
+                  <button id="reply-mode-expert" class="reply-mode-option" type="button" aria-pressed="false" title="Expert: the fuller dual-host path, longer answers">Expert</button>
+                </div>
+              </div>
               <div class="composer-row">
                 <label class="visually-hidden" for="chat-input">Ask Henad</label>
                 <textarea
@@ -607,51 +650,12 @@
                       </button>
                     </div>
                     </div>
-                    <div class="chat-mode-wrap">
-                      <button
-                        id="chat-mode-btn"
-                        class="icon-btn plus-action-btn"
-                        type="button"
-                        aria-haspopup="dialog"
-                        aria-expanded="false"
-                        aria-controls="chat-mode-menu"
-                        aria-label="Chat mode, hosts and settings"
-                        title="Chat mode"
-                      >
-                        <span aria-hidden="true">⚙️</span><span class="plus-action-label">Chat mode &amp; hosts</span>
-                      </button>
-                      <div id="chat-mode-menu" class="chat-mode-menu" hidden role="dialog" aria-label="Chat mode">
-                        <p class="chat-mode-title">Chat mode</p>
-                        <div id="host-picker" class="host-picker" role="radiogroup" aria-label="Who answers"></div>
-                        <div id="dual-picker-wrap" class="dual-picker-wrap">
-                          <p class="chat-mode-title dual-picker-title">How they think</p>
-                          <div id="dual-picker" class="host-picker dual-picker" role="radiogroup" aria-label="How they think"></div>
-                          <p id="dual-picker-hint" class="dual-picker-hint"></p>
-                        </div>
-                        <button
-                          id="unhinged-toggle"
-                          class="unhinged-switch"
-                          type="button"
-                          role="switch"
-                          aria-checked="false"
-                          aria-label="Unhinged mode"
-                          title="Unhinged is off. Tap to turn it on."
-                        >
-                          <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-                          <span class="switch-label">Unhinged off</span>
-                        </button>
-                      </div>
-                    </div>
                   </div>
                   <p class="plus-menu-label" id="tools-menu-label">Tools</p>
                   <div id="tools-menu" class="tools-menu tools-menu-inline" role="menu" aria-label="Tools" aria-labelledby="tools-menu-label"></div>
                 </div>
                 </div>
                 <div class="composer-right">
-                <div class="reply-mode-switch" role="group" aria-label="Reply pace">
-                  <button id="reply-mode-fast" class="reply-mode-option" type="button" aria-pressed="true" title="Fast: two quick answers, Henad first, then Nous">Fast</button>
-                  <button id="reply-mode-expert" class="reply-mode-option" type="button" aria-pressed="false" title="Expert: the fuller dual-host path, longer answers">Expert</button>
-                </div>
                 <button
                   id="dictate-btn"
                   class="icon-btn dictate-btn"
@@ -682,6 +686,292 @@
           </div>
 
 
+          <section class="tool-view about-view" id="view-about" data-tool-view="about" hidden>
+            <div class="about-brand">
+              <img class="hn-mark hn-mark-md" src="/assets/brand/hn-monogram.webp" width="822" height="651" alt="Henad™ &amp; Nous" />
+              <p class="about-tag">Perception &amp; Perspective. The architecture of understanding.</p>
+              <p class="about-say">Say it “HEN-add.”</p>
+            </div>
+            <header class="tool-view-head">
+              <h2>About Henad™ and Nous</h2>
+              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
+            </header>
+          <section class="hero" id="welcome" aria-labelledby="welcome-heading">
+            <h1 id="welcome-heading">
+              Two minds. Three ways to think.
+              <span class="hero-lead">One deeper understanding.</span>
+            </h1>
+            <p class="hero-copy">
+              Ask Henad™ and Nous in plain English, forecast your series, and
+              use live data and training tools. Guests get 3 free text
+              messages; after that a free account keeps text free.
+            </p>
+            <div class="hero-cta">
+              <button class="btn primary back-to-chat" type="button" data-view="chat">Try it free</button>
+              <button class="btn secondary" type="button" id="hero-signup-btn">
+                Sign up
+              </button>
+            </div>
+            <p class="hero-pricing-note">
+              Try 3 free text messages as a guest. A free account keeps text free; Henad Plus ($9/month) adds Henad's voice.
+            </p>
+          </section>
+
+          <section class="capabilities" id="capabilities" aria-labelledby="capabilities-heading">
+            <h2 id="capabilities-heading">What Henad can do</h2>
+            <ul class="capability-list">
+              <li>
+                <strong>Forecast any number series</strong>
+                with confidence ranges and recent accuracy.
+              </li>
+              <li>
+                <strong>Train on your own CSV</strong>
+                in one click in a private workspace.
+              </li>
+              <li>
+                <strong>Read charts and images</strong>
+                — attach a screenshot or photo and Henad describes it,
+                pulls the numbers into a series, and forecasts what comes next.
+              </li>
+              <li>
+                <strong>Live answers</strong>
+                for weather, market prices, space, and the moon.
+              </li>
+              <li>
+                <strong>Ask in plain English</strong>
+                via the chat agent — it calls tools when it needs facts.
+              </li>
+              <li>
+                <strong>Backtested accuracy</strong>
+                versus simple baselines.
+              </li>
+              <li>
+                <strong>Talk hands-free</strong>
+                in voice with Talk mode.
+              </li>
+              <li>
+                <strong>Developer API</strong>
+                — see the <a href="/docs">API docs</a>.
+              </li>
+            </ul>
+          </section>
+
+          <section class="pricing" id="pricing" aria-labelledby="pricing-heading">
+            <h2 id="pricing-heading">What's free, and what's in Henad Plus and Pro</h2>
+            <ul>
+              <li>
+                <strong>Chat is free: 3 guest messages, then a free account.</strong>
+                Type a question on the homepage and send it as a guest, or
+                create a free account to keep going. Sample models and some
+                live-data API endpoints can be used without signing in.
+              </li>
+              <li>
+                <strong>Training</strong>
+                needs a free account and stays under published caps.
+              </li>
+              <li>
+                <strong>Henad Plus is $9 a month</strong>
+                and includes Henad's voice: 60,000 characters of listening every
+                month, about 65 minutes. <strong>Henad Pro is $19 a month</strong>
+                with 150,000 characters every month. Plus also exports a Debate or
+                Synthesis as a polished, shareable report (PDF or Markdown,
+                plus a copyable link) with both hosts’ positions and where
+                they agree and diverge. There are no packs or add-ons. A free
+                account starts with a small allowance of Henad's voice. Subscribe on this
+                website and cancel any time.
+              </li>
+            </ul>
+          </section>
+
+          <section
+            class="tools-roadmap"
+            id="tools-roadmap"
+            aria-labelledby="tools-roadmap-heading"
+          >
+            <h2 id="tools-roadmap-heading">Tools &amp; Roadmap</h2>
+            <p class="tools-roadmap-lead">
+              What is live today, what we are building next, and what is coming
+              later — statuses stay in sync with the Tools list.
+            </p>
+            <div id="tools-roadmap-list" class="tools-roadmap-list"></div>
+          </section>
+
+            <section class="contact" id="contact" aria-labelledby="contact-heading">
+              <h2 id="contact-heading">Contact</h2>
+              <p><a href="mailto:andrewgray@youneek.xyz">andrewgray@youneek.xyz</a></p>
+            </section>
+          </section>
+
+          <!-- Tool panels (driven by TOOL_REGISTRY) -->
+          
+
+          
+
+          
+
+          
+
+          
+
+          <section class="tool-view" id="view-multimodal" data-tool-view="multimodal" hidden>
+            <header class="tool-view-head">
+              <h2>Images &amp; charts</h2>
+              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
+            </header>
+            <p class="hint">
+              Attach a chart screenshot, a table, or a photo in chat with 🖼, paste it,
+              or drag it onto the chat box. Henad describes it, reads chart
+              numbers into a series, and draws a quick forecast you can download or
+              train on.
+            </p>
+            <p id="multimodal-allowance" class="hint"></p>
+            <div class="message-actions">
+              <button id="multimodal-attach" class="btn primary btn-small" type="button">
+                Attach an image
+              </button>
+            </div>
+          </section>
+
+          
+
+          
+
+          
+
+          
+
+          
+
+          
+
+          
+
+          
+
+          <section class="tool-view" id="view-live" data-tool-view="live" hidden>
+            <header class="tool-view-head">
+              <h2>Live data</h2>
+              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
+            </header>
+            <p class="hint">Weather, markets, crypto, moon, and near-Earth space — ask in chat or tap a chip.</p>
+            <div class="chip-row">
+              <button class="chip" type="button" data-question="What's the weather in New York right now?">
+                Weather right now
+              </button>
+              <button class="chip" type="button" data-question="What's bitcoin at right now?">
+                Bitcoin price
+              </button>
+              <button class="chip" type="button" data-question="Moon phase">
+                Moon phase
+              </button>
+            </div>
+          </section>
+
+          <section class="tool-view" id="view-voice" data-tool-view="voice" hidden>
+            <header class="tool-view-head">
+              <h2>Talk &amp; voice</h2>
+              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
+            </header>
+            <details class="side-panel" id="voice-panel" open>
+              <summary>Voice &amp; plans</summary>
+              <div class="side-panel-body">
+                <p class="hint">
+                  Reading the chat in text is always free. Henad's voice comes with
+                  Henad Plus or Henad Pro: subscribe once and it just works.
+                </p>
+                <h3>Choose a voice</h3>
+                <div class="voice-picker" data-voice-picker role="radiogroup" aria-label="Voice"></div>
+                <div id="voice-status-grid" class="status-grid"></div>
+                <p id="voice-message" class="hint" aria-live="polite"></p>
+                <div id="voice-plan" class="starter-list"></div>
+                <h3>Recent Henad voice usage</h3>
+                <ul id="voice-usage-list" class="side-list"></ul>
+              </div>
+            </details>
+          </section>
+
+          <section class="tool-view" id="view-memory" data-tool-view="memory" hidden>
+            <header class="tool-view-head">
+              <h2>Memory</h2>
+              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
+            </header>
+            <p class="hint">
+              Facts and preferences the chat keeps for you (units, location, favorite series).
+              Ask in chat to remember something, or clear them here. Owner and signed-in
+              accounts keep a stable bucket; visitors are keyed by network.
+            </p>
+            <p id="memory-scope-note" class="hint" aria-live="polite"></p>
+            <ul id="memory-list" class="side-list"></ul>
+            <p id="memory-empty" class="hint" hidden>No saved preferences yet.</p>
+            <div class="chip-row">
+              <button class="btn secondary btn-small" type="button" id="memory-refresh">
+                Refresh
+              </button>
+              <button class="btn secondary btn-small" type="button" id="memory-clear">
+                Clear all memory
+              </button>
+            </div>
+
+            <h3>Saved scenarios</h3>
+            <p class="hint">
+              Name a forecast or question to replay later. Ask in chat to save one, or use the form below.
+            </p>
+            <form id="scenario-save-form" class="scenario-save-form">
+              <label class="visually-hidden" for="scenario-name">Scenario name</label>
+              <input id="scenario-name" name="name" type="text" maxlength="80" placeholder="Name" required />
+              <label class="visually-hidden" for="scenario-question">Question</label>
+              <input
+                id="scenario-question"
+                name="question"
+                type="text"
+                maxlength="500"
+                placeholder="Question to re-run"
+                required
+              />
+              <label class="visually-hidden" for="scenario-series">Series</label>
+              <input
+                id="scenario-series"
+                name="series"
+                type="text"
+                maxlength="64"
+                placeholder="Series id (optional, e.g. weather)"
+              />
+              <button class="btn secondary btn-small" type="submit">Save scenario</button>
+            </form>
+            <p id="scenario-note" class="hint" aria-live="polite"></p>
+            <ul id="scenario-list" class="side-list"></ul>
+            <p id="scenario-empty" class="hint" hidden>No saved scenarios yet.</p>
+          </section>
+
+          
+
+          
+
+          <section class="tool-view" id="view-coming-soon" data-tool-view="coming-soon" hidden>
+            <header class="tool-view-head">
+              <h2 id="coming-soon-title">Coming soon</h2>
+              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
+            </header>
+            <p class="hint" id="coming-soon-body">
+              This tool is on the roadmap. Chat and the live tools stay available meanwhile.
+            </p>
+          </section>
+        </main>
+      </div>
+
+      <aside class="panel-right" id="panel-right" aria-label="Tools and workspace">
+        <div class="panel-right-head">
+          <h2>Tools</h2>
+          <button
+            id="panel-right-close"
+            class="sidebar-close panel-right-close"
+            type="button"
+            aria-label="Close tools panel"
+          >
+            ✕
+          </button>
+        </div>
+        <p class="hint panel-right-hint">Forecast, simulate, analyze and train. Close with ✕, Esc or the ] key.</p>
           <section class="workspace-board" id="workspace-board" aria-label="Workspace">
             <div class="workspace-tablist" id="workspace-tabs" role="tablist" aria-label="Workspace">
               <button type="button" class="workspace-tab" role="tab" id="ws-tab-forecast" data-tab="forecast" aria-controls="ws-panel-forecast" aria-selected="true" tabindex="0">Forecast</button>
@@ -1335,294 +1625,8 @@
               </div>
             </div>
           </section>
-
-          <section class="tool-view about-view" id="view-about" data-tool-view="about" hidden>
-            <div class="about-brand">
-              <img class="hn-mark hn-mark-md" src="/assets/brand/hn-monogram.webp" width="822" height="651" alt="Henad™ &amp; Nous" />
-              <p class="about-tag">Perception &amp; Perspective. The architecture of understanding.</p>
-              <p class="about-say">Say it “HEN-add.”</p>
-            </div>
-            <header class="tool-view-head">
-              <h2>About Henad™ and Nous</h2>
-              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
-            </header>
-          <section class="hero" id="welcome" aria-labelledby="welcome-heading">
-            <h1 id="welcome-heading">
-              Two minds. Three ways to think.
-              <span class="hero-lead">One deeper understanding.</span>
-            </h1>
-            <p class="hero-copy">
-              Ask Henad™ and Nous in plain English, forecast your series, and
-              use live data and training tools. Guests get 3 free text
-              messages; after that a free account keeps text free.
-            </p>
-            <div class="hero-cta">
-              <button class="btn primary back-to-chat" type="button" data-view="chat">Try it free</button>
-              <button class="btn secondary" type="button" id="hero-signup-btn">
-                Sign up
-              </button>
-            </div>
-            <p class="hero-pricing-note">
-              Try 3 free text messages as a guest. A free account keeps text free; Henad Plus ($9/month) adds Henad's voice.
-            </p>
-          </section>
-
-          <section class="capabilities" id="capabilities" aria-labelledby="capabilities-heading">
-            <h2 id="capabilities-heading">What Henad can do</h2>
-            <ul class="capability-list">
-              <li>
-                <strong>Forecast any number series</strong>
-                with confidence ranges and recent accuracy.
-              </li>
-              <li>
-                <strong>Train on your own CSV</strong>
-                in one click in a private workspace.
-              </li>
-              <li>
-                <strong>Read charts and images</strong>
-                — attach a screenshot or photo and Henad describes it,
-                pulls the numbers into a series, and forecasts what comes next.
-              </li>
-              <li>
-                <strong>Live answers</strong>
-                for weather, market prices, space, and the moon.
-              </li>
-              <li>
-                <strong>Ask in plain English</strong>
-                via the chat agent — it calls tools when it needs facts.
-              </li>
-              <li>
-                <strong>Backtested accuracy</strong>
-                versus simple baselines.
-              </li>
-              <li>
-                <strong>Talk hands-free</strong>
-                in voice with Talk mode.
-              </li>
-              <li>
-                <strong>Developer API</strong>
-                — see the <a href="/docs">API docs</a>.
-              </li>
-            </ul>
-          </section>
-
-          <section class="pricing" id="pricing" aria-labelledby="pricing-heading">
-            <h2 id="pricing-heading">What's free, and what's in Henad Plus and Pro</h2>
-            <ul>
-              <li>
-                <strong>Chat is free: 3 guest messages, then a free account.</strong>
-                Type a question on the homepage and send it as a guest, or
-                create a free account to keep going. Sample models and some
-                live-data API endpoints can be used without signing in.
-              </li>
-              <li>
-                <strong>Training</strong>
-                needs a free account and stays under published caps.
-              </li>
-              <li>
-                <strong>Henad Plus is $9 a month</strong>
-                and includes Henad's voice: 60,000 characters of listening every
-                month, about 65 minutes. <strong>Henad Pro is $19 a month</strong>
-                with 150,000 characters every month. Plus also exports a Debate or
-                Synthesis as a polished, shareable report (PDF or Markdown,
-                plus a copyable link) with both hosts’ positions and where
-                they agree and diverge. There are no packs or add-ons. A free
-                account starts with a small allowance of Henad's voice. Subscribe on this
-                website and cancel any time.
-              </li>
-            </ul>
-          </section>
-
-          <section
-            class="tools-roadmap"
-            id="tools-roadmap"
-            aria-labelledby="tools-roadmap-heading"
-          >
-            <h2 id="tools-roadmap-heading">Tools &amp; Roadmap</h2>
-            <p class="tools-roadmap-lead">
-              What is live today, what we are building next, and what is coming
-              later — statuses stay in sync with the Tools list.
-            </p>
-            <div id="tools-roadmap-list" class="tools-roadmap-list"></div>
-          </section>
-
-            <section class="contact" id="contact" aria-labelledby="contact-heading">
-              <h2 id="contact-heading">Contact</h2>
-              <p><a href="mailto:andrewgray@youneek.xyz">andrewgray@youneek.xyz</a></p>
-            </section>
-          </section>
-
-          <!-- Tool panels (driven by TOOL_REGISTRY) -->
-          
-
-          
-
-          
-
-          
-
-          
-
-          <section class="tool-view" id="view-multimodal" data-tool-view="multimodal" hidden>
-            <header class="tool-view-head">
-              <h2>Images &amp; charts</h2>
-              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
-            </header>
-            <p class="hint">
-              Attach a chart screenshot, a table, or a photo in chat with 🖼, paste it,
-              or drag it onto the chat box. Henad describes it, reads chart
-              numbers into a series, and draws a quick forecast you can download or
-              train on.
-            </p>
-            <p id="multimodal-allowance" class="hint"></p>
-            <div class="message-actions">
-              <button id="multimodal-attach" class="btn primary btn-small" type="button">
-                Attach an image
-              </button>
-            </div>
-          </section>
-
-          
-
-          
-
-          
-
-          
-
-          
-
-          
-
-          
-
-          
-
-          <section class="tool-view" id="view-live" data-tool-view="live" hidden>
-            <header class="tool-view-head">
-              <h2>Live data</h2>
-              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
-            </header>
-            <p class="hint">Weather, markets, crypto, moon, and near-Earth space — ask in chat or tap a chip.</p>
-            <div class="chip-row">
-              <button class="chip" type="button" data-question="What's the weather in New York right now?">
-                Weather right now
-              </button>
-              <button class="chip" type="button" data-question="What's bitcoin at right now?">
-                Bitcoin price
-              </button>
-              <button class="chip" type="button" data-question="Moon phase">
-                Moon phase
-              </button>
-            </div>
-          </section>
-
-          <section class="tool-view" id="view-voice" data-tool-view="voice" hidden>
-            <header class="tool-view-head">
-              <h2>Talk &amp; voice</h2>
-              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
-            </header>
-            <details class="side-panel" id="voice-panel" open>
-              <summary>Voice &amp; plans</summary>
-              <div class="side-panel-body">
-                <p class="hint">
-                  Reading the chat in text is always free. Henad's voice comes with
-                  Henad Plus or Henad Pro: subscribe once and it just works.
-                </p>
-                <h3>Choose a voice</h3>
-                <div class="voice-picker" data-voice-picker role="radiogroup" aria-label="Voice"></div>
-                <div id="voice-status-grid" class="status-grid"></div>
-                <p id="voice-message" class="hint" aria-live="polite"></p>
-                <div id="voice-plan" class="starter-list"></div>
-                <h3>Recent Henad voice usage</h3>
-                <ul id="voice-usage-list" class="side-list"></ul>
-              </div>
-            </details>
-          </section>
-
-          <section class="tool-view" id="view-memory" data-tool-view="memory" hidden>
-            <header class="tool-view-head">
-              <h2>Memory</h2>
-              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
-            </header>
-            <p class="hint">
-              Facts and preferences the chat keeps for you (units, location, favorite series).
-              Ask in chat to remember something, or clear them here. Owner and signed-in
-              accounts keep a stable bucket; visitors are keyed by network.
-            </p>
-            <p id="memory-scope-note" class="hint" aria-live="polite"></p>
-            <ul id="memory-list" class="side-list"></ul>
-            <p id="memory-empty" class="hint" hidden>No saved preferences yet.</p>
-            <div class="chip-row">
-              <button class="btn secondary btn-small" type="button" id="memory-refresh">
-                Refresh
-              </button>
-              <button class="btn secondary btn-small" type="button" id="memory-clear">
-                Clear all memory
-              </button>
-            </div>
-
-            <h3>Saved scenarios</h3>
-            <p class="hint">
-              Name a forecast or question to replay later. Ask in chat to save one, or use the form below.
-            </p>
-            <form id="scenario-save-form" class="scenario-save-form">
-              <label class="visually-hidden" for="scenario-name">Scenario name</label>
-              <input id="scenario-name" name="name" type="text" maxlength="80" placeholder="Name" required />
-              <label class="visually-hidden" for="scenario-question">Question</label>
-              <input
-                id="scenario-question"
-                name="question"
-                type="text"
-                maxlength="500"
-                placeholder="Question to re-run"
-                required
-              />
-              <label class="visually-hidden" for="scenario-series">Series</label>
-              <input
-                id="scenario-series"
-                name="series"
-                type="text"
-                maxlength="64"
-                placeholder="Series id (optional, e.g. weather)"
-              />
-              <button class="btn secondary btn-small" type="submit">Save scenario</button>
-            </form>
-            <p id="scenario-note" class="hint" aria-live="polite"></p>
-            <ul id="scenario-list" class="side-list"></ul>
-            <p id="scenario-empty" class="hint" hidden>No saved scenarios yet.</p>
-          </section>
-
-          
-
-          
-
-          <section class="tool-view" id="view-coming-soon" data-tool-view="coming-soon" hidden>
-            <header class="tool-view-head">
-              <h2 id="coming-soon-title">Coming soon</h2>
-              <button type="button" class="btn secondary back-to-chat" data-view="chat">Back to chat</button>
-            </header>
-            <p class="hint" id="coming-soon-body">
-              This tool is on the roadmap. Chat and the live tools stay available meanwhile.
-            </p>
-          </section>
-        </main>
-        <footer class="site-legal app-legal">Henad™ · YouNeeK™ · © 2026 Andrew Gray</footer>
-      </div>
-
-      <aside class="panel-right" id="panel-right" aria-label="Tools and workspace">
-        <div class="panel-right-head">
-          <h2>Tools &amp; workspace</h2>
-          <button
-            id="panel-right-close"
-            class="sidebar-close panel-right-close"
-            type="button"
-            aria-label="Close tools panel"
-          >
-            ✕
-          </button>
-        </div>
-        <p class="hint">Open a tool, or hide this panel with the Tools button or the ] key.</p>
+        <div class="panel-right-labs" id="panel-right-labs"></div>
+        <p class="sidebar-section-label panel-right-more">More tools</p>
         <nav class="tool-nav panel-right-nav" id="panel-right-nav" aria-label="Tools"></nav>
       </aside>
       <div class="panel-right-backdrop" id="panel-right-backdrop" hidden></div>
@@ -1783,7 +1787,7 @@
     <script src="/assets/overlap-player.js?v=conversation-1"></script>
     <script src="/assets/native-bridge.js?v=native-1"></script>
     <script src="/assets/chat-history-store.js?v=signout-1"></script>
-    <script src="/assets/app.js?v=signout-1"></script>
+    <script src="/assets/app.js?v=grok-1"></script>
     <script src="/assets/mode-demo.js?v=demo-1"></script>
     <script src="/assets/dual.js?v=dt3-1"></script>
     <script src="/assets/compare-export.js?v=dt3-1"></script>
@@ -1793,6 +1797,6 @@
     <script src="/assets/features.js?v=features-3"></script>
     <script src="/assets/studio.js?v=features-3"></script>
     <script src="/assets/canvas.js?v=features-3"></script>
-    <script src="/assets/dual-lab.js?v=dt3-1"></script>
+    <script src="/assets/dual-lab.js?v=grok-1"></script>
   </body>
 </html>

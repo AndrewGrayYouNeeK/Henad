@@ -21,7 +21,10 @@ def test_hn_monogram_is_the_visible_brand_mark() -> None:
         assert 'class="nous-wordmark-visual"' not in page
         assert '<span class="sr-only">Nous</span>' not in page
     assert "/assets/brand/hn-monogram.webp" in html
-    assert html.count('class="hn-mark hn-mark-hero"') == 3
+    # Landing and sign-in keep the hero mark; the empty chat has no picture.
+    assert html.count('class="hn-mark hn-mark-hero"') == 2
+    greeting = html.split('id="empty-greeting"', 1)[1].split('id="chat-log"', 1)[0]
+    assert "hn-mark-hero" not in greeting
     assert html.count('class="hn-names') >= 3
     assert 'id="landing-title"' in html
     assert 'id="empty-greeting"' in html
@@ -104,3 +107,51 @@ def test_workspace_shell_is_served() -> None:
     assert ".workspace-tablist" in css
     assert ".chat-mode-menu" in css
     assert '#main-stage[data-view="chat"] .workspace-board .tool-view' in css
+
+
+def test_grok_style_shell_fits_one_screen_with_tools_in_a_drawer() -> None:
+    html = (FRONTEND / "index.html").read_text(encoding="utf-8")
+    css = (FRONTEND / "layout-grok.css").read_text(encoding="utf-8")
+    js = (FRONTEND / "app.js").read_text(encoding="utf-8")
+    lab = (FRONTEND / "dual-lab.js").read_text(encoding="utf-8")
+    # The layout sheet loads last, after every other stylesheet.
+    links = [
+        line
+        for line in html.splitlines()
+        if 'rel="stylesheet"' in line and "/assets/" in line
+    ]
+    assert "/assets/layout-grok.css" in links[-1]
+    # The workspace board lives in the Tools drawer, not beside the chat.
+    panel = html.split('id="panel-right"', 1)[1].split("</aside>", 1)[0]
+    assert 'id="workspace-board"' in panel
+    main = html.split('id="main-stage"', 1)[1].split("</main>", 1)[0]
+    assert 'id="workspace-board"' not in main
+    # Picking a workspace tool opens the drawer; Esc closes it.
+    assert "function openToolsDrawer" in js
+    assert (
+        js.split("function openWorkspaceTab", 1)[1]
+        .split("\n}", 1)[0]
+        .count("openToolsDrawer()")
+        == 1
+    )
+    assert 'event.key !== "Escape"' in js
+    # One viewport, pinned composer, safe-area padding, no page scroll.
+    assert "100dvh" in css
+    assert "body.auth-in {" in css and "overflow: hidden;" in css
+    assert "env(safe-area-inset-bottom" in css
+    assert "body.panel-right-collapsed .panel-right" in css
+    assert "translateY(105%)" in css  # phone bottom sheet
+    # Mode, hosts and Fast/Expert sit in a compact row above the input.
+    form = html.split('id="chat-form"', 1)[1].split("</form>", 1)[0]
+    meta = form.split('id="composer-meta"', 1)[1].split('class="composer-row"', 1)[0]
+    assert 'id="chat-mode-btn"' in meta
+    assert 'id="reply-mode-fast"' in meta
+    assert 'id="reply-mode-expert"' in meta
+    # Slim, dismissible guest bar; legal line lives in the left menu.
+    assert 'id="guest-banner-dismiss"' in html
+    assert "henadGuestBannerDismissed" in js
+    sidebar = html.split('id="sidebar"', 1)[1].split("</aside>", 1)[0]
+    assert 'class="site-legal app-legal"' in sidebar
+    # The Dual Thinking demo card goes to the Tools drawer, not the empty chat.
+    assert 'getElementById("panel-right-labs")' in lab
+    assert 'id="panel-right-labs"' in panel
