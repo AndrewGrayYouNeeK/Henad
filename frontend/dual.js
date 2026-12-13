@@ -7,10 +7,13 @@
 
   const MODE_KEY = "henadDualMode";
   const MODES = [
-    { key: "independent", label: "Independent", hint: "Two takes, answered separately, neither sees the other's answer." },
-    { key: "debate", label: "Debate", hint: "They see and challenge each other's reasoning." },
-    { key: "synthesis", label: "Synthesis", hint: "Their independent answers are combined into one result. Disagreements are kept." },
-    { key: "collaborative", label: "Collaborative", hint: "They answer blind, then work it out together." },
+    // Three ways to think: Independent (two answers), Challenge (two answers,
+    // cross-examined; the engine's Debate) and Synthesis (one answer).
+    // Collaborative is the Challenge variant that ends by building together.
+    { key: "independent", label: "Independent", hint: "Two answers. Each host answers on their own; neither sees the other's answer." },
+    { key: "debate", label: "Challenge", hint: "Two answers, cross-examined. Locked first takes, then each challenges the other's reasoning." },
+    { key: "synthesis", label: "Synthesis", hint: "One answer. Both independent takes combined into one result; disagreements are kept." },
+    { key: "collaborative", label: "Challenge + build", hint: "Two blind takes, then they challenge each other and build one answer together." },
   ];
   // Andrew's ten modes: presets over the same engine (mirrors src/dual/presets.ts).
   const PRESETS = [
@@ -371,6 +374,14 @@
       const bubble = card.querySelector(".bubble") || card.appendChild(el("div", "bubble"));
       linked(bubble, m.text);
       card.dataset.speech = m.text;
+      if (m.confidence) card.dataset.confidence = m.confidence;
+      if (m.backup && typeof window.henadShowBackupNote === "function") {
+        const who = hostName(hostId);
+        window.henadShowBackupNote(
+          card,
+          who + "'s main engine was busy, so " + who + "'s backup engine wrote this take. Same host, same rules; only the machinery behind the scenes changed.",
+        );
+      }
       const entry = { host: hostId, text: m.text, cue: m.cue || null };
       if (hostId === "henad") spoken.unshift(entry);
       else spoken.push(entry);
@@ -389,6 +400,7 @@
       const hostId = m.speaker === "cohost" ? "cohost" : "henad";
       if (m.type === "FINAL_POSITION") {
         const parent = messageNodes.get(m.reply_to);
+        if (parent && m.confidence) parent.dataset.confidence = m.confidence;
         const line = el("div", "dt-final");
         line.append(el("span", "dt-final-k", "Final position: "), el("i", "", m.text));
         if (m.would_change_mind) line.append(el("span", "dt-final-k", ` · would change my mind: ${m.would_change_mind}`));

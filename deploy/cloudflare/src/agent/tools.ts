@@ -3,6 +3,7 @@
  * Tools never invent live weather or prices.
  */
 
+import { factsForHost, readSharing } from "./memorySharing";
 import type { D1Like } from "../live/ai";
 import { visitorFromCf, wantsCurrentConditions, type CfIncoming, type VisitorGeo } from "../live/geo";
 import { isWeatherAsk, resolveFetchLiveKind } from "../live/kind";
@@ -118,6 +119,8 @@ export type ToolContext = {
   owner?: boolean;
   /** True when the account turned memory off in Settings. */
   memoryOff?: boolean;
+  /** Which host is asking: recall only returns facts shared with that host. */
+  memoryHost?: "henad" | "cohost";
 };
 
 const STARTER_IDS = new Set(["weather", "stocks", "crypto", "near-earth", "lunar"]);
@@ -1682,7 +1685,9 @@ async function runRememberFact(ctx: ToolContext, args: Record<string, unknown>):
 async function runRecallMemory(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult["data"]> {
   if (ctx.memoryOff) return { ok: true, facts: [], text: "Memory is turned off for this account." };
   const { db, scope } = requireMemoryDb(ctx);
-  const facts = await listMemory(db, scope);
+  const allFacts = await listMemory(db, scope);
+  // Memory sharing controls: a host never recalls a fact the person kept from it.
+  const facts = ctx.memoryHost ? factsForHost(allFacts, await readSharing(db, scope), ctx.memoryHost) : allFacts;
   const key = stringArg(args, "key");
   if (key) {
     const normalized = key.trim().toLowerCase().replace(/[\s-]+/g, "_");

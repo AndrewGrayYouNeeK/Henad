@@ -187,6 +187,31 @@ curl -sS -X POST https://henad.youneek.dev/live/ask \
         “Daily limit reached, back tomorrow.” The owner skips the per-visitor
         cap and still counts toward that global cap.
       </p>
+      <h2 id="dual-thinking">Dual Thinking</h2>
+      <p>
+        Henad&trade; and Nous answer on their own; nothing here ever declares a winner.
+        Endpoints marked <em>free, account required</em> need a free signed-in account and
+        answer <code>401</code> without one.
+      </p>
+      <ul>
+        <li><code>GET /agent/dual/profiles</code> (public): both host profiles and the three ways to think
+          (Independent, Challenge, Synthesis) mapped onto the engine modes.</li>
+        <li><code>POST /agent/dual/meters</code> (public, no AI call): confidence and uncertainty levels
+          (low / medium / high, never percentages) for two answers, each with the reason behind it.</li>
+        <li><code>POST /agent/dual/evaluate</code> (free, account required): Third Opinion, a separate
+          reviewer of both answers' reasoning, assumptions and evidence. <code>winner_declared</code> is always false.</li>
+        <li><code>GET/POST /agent/dual/history</code>, <code>PUT/DELETE /agent/dual/history/&lt;id&gt;</code>
+          (free, account required): your saved disagreements and how you resolved them.</li>
+        <li><code>GET/PUT /agent/memory-sharing</code> (free, account required): which saved facts Henad&trade;,
+          Nous, or both may use (<code>both</code>, <code>henad</code>, <code>nous</code>, <code>none</code>).</li>
+        <li><code>POST /agent/chat</code> with <code>"dual_lab": "live_research"</code> or
+          <code>"investigation"</code> (plus optional <code>investigation: {logs, network, environment, screenshot}</code>,
+          with secrets redacted server-side) runs both hosts independently for live research or a technical investigation.</li>
+      </ul>
+      <p>
+        If a host's main engine is busy, that host's backup engine answers and the reply carries
+        <code>backup: true</code> with a plain-language <code>backup_note</code>. The engine is never named.
+      </p>
       <h2 id="auth">Sign-in</h2>
       <p>
         Chat and tool endpoints need a signed-in account. Sign up or log in with

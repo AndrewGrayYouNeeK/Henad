@@ -53,7 +53,11 @@ export type DualMessage = {
   meta: DualMeta;
 };
 
-export type PublicDualMessage = Omit<DualMessage, "meta"> & { meta?: DualMeta };
+export type PublicDualMessage = Omit<DualMessage, "meta"> & {
+  meta?: DualMeta;
+  /** The host's backup engine wrote this turn (the engine is never named). */
+  backup?: boolean;
+};
 
 /**
  * What each host sees, by mode (see also `dual/independent.ts` and the
@@ -170,7 +174,8 @@ export function scrubModelNames(text: string, question = ""): string {
 
 /** What a regular user receives: no meta. The owner also gets model metadata. */
 export function publicMessage(message: DualMessage, owner: boolean): PublicDualMessage {
-  if (owner) return message;
+  const backup = Boolean(message.meta?.fallback_used);
+  if (owner) return backup ? { ...message, backup } : message;
   const { meta: _meta, ...rest } = message;
-  return rest;
+  return backup ? { ...rest, backup } : rest;
 }
