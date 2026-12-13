@@ -1,0 +1,472 @@
+/* Grok-style app shell (Dec 2026).
+ * One screen, no page scroll: the chat column fills 100dvh, the composer
+ * stays pinned at the bottom (safe-area aware), and every tool — including
+ * the Forecast / Simulate / Analyze / Train & Data workspace — lives in the
+ * Tools drawer, which starts closed. Loaded after every other stylesheet. */
+
+:root {
+  --sidebar-width: 248px;
+  --tools-drawer-width: 440px;
+  --soft-border: rgba(255, 255, 255, 0.07);
+  --soft-panel: rgba(255, 255, 255, 0.025);
+  --app-top-gap: 56px;
+}
+
+/* ---------- One viewport, no page scrolling ---------- */
+body.auth-in {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+/* Hidden file pickers after the shell must not add page height. */
+body.auth-in > input[type="file"] { position: fixed; top: 0; left: 0; }
+
+body.auth-in .app-shell {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+body.auth-in .sidebar {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 12px 10px;
+  border-right: 1px solid var(--soft-border);
+}
+body.auth-in .shell {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  transition: margin-right 0.25s ease;
+}
+body.auth-in .chat-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: var(--app-top-gap) clamp(12px, 3vw, 32px) max(12px, env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+}
+/* Replace the old chat + workspace grid with one full-width chat column. */
+body.auth-in .chat-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+body.auth-in .chat-stage {
+  grid-column: auto;
+  grid-row: auto;
+  max-height: none;
+}
+body.auth-in .chat-main > .tool-view { grid-column: auto; grid-row: auto; }
+
+/* Long standalone views (About, Voice, Memory, …) scroll inside the stage. */
+body.auth-in #main-stage[data-view]:not([data-view="chat"]) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+body.auth-in #main-stage[data-view="chat"] .chat-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+}
+body.auth-in .notice:empty { display: none; }
+body.auth-in .notice { margin: 0 auto 6px; max-width: 920px; }
+
+/* Natural order: greeting → log → chips → composer (composer is last). */
+body.auth-in .empty-greeting,
+body.auth-in #chat-log,
+body.auth-in .action-chips,
+body.auth-in .chat-form.composer { order: 0; }
+
+body.auth-in .chat-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+body.auth-in:not(.has-chat) #chat-log:empty { display: none; }
+
+/* ---------- Empty state: no picture, compact, sits high ---------- */
+body.auth-in:not(.has-chat) .empty-greeting {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 8px 6vh;
+  overflow: hidden;
+}
+.empty-greeting .hn-mark-hero,
+.empty-greeting .hn-names { display: none !important; }
+body.auth-in .greeting-line {
+  font-size: clamp(1.45rem, 2.6vw, 2.05rem);
+  line-height: 1.15;
+  text-align: center;
+}
+body.auth-in .duo-intro {
+  margin: 0;
+  font-size: 0.86rem;
+  opacity: 0.85;
+}
+body.auth-in .duo-intro .host-avatar { width: 20px; height: 20px; }
+/* The Dual Thinking demo card never sits in the empty chat any more. */
+.empty-greeting #dl-first-visit { display: none; }
+
+/* Sample chips sit right above the composer. */
+body.auth-in .action-chips {
+  flex: none;
+  margin: 0 auto 10px;
+  max-width: 100%;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+body.auth-in .action-chips .chip {
+  min-height: 34px;
+  padding: 6px 14px;
+  font-size: 0.88rem;
+  border-color: var(--soft-border);
+  background: var(--soft-panel);
+}
+.dl-first-chip { color: #f0c27a; }
+
+/* ---------- Composer: pinned at the bottom ---------- */
+body.auth-in .chat-form.composer,
+body.auth-in:not(.has-chat) .chat-form.composer {
+  position: relative;
+  bottom: auto;
+  flex: none;
+  margin: 0;
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+.composer-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 6px;
+  min-width: 0;
+}
+.composer-meta .chat-mode-wrap { position: relative; flex: 0 1 auto; min-width: 0; }
+.composer-meta .chat-mode-menu {
+  left: 0;
+  bottom: calc(100% + 10px);
+  width: min(300px, calc(100vw - 32px));
+  z-index: 20;
+}
+.composer-meta .chat-mode-menu { max-height: min(62dvh, 560px); overflow-y: auto; }
+.panel-right-close,
+body.auth-in .sidebar-close {
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 12px 4px 10px;
+  border: 1px solid var(--soft-border);
+  border-radius: 999px;
+  background: var(--soft-panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mode-chip:hover,
+.mode-chip[aria-expanded="true"] { background: rgba(255, 255, 255, 0.07); }
+.mode-chip-label { overflow: hidden; text-overflow: ellipsis; }
+.mode-chip-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f59e0b 0 50%, #c084fc 50% 100%);
+}
+.mode-chip-caret { color: var(--muted); font-size: 0.72rem; }
+#chat-mode-btn.mode-chip.is-unhinged { border-color: #ff5a36; }
+.composer-meta .reply-mode-switch {
+  margin-left: auto;
+  border-color: var(--soft-border);
+}
+.composer-meta .reply-mode-option {
+  min-height: 28px;
+  padding: 3px 11px;
+  font-size: 0.8rem;
+}
+.dl-live-chip { flex: none; align-self: center; margin-bottom: 8px; }
+body.auth-in .personal-model-bar { flex: none; }
+
+/* ---------- Slim, dismissible guest bar ---------- */
+body.auth-in .guest-banner {
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: min(920px, 100%);
+  margin: 0 auto 8px;
+  padding: 4px 6px 4px 14px;
+  border: 1px solid var(--soft-border);
+  border-radius: 999px;
+  background: var(--soft-panel);
+  font-size: 0.84rem;
+  line-height: 1.3;
+}
+body.auth-in .guest-banner[hidden] { display: none; }
+#guest-banner-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+body.auth-in .guest-banner .btn-small {
+  flex: none;
+  min-height: 28px;
+  padding: 3px 12px;
+  font-size: 0.8rem;
+}
+.guest-banner-dismiss {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.guest-banner-dismiss:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+body.auth-in .guest-prompt {
+  flex: none;
+  max-width: 920px;
+  margin: 0 auto 10px;
+  max-height: 45dvh;
+  overflow-y: auto;
+}
+
+/* Legal line moved into the left menu foot. */
+.sidebar .app-legal {
+  position: static;
+  padding: 10px 4px 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-align: left;
+}
+
+/* ---------- Top-right Tools button ---------- */
+.panel-right-toggle {
+  top: 12px;
+  right: 14px;
+  z-index: 25;
+  min-height: 36px;
+  border-color: var(--soft-border);
+  background: rgba(20, 21, 26, 0.85);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+body:not(.panel-right-collapsed) .panel-right-toggle[aria-expanded="true"] {
+  background: var(--text);
+  color: #0b0c0f;
+}
+
+/* ---------- Tools drawer (desktop: side drawer) ---------- */
+.panel-right {
+  gap: 18px;
+  padding: 16px 18px 24px;
+  border-left: 1px solid var(--soft-border);
+  overscroll-behavior: contain;
+}
+.panel-right-head h2 { font-size: 1.05rem; letter-spacing: -0.01em; }
+.panel-right-hint { margin: -8px 0 0; font-size: 0.82rem; }
+.panel-right-more { margin: 6px 0 -8px; }
+.panel-right-labs:empty { display: none; }
+
+@media (min-width: 901px) {
+  .panel-right,
+  body.panel-right-collapsed .panel-right {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    width: min(var(--tools-drawer-width), 92vw);
+    flex: none;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    overflow-y: auto;
+    z-index: 30;
+    background: var(--bg-elevated);
+    transition: transform 0.25s ease, visibility 0s linear 0s;
+  }
+  body:not(.panel-right-collapsed) .panel-right {
+    transform: translateX(0);
+    visibility: visible;
+    box-shadow: -24px 0 60px rgba(0, 0, 0, 0.45);
+  }
+  body.panel-right-collapsed .panel-right {
+    transform: translateX(105%);
+    visibility: hidden;
+    box-shadow: none;
+    transition: transform 0.25s ease, visibility 0s linear 0.25s;
+  }
+  /* The open drawer covers the Tools button; the ✕ in the drawer closes it. */
+  body:not(.panel-right-collapsed) .panel-right-toggle { visibility: hidden; }
+}
+/* Wide screens: the open drawer pushes the chat instead of covering it. */
+@media (min-width: 1280px) {
+  body.auth-in:not(.panel-right-collapsed) .shell { margin-right: var(--tools-drawer-width); }
+  body:not(.panel-right-collapsed) .panel-right { box-shadow: none; }
+}
+
+/* Workspace board inside the drawer: no box-in-a-box, roomy sections. */
+.panel-right .workspace-board {
+  flex: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+  min-height: auto;
+  max-height: none;
+}
+.panel-right .workspace-tablist {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  padding: 6px;
+  margin: 0 -6px;
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  flex-wrap: wrap;
+}
+.panel-right .workspace-panels {
+  overflow: visible;
+  max-height: none;
+  padding: 0;
+}
+.panel-right .workspace-board .tool-view {
+  display: flex !important;
+}
+.panel-right .workspace-board [role="tabpanel"][hidden] { display: none !important; }
+.panel-right .workspace-board .workspace-section {
+  padding: 20px 2px;
+  border-top: 1px solid var(--soft-border);
+  gap: 12px;
+}
+.panel-right .workspace-board .workspace-section:first-of-type { border-top: 0; }
+.panel-right .side-panel,
+.panel-right .chart-host,
+.panel-right .output {
+  border-color: var(--soft-border);
+  background: var(--soft-panel);
+}
+.panel-right .tool-nav-btn { border-color: var(--soft-border); }
+.panel-right #dl-first-visit { margin: 0; }
+.panel-right #dl-first-visit .dl-grid { grid-template-columns: 1fr; }
+
+/* Owner "preview as user" banner: keep the shell inside one viewport. */
+body.auth-in .app-shell { box-sizing: border-box; }
+body.auth-in.preview-active .sidebar,
+body.auth-in.preview-active .shell {
+  height: calc(100dvh - 52px);
+  max-height: calc(100dvh - 52px);
+}
+.panel-right { overflow-x: hidden; }
+
+/* ---------- Softer chrome everywhere in the app ---------- */
+body.auth-in .side-panel,
+body.auth-in .chat-mode-menu,
+body.auth-in .plus-menu { border-color: rgba(255, 255, 255, 0.09); }
+body.auth-in .new-chat-btn { min-height: 38px; }
+
+/* ---------- Phones and small tablets ---------- */
+@media (max-width: 900px) {
+  :root { --app-top-gap: 60px; }
+  .sidebar-toggle { top: 10px; left: 12px; min-height: 38px; }
+  .hn-chrome {
+    top: 10px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+  .panel-right-toggle { top: 10px; right: 12px; min-height: 38px; }
+  body.auth-in .chat-main { padding-left: 12px; padding-right: 12px; }
+
+  /* Tools: bottom sheet. */
+  .panel-right,
+  body.panel-right-collapsed .panel-right {
+    position: fixed;
+    inset: auto 0 0 0;
+    top: auto;
+    display: flex;
+    width: 100%;
+    height: 88dvh;
+    max-height: 88dvh;
+    border-left: 0;
+    border-top: 1px solid var(--soft-border);
+    border-radius: 22px 22px 0 0;
+    padding: 10px 16px max(20px, env(safe-area-inset-bottom, 0px));
+    background: var(--bg-elevated);
+    z-index: 40;
+    transform: translateY(105%);
+    visibility: hidden;
+    transition: transform 0.28s ease, visibility 0s linear 0.28s;
+    overflow-y: auto;
+  }
+  .panel-right::before {
+    content: "";
+    flex: none;
+    align-self: center;
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+  }
+  body.panel-right-open .panel-right {
+    transform: translateY(0);
+    visibility: visible;
+    transition: transform 0.28s ease, visibility 0s linear 0s;
+    box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.5);
+  }
+  .panel-right-backdrop { z-index: 35; }
+  .panel-right .workspace-tablist { top: -10px; }
+
+  /* Left menu: hamburger drawer above everything. */
+  .sidebar { z-index: 45; }
+  .sidebar-backdrop { z-index: 44; }
+
+  body.auth-in .greeting-line { font-size: 1.45rem; }
+  body.auth-in .action-chips { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; padding: 0 2px; }
+  body.auth-in .action-chips::-webkit-scrollbar { display: none; }
+  body.auth-in .action-chips .chip { flex: none; }
+  .composer-meta .reply-mode-option { padding: 3px 9px; }
+  .composer-meta .mode-chip { max-width: 58vw; }
+}
+@media (max-width: 380px) {
+  .panel-right-toggle .sidebar-toggle-label,
+  .sidebar-toggle .sidebar-toggle-label { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-right,
+  body.auth-in .shell { transition: none !important; }
+}

@@ -903,6 +903,8 @@
     }
     const box = document.getElementById("dl-first-visit");
     if (box) box.remove();
+    const chip = document.getElementById("dl-first-chip");
+    if (chip) chip.remove();
   }
 
   function typeOut(node, text, delay) {
@@ -923,8 +925,10 @@
 
   async function firstVisit() {
     if (introSeen()) return;
-    const greeting = document.getElementById("empty-greeting");
-    if (!greeting || document.getElementById("dl-first-visit")) return;
+    // The demo card lives in the Tools drawer (Labs) so the empty chat
+    // screen fits one viewport; a small chip near the composer opens it.
+    const labs = document.getElementById("panel-right-labs") || document.getElementById("empty-greeting");
+    if (!labs || document.getElementById("dl-first-visit")) return;
     const list = await profiles();
     const box = el("section", "dl-first");
     box.id = "dl-first-visit";
@@ -958,7 +962,20 @@
       button("Got it", "dl-btn dl-btn-quiet", markIntroSeen),
     );
     box.append(actions);
-    greeting.append(box);
+    labs.append(box);
+    const chips = document.getElementById("suggestion-chips");
+    if (chips && !document.getElementById("dl-first-chip")) {
+      const chip = el("button", "chip dl-first-chip", "✦ Dual Thinking in 10s");
+      chip.id = "dl-first-chip";
+      chip.type = "button";
+      chip.title = "See both hosts answer one question side by side";
+      chip.addEventListener("click", () => {
+        if (window.henadTools && window.henadTools.open) window.henadTools.open();
+        const card = document.getElementById("dl-first-visit");
+        if (card && typeof card.scrollIntoView === "function") card.scrollIntoView({ block: "start", behavior: "smooth" });
+      });
+      chips.prepend(chip);
+    }
     const form = document.getElementById("chat-form");
     if (form) form.addEventListener("submit", markIntroSeen, { once: true });
   }

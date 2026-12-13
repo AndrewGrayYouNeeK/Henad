@@ -106,13 +106,41 @@ function updateGuestBanner() {
     banner.hidden = true;
     return;
   }
-  banner.hidden = false;
+  // Slim, dismissible bar: once closed it stays closed for this tab,
+  // unless the free messages run out (then it comes back once).
+  const used = guest.remaining != null && guest.remaining <= 0;
+  banner.hidden = guestBannerDismissed() && !used;
   text.textContent =
     guest.remaining == null
-      ? "You're trying Henad as a guest — 3 free text messages, no account needed. Voice needs a free account."
+      ? "Guest mode · 3 free text messages, no account needed."
       : guest.remaining > 0
-        ? `You're trying Henad as a guest — ${guest.remaining} of ${guest.limit} free messages left today. Voice needs a free account.`
-        : "Your 3 free guest messages are used. Create a free account to keep chatting — text stays free.";
+        ? `Guest mode · ${guest.remaining} of ${guest.limit} free messages left today.`
+        : "Your 3 free guest messages are used — create a free account to keep chatting.";
+}
+
+const GUEST_BANNER_DISMISS_KEY = "henadGuestBannerDismissed";
+
+function guestBannerDismissed() {
+  try {
+    return sessionStorage.getItem(GUEST_BANNER_DISMISS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+{
+  const dismiss = document.getElementById("guest-banner-dismiss");
+  if (dismiss) {
+    dismiss.addEventListener("click", () => {
+      try {
+        sessionStorage.setItem(GUEST_BANNER_DISMISS_KEY, "1");
+      } catch {
+        // Storage blocked: hide for this page view only.
+      }
+      const banner = document.getElementById("guest-banner");
+      if (banner) banner.hidden = true;
+    });
+  }
 }
 
 function showGuestPrompt(copy) {
@@ -5862,7 +5890,18 @@ function currentWorkspaceTab() {
   return (selected && selected.dataset.tab) || "forecast";
 }
 
+// The workspace board lives in the Tools drawer: picking a workspace tool
+// slides the drawer open (side drawer on desktop, bottom sheet on phones).
+function openToolsDrawer() {
+  try {
+    if (typeof setRightPanel === "function") setRightPanel(false);
+  } catch {
+    // Called before the panel controls are wired up during boot.
+  }
+}
+
 function openWorkspaceTab(tabId, sectionId) {
+  openToolsDrawer();
   const tab = tabId || "forecast";
   const tabs = [...document.querySelectorAll('#workspace-tabs [role="tab"]')];
   const panels = [...document.querySelectorAll("#workspace-board [role=tabpanel]")];
@@ -7692,6 +7731,57 @@ if (sidebarBackdrop) {
 }
 if (panelRightBackdrop) {
   panelRightBackdrop.addEventListener("click", () => setRightPanel(true));
+}
+
+function toolsDrawerOpen() {
+  return isMobile()
+    ? document.body.classList.contains("panel-right-open")
+    : !document.body.classList.contains("panel-right-collapsed");
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.defaultPrevented) return;
+  if (!toolsDrawerOpen()) return;
+  const modal = document.querySelector(".modal-backdrop:not([hidden])");
+  if (modal) return;
+  setRightPanel(true);
+});
+
+window.henadTools = {
+  open: () => setRightPanel(false),
+  close: () => setRightPanel(true),
+  isOpen: toolsDrawerOpen,
+};
+
+// Compact "who answers · how they think" chip above the composer.
+function updateComposerModeChip() {
+  const label = document.getElementById("composer-mode-label");
+  if (!label) return;
+  const pickedText = (selector) => {
+    const node = document.querySelector(selector + ' [role="radio"][aria-checked="true"]');
+    return node ? node.textContent.trim() : "";
+  };
+  const host = pickedText("#host-picker") || "Both";
+  const wrap = document.getElementById("dual-picker-wrap");
+  const modeVisible = wrap && !wrap.hidden && getComputedStyle(wrap).display !== "none";
+  const mode = modeVisible ? pickedText("#dual-picker") : "";
+  label.textContent = mode ? `${host} · ${mode}` : host;
+}
+
+{
+  const menu = document.getElementById("chat-mode-menu");
+  if (menu && window.MutationObserver) {
+    let queued = false;
+    new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        updateComposerModeChip();
+      });
+    }).observe(menu, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-checked", "hidden"] });
+  }
+  updateComposerModeChip();
 }
 
 document.addEventListener("keydown", (event) => {
