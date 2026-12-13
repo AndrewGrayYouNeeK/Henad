@@ -115,7 +115,11 @@ def test_grok_style_shell_fits_one_screen_with_tools_in_a_drawer() -> None:
     js = (FRONTEND / "app.js").read_text(encoding="utf-8")
     lab = (FRONTEND / "dual-lab.js").read_text(encoding="utf-8")
     # The layout sheet loads last, after every other stylesheet.
-    links = [line for line in html.splitlines() if 'rel="stylesheet"' in line and "/assets/" in line]
+    links = [
+        line
+        for line in html.splitlines()
+        if 'rel="stylesheet"' in line and "/assets/" in line
+    ]
     assert "/assets/layout-grok.css" in links[-1]
     # The workspace board lives in the Tools drawer, not beside the chat.
     panel = html.split('id="panel-right"', 1)[1].split("</aside>", 1)[0]
@@ -124,7 +128,12 @@ def test_grok_style_shell_fits_one_screen_with_tools_in_a_drawer() -> None:
     assert 'id="workspace-board"' not in main
     # Picking a workspace tool opens the drawer; Esc closes it.
     assert "function openToolsDrawer" in js
-    assert js.split("function openWorkspaceTab", 1)[1].split("\n}", 1)[0].count("openToolsDrawer()") == 1
+    assert (
+        js.split("function openWorkspaceTab", 1)[1]
+        .split("\n}", 1)[0]
+        .count("openToolsDrawer()")
+        == 1
+    )
     assert 'event.key !== "Escape"' in js
     # One viewport, pinned composer, safe-area padding, no page scroll.
     assert "100dvh" in css
