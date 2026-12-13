@@ -225,6 +225,29 @@ function isNativeApp() {
   return Boolean(window.HenadNative && window.HenadNative.isNative);
 }
 
+/* True only inside the iPhone app with a US App Store storefront (native-bridge.js
+ * asks the native HenadStore plugin; anything unknown or non-US is false).
+ * There the app offers one explicit "Subscribe on the web" button that opens the
+ * website's checkout in the system browser. It is never offered anywhere else,
+ * and the app never starts a purchase or a web checkout on its own. */
+function webCheckoutOffered() {
+  return isNativeApp() && window.HenadNative.webCheckoutEligible === true;
+}
+
+/* Open the website's checkout in the system browser (US storefront only). */
+async function openWebCheckoutExternally() {
+  const opened = webCheckoutOffered() && (await window.HenadNative.openWebCheckout());
+  if (!opened) {
+    const message = document.getElementById("voice-message");
+    if (message) {
+      message.textContent =
+        "Could not open the website just now. You can subscribe at henad.youneek.xyz in your browser.";
+    }
+    showToolView("voice");
+  }
+  return opened;
+}
+
 async function fetchJson(url, options = {}) {
   const headers = authHeaders(options.headers);
   const response = await fetch(url, {
@@ -1288,7 +1311,7 @@ async function trainReply(question) {
 
 async function voiceReply() {
   try {
-    const status = await fetchJson("/voice/status");
+    const status = await fetchVoiceStatus();
     state.voiceStatus = status;
     renderVoicePanel();
     if (!status.signed_in) {
@@ -1318,7 +1341,12 @@ async function voiceReply() {
         (isNativeApp()
           ? "Henad Plus ($9/month, 60,000 voice characters a month) or Henad Pro ($19/month, 150,000) brings voice back, with no packs to buy. Press any speaker button to listen."
           : "Henad Plus ($9/month, 60,000 voice characters a month) or Henad Pro ($19/month, 150,000) brings voice back, with no packs to buy. Press any speaker button to listen, or subscribe to keep going."),
-      actions: !isNativeApp() && status.checkout_available ? [["Subscribe", startSubscribe]] : [],
+      actions:
+        !isNativeApp() && status.checkout_available
+          ? [["Subscribe", startSubscribe]]
+          : webCheckoutOffered()
+            ? [["Subscribe on the web", startSubscribe]]
+            : [],
     };
   } catch (error) {
     return { text: `I could not check Henad's voice right now. ${error.message}` };
@@ -4416,6 +4444,33 @@ function fillStatGrid(grid, cards) {
   );
 }
 
+/* /voice/status sits behind sign-in at the Worker (src/auth/gate.ts), so a
+ * signed-out visitor or guest gets a 401. Treat that as "signed out" and show the
+ * public plan catalogue instead of failing: otherwise the plans sheet had no
+ * plan data and the Pro button read "coming soon" for everyone not signed in. */
+function signedOutVoiceStatus() {
+  return {
+    voice: true,
+    signed_in: false,
+    owner_unlimited: false,
+    subscribed: false,
+    checkout_available: false,
+    plans: [HENAD_PLANS.free, HENAD_PLANS.plus, HENAD_PLANS.pro],
+    plan: HENAD_PLANS.plus,
+    message: "Create a free account to hear Henad. Reading the site in text stays free.",
+  };
+}
+
+async function fetchVoiceStatus() {
+  if (!state.account) return signedOutVoiceStatus();
+  try {
+    return await fetchJson("/voice/status");
+  } catch (error) {
+    if (error && error.status === 401) return signedOutVoiceStatus();
+    throw error;
+  }
+}
+
 function planPriceText(plan) {
   return `$${Number(plan.price_usd).toFixed(Number(plan.price_usd) % 1 ? 2 : 0)}/month`;
 }
@@ -4491,6 +4546,10 @@ function renderVoicePanel() {
           action.disabled = !(sub && sub.can_manage);
           action.addEventListener("click", manageSubscription);
         }
+      } else if (webCheckoutOffered()) {
+        detail.textContent += " Plans are bought on our website, not in the app.";
+        action.textContent = "Subscribe on the web";
+        action.addEventListener("click", () => void openWebCheckoutExternally());
       } else if (isNativeApp()) {
         detail.textContent += " Paid plans are not sold in the app yet — text stays free, and you can use your free voice allowance here.";
         action.textContent = "Coming to the app soon";
@@ -4547,6 +4606,23 @@ function renderVoicePanel() {
   );
 })();
 
+// The iPhone app's US-only "Subscribe on the web" button opens
+// /app?subscribe=1 in the system browser. Remember it, clean the address bar,
+// and open the plans sheet once the app is up (signed-out visitors see "Sign up
+// to subscribe", which opens the sign-in form).
+(function readSubscribeLink() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("subscribe") !== "1") return;
+  state.wantPlans = true;
+  params.delete("subscribe");
+  const rest = params.toString();
+  window.history.replaceState(
+    {},
+    "",
+    window.location.pathname + (rest ? "?" + rest : "") + window.location.hash
+  );
+})();
+
 async function confirmCheckout(sessionId) {
   const message = document.getElementById("voice-message");
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -4584,7 +4660,7 @@ async function refreshVoiceStatus() {
     if (await confirmCheckout(sessionId)) return;
   }
   try {
-    state.voiceStatus = await fetchJson("/voice/status");
+    state.voiceStatus = await fetchVoiceStatus();
   } catch (error) {
     document.getElementById("voice-message").textContent = error.message;
     return;
@@ -4656,6 +4732,8 @@ function renderPremiumModal() {
     if (status && status.subscribed) {
       plusBtn.textContent = isNativeApp() ? ((status.plan && status.plan.name) || "Henad Plus") + " is on" : "Manage subscription";
       plusBtn.disabled = isNativeApp();
+    } else if (webCheckoutOffered()) {
+      plusBtn.textContent = "Subscribe on the web";
     } else if (isNativeApp()) {
       plusBtn.textContent = "Plus coming to the app soon";
       plusBtn.disabled = true;
@@ -4681,6 +4759,9 @@ function renderPremiumModal() {
     } else if (status.subscribed) {
       proBtn.textContent = isNativeApp() ? "Henad Pro is on the website" : "Change plan in Manage subscription";
       proBtn.disabled = isNativeApp();
+    } else if (webCheckoutOffered()) {
+      proBtn.textContent = "Subscribe on the web";
+      proBtn.disabled = false;
     } else if (isNativeApp()) {
       proBtn.textContent = "Pro coming to the app soon";
       proBtn.disabled = true;
@@ -4700,14 +4781,16 @@ function renderPremiumModal() {
     note.textContent =
       status && status.checkout_test_mode && !status.subscribed
         ? "Checkout is in test mode and will not charge a real card."
-        : isNativeApp()
-          ? "Paid plans are not sold in the app yet — text stays free here."
-          : "";
+        : webCheckoutOffered()
+          ? "Plans are bought on our website, in your browser — not in the app. Text stays free here."
+          : isNativeApp()
+            ? "Paid plans are not sold in the app yet — text stays free here."
+            : "";
   }
 }
 
 async function openPremiumModal() {
-  if (isNativeApp()) return;
+  if (isNativeApp() && !webCheckoutOffered()) return;
   const modal = document.getElementById("premium-modal");
   if (!modal) return;
   renderPremiumModal();
@@ -4729,6 +4812,12 @@ function closePremiumModal() {
 
 async function startSubscribe(planId) {
   const message = document.getElementById("voice-message");
+  if (webCheckoutOffered()) {
+    // US storefront only, from an explicit "Subscribe on the web" tap: open the
+    // website in the system browser. Checkout itself never runs inside the app.
+    await openWebCheckoutExternally();
+    return;
+  }
   if (isNativeApp()) {
     // Never open web checkout inside the apps (App Store / Play policy).
     message.textContent =
@@ -7236,6 +7325,12 @@ if (getPremiumBtn) {
     void openPremiumModal();
   });
 }
+// native-bridge.js reports the App Store storefront after launch; re-draw the
+// plan buttons when it says the web checkout link is (or is no longer) offered.
+window.addEventListener("henad:web-checkout", () => {
+  if (state.voiceStatus) renderVoicePanel();
+  renderPremiumModal();
+});
 const premiumClose = document.getElementById("premium-close");
 if (premiumClose) premiumClose.addEventListener("click", closePremiumModal);
 const premiumModal = document.getElementById("premium-modal");
@@ -7845,6 +7940,10 @@ async function bootAuth() {
     enterGuestApp();
   } else {
     setAuthView("out");
+  }
+  if (state.wantPlans) {
+    state.wantPlans = false;
+    if (!isNativeApp() && !document.body.classList.contains("gate-open")) void openPremiumModal();
   }
 }
 

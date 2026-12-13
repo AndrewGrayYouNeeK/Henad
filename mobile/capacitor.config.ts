@@ -21,9 +21,11 @@ const config: CapacitorConfig = {
     url: "https://henad.youneek.dev/app",
     androidScheme: "https",
     // First-party hosts the WebView may navigate to in-app. Stripe checkout
-    // is deliberately NOT listed and is hidden in the native app (see
-    // docs/mobile.md: Plus needs StoreKit / Play Billing before it can be
-    // sold in-app). Anything else opens in the system browser.
+    // is deliberately NOT listed and never runs in the app (see
+    // docs/mobile.md: there is no in-app purchase). In a US App Store
+    // storefront only, a visible "Subscribe on the web" button opens the
+    // website in the system browser via the native HenadStore plugin.
+    // Anything else opens in the system browser.
     allowNavigation: ["henad.youneek.dev", "henad.youneek.xyz"],
     cleartext: false,
     // Local page shown if the live site cannot be reached on cold start.
