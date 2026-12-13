@@ -83,10 +83,11 @@ never print or commit their values.
 To ship a build:
 
 1. Go to the Henad repo on GitHub → **Actions** → **iOS TestFlight** →
-   **Run workflow** (on `main`). The same signed build-and-upload also
-   runs automatically on pushes to `main` that touch `mobile/**`.
-   Pull requests only run an unsigned compile
-   (`CODE_SIGNING_ALLOWED=NO`), so PR CI stays green without secrets.
+   **Run workflow** (on `main`). The signed build-and-upload runs only
+   from this manual dispatch, so merging a change under `mobile/**` never
+   uploads a build by itself. Pull requests and pushes to `main` only run
+   an unsigned compile (`CODE_SIGNING_ALLOWED=NO`), so CI stays green
+   without secrets.
 2. Wait for the run to go green. The build number is bumped
    automatically (marketing version stays `1.0` unless changed in the
    Xcode project); you do not need to edit it by hand.
@@ -213,6 +214,6 @@ native bridge files: it validates the config/bundle IDs/permissions
 
 `.github/workflows/ios-testflight.yml` (**iOS TestFlight**) is the iOS
 pipeline described above: on pull requests it does an unsigned iOS
-compile of the CocoaPods workspace only, and on `workflow_dispatch` or
-pushes to `main` touching `mobile/**` it additionally runs the signed
-fastlane build and uploads to TestFlight.
+compile of the CocoaPods workspace only (so do pushes to `main` touching
+`mobile/**`), and only on a manual `workflow_dispatch` does it also run
+the signed fastlane build and upload to TestFlight.
