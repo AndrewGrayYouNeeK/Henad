@@ -201,16 +201,6 @@ import {
   type ContainerFetcher,
 } from "./tools";
 import {
-  AFTER_DARK_VOICE_KEY,
-  afterDarkAllowed,
-  afterDarkModels,
-  afterDarkRequested,
-  afterDarkSystemPrompt,
-  afterDarkVoiceAllowed,
-  isAfterDarkRefusal,
-  isNativeClient,
-} from "./afterDark";
-import {
   guestCookieFrom,
   guestCookieHeader,
   guestLimitMessage,
@@ -378,7 +368,6 @@ async function answerAgentChat(
   isGuest = false,
   guestBox: { decision?: GuestDecision } = {},
   replyMode: ReplyMode | null = null,
-  afterDark = false,
   projectId: string | null = null,
   webSearch = false,
   dualLab: DualLab | null = null,
@@ -395,20 +384,6 @@ async function answerAgentChat(
     });
   }
   const identity = await identityFor(request, env);
-  if (afterDark) {
-    // Server-side owner gate, before any guest message or model is spent.
-    // Nous alone: Henad, Dual/Debate, Talk and Unhinged never take part.
-    if (!afterDarkAllowed(identity, { native: isNativeClient(request) })) {
-      return json({ error: "Owner only.", after_dark: false }, 403);
-    }
-    hostChoice = "cohost";
-    dualMode = null;
-    dualPreset = null;
-    talkTurn = false;
-    streamReply = false;
-    mode = "normal";
-    dualLab = null;
-  }
   if (dualLab) {
     // Labs are Independent turns: both hosts, each on their own, so the
     // side-by-side screen compares two genuinely separate answers.
@@ -512,13 +487,13 @@ async function answerAgentChat(
   }
 
   // Custom instructions and the chat's project (instructions + project files),
-  // per signed-in account only. Never for guests or After Dark.
-  if (identity.signedIn && !afterDark) {
+  // per signed-in account only. Never for guests.
+  if (identity.signedIn) {
     const personal = await personalContextBlock(env.WORKSPACES_DB, identity.scope, activeThreadId);
     if (personal.block) memoryPrompt = memoryPrompt + "\n\n" + personal.block;
   }
 
-  const reminderAsk = afterDark || fileIds.length ? null : reminderIntent(clean);
+  const reminderAsk = fileIds.length ? null : reminderIntent(clean);
   if (reminderAsk) {
     if (isGuest && !identity.signedIn) {
       return json({ text: "Reminders need a free account, so I can't save that as a guest. Create a free account and ask again — text stays free.", signup_required: true });
@@ -526,14 +501,14 @@ async function answerAgentChat(
     return answerReminderRequest(env, identity, ip, clean, activeThreadId, reminderAsk, timeZone);
   }
 
-  if (!afterDark && env.WORKSPACES && !fileIds.length && isImageRequest(clean)) {
+  if (env.WORKSPACES && !fileIds.length && isImageRequest(clean)) {
     if (isGuest && !identity.signedIn) {
       return json({ text: "Making images needs a free account. Create one to try it — text stays free.", signup_required: true });
     }
     return answerImageRequest(env, identity, ip, clean, activeThreadId);
   }
 
-  if (!afterDark && env.WORKSPACES) {
+  if (env.WORKSPACES) {
     try {
       const files = await filesForTurn(env.WORKSPACES_DB, identity.scope, fileIds, activeThreadId);
       if (files.length) {
@@ -561,8 +536,8 @@ async function answerAgentChat(
   // Fast / Expert pace. Both give two-host answers (Henad first in Fast);
   // a missing pace keeps the caller's host choice exactly as before.
   // Labs always run as Independent (no Fast relay where Nous reads Henad).
-  const fastMode = !dualLab && replyMode === "fast" && !talkTurn && !afterDark;
-  const expertMode = !dualLab && replyMode === "expert" && !talkTurn && !afterDark;
+  const fastMode = !dualLab && replyMode === "fast" && !talkTurn;
+  const expertMode = !dualLab && replyMode === "expert" && !talkTurn;
   const effectiveHostChoice: HostChoice = fastMode || expertMode ? "both" : hostChoice;
   const runFor = (
     host: HostId,
@@ -595,7 +570,7 @@ async function answerAgentChat(
     }
     return runAgentTurn(clean, mode, opts.history ?? modelHistory, {
       ai: env.AI!,
-      ...(webSearch && !afterDark ? { forceSearch: true } : {}),
+      ...(webSearch ? { forceSearch: true } : {}),
       db: env.WORKSPACES_DB!,
       ip,
       ...(opts.isolated ? { isolated: true } : {}),
@@ -615,9 +590,9 @@ async function answerAgentChat(
       maxToolCalls: fastMode ? 2 : undefined,
       noTools,
       // Voice adapter for plain chat (signed-in, standard turns only; never
-      // guests, After Dark, labs, Talk mode or a caller-picked model).
+      // guests, labs, Talk mode or a caller-picked model).
       lora:
-        !chat && !afterDark && !dualLab && !talkTurn && !(isGuest && !identity.signedIn)
+        !chat && !dualLab && !talkTurn && !(isGuest && !identity.signedIn)
           ? loraNameFor(host, env)
           : null,
       toolContext: {
@@ -645,7 +620,6 @@ async function answerAgentChat(
         !answer.result.capped &&
         !answer.result.limited &&
         !answer.result.lora &&
-        !afterDark &&
         answer.result.modelId !== modelsFor(answer.host).primary,
     );
   const shape = (answer: HostAnswer) => ({
@@ -671,13 +645,6 @@ async function answerAgentChat(
           limited: true,
           limit_notice: answer.result.limitNotice ?? null,
           limit_resets_at: answer.result.limitResetsAt,
-        }
-      : {}),
-    ...(afterDark && answer.host === "cohost"
-      ? {
-          after_dark: true,
-          voice: AFTER_DARK_VOICE_KEY,
-          voice_allowed: afterDarkVoiceAllowed(answer.result.text),
         }
       : {}),
     ...(answer.result.chart ? { chart: answer.result.chart } : {}),
@@ -709,24 +676,6 @@ async function answerAgentChat(
     } catch {
       // Ignore persistence failures after a successful answer.
     }
-  };
-
-  /** After Dark: Nous alone, no tools, trying each willing model in turn. */
-  const runAfterDark = async (): Promise<HostAnswer> => {
-    const models = afterDarkModels();
-    let last: HostAnswer | null = null;
-    for (const [index, model] of models.entries()) {
-      const result = await runFor(
-        "cohost",
-        afterDarkSystemPrompt(),
-        { primary: model, fallback: model },
-        undefined,
-        true,
-      );
-      last = { host: "cohost", result, stage: "single" };
-      if (!isAfterDarkRefusal(result.text) || index === models.length - 1) return last;
-    }
-    return last!;
   };
 
   /**
@@ -1009,11 +958,6 @@ async function answerAgentChat(
     let answers: HostAnswer[];
     if (effectiveHostChoice === "both") {
       answers = await runBoth(async () => undefined);
-    } else if (afterDark) {
-      const one = await runAfterDark();
-      logAnswer(one);
-      await persist(one);
-      answers = [one];
     } else {
       const host: HostId = hostChoice === "cohost" ? "cohost" : "henad";
       const one: HostAnswer = { host, result: await runFor(host), stage: "single" };
@@ -1887,7 +1831,6 @@ export async function handleAgent(
       isGuest,
       guestBox,
       replyModeFrom(url, body),
-      afterDarkRequested(body?.after_dark),
       projectIdFrom(body),
       body?.web_search === true,
       labFrom(body?.dual_lab),

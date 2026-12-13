@@ -1576,46 +1576,6 @@ function setChatMode(mode) {
   if (input) input.placeholder = on ? UNHINGED_PLACEHOLDER : NORMAL_PLACEHOLDER;
 }
 
-/* After Dark (Nous alone): owner-only, web-only, off by default and held
- * in memory only, like Unhinged. The server re-checks the owner on every
- * request; this gate only decides whether the switch is shown at all. */
-let afterDarkOn = false;
-
-function afterDarkAllowedHere() {
-  try {
-    return isVerifiedOwner() && !isNativeApp();
-  } catch {
-    return false;
-  }
-}
-
-function renderAfterDarkToggle() {
-  const button = document.getElementById("after-dark-toggle");
-  if (!button) return;
-  const allowed = afterDarkAllowedHere();
-  if (!allowed) afterDarkOn = false;
-  button.hidden = !allowed;
-  button.setAttribute("aria-checked", afterDarkOn ? "true" : "false");
-  button.classList.toggle("is-on", afterDarkOn);
-  const label = button.querySelector(".switch-label");
-  if (label) label.textContent = afterDarkOn ? "After Dark on" : "After Dark off";
-  button.title = afterDarkOn ? "After Dark is on. Tap to turn it off." : "After Dark is off. Tap to turn it on.";
-}
-
-function setAfterDark(on) {
-  afterDarkOn = Boolean(on && afterDarkAllowedHere());
-  if (afterDarkOn) {
-    setChatMode("normal");
-    try {
-      localStorage.setItem(HOST_PICK_KEY, "cohost");
-    } catch {
-      // The pick still applies until the page reloads.
-    }
-    renderHostPicker();
-  }
-  renderAfterDarkToggle();
-}
-
 function chatHistoryPayload() {
   const log = chatLog();
   if (!log) return [];
@@ -1671,18 +1631,11 @@ async function askLive(question, options) {
   if (facts) payload.facts = facts;
   // Rewrites of a local factual reply (Unhinged) stay with Henad alone.
   if (!facts) payload.host = selectedHost();
-  if (!facts && afterDarkOn && afterDarkAllowedHere()) {
-    // Nous alone: no Henad, no Dual/Debate, no Talk voice turn.
-    payload.host = "cohost";
-    payload.after_dark = true;
-    delete payload.talk;
-  }
   if (talkAskPending) {
     // Lets the server use a per-host Talk model when one is configured.
     payload.talk = true;
     talkAskPending = false;
   }
-  if (payload.after_dark) delete payload.talk;
   if (window.henadAbilities) Object.assign(payload, window.henadAbilities.takeChatExtras());
   // Projects / web search toggle (features.js): project_id for a new chat, etc.
   if (window.henadFeatures && typeof window.henadFeatures.chatExtras === "function") {
@@ -1782,10 +1735,6 @@ async function askLive(question, options) {
     }
     // Fall back to the unchanged /live/ask path when the agent route fails.
   }
-  if (payload.after_dark) {
-    // Henad never answers an After Dark request, not even as a fallback.
-    return { text: "Nous is unavailable just now. Nothing was answered by anyone else.", failed: true };
-  }
   try {
     const livePayload = { question, mode: chatMode(), reply_mode: selectedReplyMode() };
     if (facts) livePayload.facts = facts;
@@ -1823,11 +1772,6 @@ function isMultiStepAsk(question) {
 
 function agentReplyExtras(result) {
   const extras = {};
-  if (result && result.after_dark) {
-    extras.afterDark = true;
-    // Explicit replies are text-only; the server makes the same call.
-    extras.voiceAllowed = result.voice_allowed !== false;
-  }
   if (result && result.chart && Array.isArray(result.chart.labels) && Array.isArray(result.chart.series)) {
     extras.chart = result.chart;
   }
@@ -2059,7 +2003,6 @@ function renderHostPicker() {
       } catch {
         // The pick still applies until the page reloads.
       }
-      if (choice.key !== "cohost" && afterDarkOn) setAfterDark(false);
       renderHostPicker();
       if (window.henadDual) window.henadDual.renderPicker();
       if (typeof setChatMode === "function") setChatMode(chatMode());
@@ -2250,15 +2193,11 @@ async function showDuoReply(replies) {
   for (let index = 0; index < replies.length; index += 1) {
     const reply = replies[index];
     const card = await view.add(stageOf(reply, index), reply);
-    // After Dark replies speak in her After Dark voice, and only when the
-    // reply is non-explicit (voiceAllowed); explicit replies stay text.
-    if (!(reply.afterDark && !reply.voiceAllowed)) {
-      segments.push({
-        text: String(reply.text || ""),
-        voice: reply.afterDark ? "after_dark" : hostVoiceKey(reply.hostId === "cohost" ? "cohost" : "henad"),
-        element: card || null,
-      });
-    }
+    segments.push({
+      text: String(reply.text || ""),
+      voice: hostVoiceKey(reply.hostId === "cohost" ? "cohost" : "henad"),
+      element: card || null,
+    });
   }
   clearNotice();
   if (segments.some((seg) => seg.text)) {
@@ -4154,7 +4093,7 @@ function startVoiceHighlight(audio, text, voice, alignment, element) {
       window.HenadKaraoke.start({
         audio,
         text,
-        host: voice === "female" || voice === "after_dark" ? "cohost" : "henad",
+        host: voice === "female" ? "cohost" : "henad",
         alignment,
         element,
       });
@@ -4920,7 +4859,6 @@ function refreshAuthModal() {
     label.textContent = state.account.email;
     button.textContent = "Account";
     renderOwnerTools();
-    renderAfterDarkToggle();
     // Display only. The server decides what the account may do.
     if (security) {
       security.hidden = state.account.auth === "local";
@@ -4931,7 +4869,6 @@ function refreshAuthModal() {
     signedOut.hidden = false;
     if (security) security.hidden = true;
     button.textContent = "Log in";
-    renderAfterDarkToggle();
   }
   // Chat history follows the account (cleared on sign-out or a switch).
   syncChatHistoryAccount();
@@ -7031,11 +6968,6 @@ if (syntheticTrain) {
 document.getElementById("unhinged-toggle").addEventListener("click", () => {
   setChatMode(chatMode() === "unhinged" ? "normal" : "unhinged");
 });
-const afterDarkToggle = document.getElementById("after-dark-toggle");
-if (afterDarkToggle) {
-  afterDarkToggle.addEventListener("click", () => setAfterDark(!afterDarkOn));
-  renderAfterDarkToggle();
-}
 document.getElementById("talk-toggle").addEventListener("click", onTalkClick);
 
 document.getElementById("chat-form").addEventListener("submit", (event) => {

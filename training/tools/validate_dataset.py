@@ -92,7 +92,7 @@ def main() -> int:
                 if tag in text.lower():
                     errors.append(f"line {n}: hidden-reasoning marker {tag!r}")
             if m["role"] != "system" and ADULT.search(text):
-                errors.append(f"line {n}: adult/after-dark term {ADULT.search(text).group(0)!r}")
+                errors.append(f"line {n}: adult term {ADULT.search(text).group(0)!r}")
             if m["role"] == "assistant" and MODEL_LEAK.search(text):
                 # Allow refusing named products when the user asked "are you X?"
                 if not re.search(r"\b(nah|no[,.]? I'm|not him|not her|I'm Henad|I'm Nous)\b", text, re.I):
