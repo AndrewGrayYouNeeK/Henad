@@ -6,6 +6,10 @@
  *   - `window.HenadNative` + the `native-app` <html> class (used by
  *     app.js to hide web checkout for Henad Plus, and by native.css for
  *     safe-area / keyboard adjustments)
+ *   - the US-only "Subscribe on the web" link: the iPhone app has no
+ *     in-app purchase, so in a US App Store storefront (and only there) a
+ *     visible button opens the website's checkout in the system browser.
+ *     Everywhere else it stays hidden (see webCheckoutEligible below)
  *   - haptics on send / Talk / chips (Haptics plugin, vibrate fallback)
  *   - a native Share button on assistant replies (Share plugin,
  *     navigator.share / clipboard fallback)
@@ -81,15 +85,92 @@
     return false;
   }
 
+  /* ---- US-only "Subscribe on the web" link ------------------------------
+   * The iPhone app cannot sell Henad Plus/Pro in-app, so the website is the
+   * only checkout. Apple allows an external checkout link in the US App
+   * Store only, so it is offered only when the native HenadStore plugin
+   * (mobile/ios/App/App/HenadStorePlugin.swift) reports a US storefront.
+   * StoreKit gives the country as ISO alpha-3, so only "USA" qualifies.
+   * Default is hidden: no plugin (Android, older builds, a plain browser), a
+   * lookup error, or an unknown or non-US storefront all keep it off.
+   * Opening is always an explicit tap that goes to the system browser; it
+   * never falls back to an in-app navigation or a silent purchase. */
+  function isUsStorefront(code) {
+    return typeof code === "string" && code.trim().toUpperCase() === "USA";
+  }
+
+  var webCheckoutEligible = false;
+  var storePlugin = null;
+  function getStorePlugin() {
+    if (!isNative || !cap) return null;
+    if (storePlugin) return storePlugin;
+    try {
+      storePlugin =
+        plugins.HenadStore ||
+        (typeof cap.registerPlugin === "function" ? cap.registerPlugin("HenadStore") : null);
+    } catch (err) {
+      storePlugin = null;
+    }
+    return storePlugin;
+  }
+
+  function setWebCheckoutEligible(eligible) {
+    webCheckoutEligible = Boolean(eligible);
+    if (window.HenadNative) window.HenadNative.webCheckoutEligible = webCheckoutEligible;
+    try {
+      document.documentElement.classList.toggle("native-web-checkout", webCheckoutEligible);
+    } catch (err) {}
+    try {
+      window.dispatchEvent(new CustomEvent("henad:web-checkout", { detail: { eligible: webCheckoutEligible } }));
+    } catch (err) {}
+  }
+
+  function refreshStorefront() {
+    var store = getStorePlugin();
+    if (!store || typeof store.getStorefront !== "function") {
+      setWebCheckoutEligible(false);
+      return Promise.resolve(false);
+    }
+    return Promise.resolve()
+      .then(function () {
+        return store.getStorefront();
+      })
+      .then(function (result) {
+        setWebCheckoutEligible(Boolean(result) && isUsStorefront(result.countryCode));
+        return webCheckoutEligible;
+      })
+      .catch(function () {
+        setWebCheckoutEligible(false);
+        return false;
+      });
+  }
+
+  async function openWebCheckout() {
+    if (!isNative || !webCheckoutEligible) return false;
+    var store = getStorePlugin();
+    if (!store || typeof store.openExternal !== "function") return false;
+    try {
+      var result = await store.openExternal();
+      return Boolean(result && result.opened);
+    } catch (err) {
+      return false;
+    }
+  }
+
   window.HenadNative = {
     isNative: isNative,
     platform: isNative && cap && typeof cap.getPlatform === "function" ? cap.getPlatform() : "web",
     haptic: haptic,
     share: share,
+    isUsStorefront: isUsStorefront,
+    webCheckoutEligible: false,
+    openWebCheckout: openWebCheckout,
+    refreshStorefront: refreshStorefront,
   };
 
   if (!isNative) return;
   document.documentElement.classList.add("native-app");
+  refreshStorefront();
 
   /* ---- offline banner -------------------------------------------------- */
   var banner = null;
@@ -150,6 +231,15 @@
       plugins.Keyboard.addListener("keyboardDidHide", function () {
         document.documentElement.style.setProperty("--native-keyboard-height", "0px");
         document.documentElement.classList.remove("native-keyboard-open");
+      });
+    } catch (err) {}
+  }
+
+  /* ---- re-check the storefront when the app comes back ------------------- */
+  if (plugins.App && plugins.App.addListener) {
+    try {
+      plugins.App.addListener("appStateChange", function (state) {
+        if (state && state.isActive) refreshStorefront();
       });
     } catch (err) {}
   }

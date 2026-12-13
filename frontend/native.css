@@ -65,9 +65,12 @@
   min-height: 44px;
 }
 
-/* Premium is not sold in the native apps yet (no in-app purchase), so the
- * Get Premium entry and plans popup stay out of the apps entirely. */
-.native-app .premium-entry,
-.native-app #premium-modal {
+/* Premium is not sold in the native apps (no in-app purchase), so the
+ * Get Premium entry and plans popup stay out of the apps, except in a US
+ * App Store storefront, where native-bridge.js adds native-web-checkout and
+ * the plans sheet offers a "Subscribe on the web" button that opens the
+ * website in the system browser. Outside the US the class is never set. */
+.native-app:not(.native-web-checkout) .premium-entry,
+.native-app:not(.native-web-checkout) #premium-modal {
   display: none !important;
 }

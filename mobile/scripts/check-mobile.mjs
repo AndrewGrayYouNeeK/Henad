@@ -49,6 +49,15 @@ const appDelegate = read("ios/App/App/AppDelegate.swift");
 check(appDelegate.includes("AVAudioSession") && appDelegate.includes(".playback"), "iOS: AppDelegate must set the .playback audio session (lock-screen voice)");
 check(existsSync(join(root, "ios/App/App/Assets.xcassets/AppIcon.appiconset/Contents.json")), "iOS: AppIcon asset catalog missing");
 
+// US-only "Subscribe on the web" link: native storefront plugin is present,
+// registered on the bridge controller, and in the Xcode project.
+const storePlugin = read("ios/App/App/HenadStorePlugin.swift");
+check(storePlugin.includes('== "USA"'), 'iOS: HenadStorePlugin must gate web checkout on the "USA" storefront');
+check(storePlugin.includes("henad.youneek.xyz"), "iOS: HenadStorePlugin must open the henad.youneek.xyz website");
+check(read("ios/App/App/MainViewController.swift").includes("registerPluginInstance(HenadStorePlugin())"), "iOS: MainViewController must register HenadStorePlugin");
+check(read("ios/App/App/Base.lproj/Main.storyboard").includes('customClass="MainViewController"'), "iOS: Main.storyboard must use MainViewController");
+check(pbxproj.includes("HenadStorePlugin.swift in Sources") && pbxproj.includes("MainViewController.swift in Sources"), "iOS: new Swift files must be in the Xcode project");
+
 // Android project
 const gradle = read("android/app/build.gradle");
 check(gradle.includes(`applicationId "${APP_ID}"`), "Android: applicationId must be " + APP_ID);

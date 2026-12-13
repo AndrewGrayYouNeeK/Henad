@@ -43,9 +43,41 @@ password or the authenticator/recovery-code second factor in the app
 
 ## Henad Plus in the apps (payments)
 
+### US-only "Subscribe on the web" link (iPhone)
+
+The iPhone app has no in-app purchase, so the website is the only place to
+subscribe. Apple allows an external purchase link in the **US App Store
+only**, so:
+
+- The native plugin `HenadStore` (`mobile/ios/App/App/HenadStorePlugin.swift`,
+  registered in `MainViewController.swift`) reads the App Store storefront
+  (StoreKit `Storefront.current`, falling back to
+  `SKPaymentQueue.default().storefront`). Its country code is ISO alpha-3.
+- The link is offered **only when the storefront is exactly `USA`**.
+  Unknown, empty, non-US, a lookup error, a build without the plugin,
+  Android and a plain browser all keep it hidden (the Get Premium entry and
+  plans sheet stay hidden by `frontend/native.css` unless
+  `native-web-checkout` is set on `<html>` by `frontend/native-bridge.js`).
+- In the US, the plans sheet and the voice panel show a visible
+  **Subscribe on the web** button. Tapping it opens
+  `https://henad.youneek.xyz/app?subscribe=1` in the **system browser**
+  (the URL is fixed in Swift; the web layer cannot choose it, and the
+  native side re-checks the storefront before opening). There the person
+  signs in and pays with Stripe on the website; the plans sheet opens
+  automatically. The app never starts a purchase or opens checkout by
+  itself, and never falls back to an in-app navigation.
+- Contract tests: `tests/test_mobile_web_checkout.py` (runs the real bridge
+  code in Node against a fake storefront) and `npm run check` in `mobile/`.
+- The Swift part only takes effect in a new iOS build. Existing
+  TestFlight/App Store builds do not have the plugin, so they keep the link
+  hidden. Uploads to TestFlight are manual (**Run workflow**).
+
+### Everywhere else
+
 Web checkout is **hidden and disabled inside the apps**
-(`isNativeApp()` in `frontend/app.js`): no Stripe links, no "manage
-subscription" redirect, and the pricing sections are not shown in-app.
+(`isNativeApp()` in `frontend/app.js`) except for that US link: no Stripe
+links, no "manage subscription" redirect, and the pricing sections are not
+shown in-app.
 Existing Plus subscribers who subscribed on the web keep their voice
 allowance in the app automatically (it is tied to the account, not the
 device). Text stays free.

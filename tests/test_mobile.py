@@ -77,8 +77,14 @@ def test_plus_checkout_is_gated_in_native_app():
     assert "function isNativeApp()" in app_js
     # Both purchase entry points refuse to run inside the apps.
     assert app_js.count("isNativeApp()") >= 4
-    subscribe = app_js.split("async function startSubscribe(planId)")[1].split("}")[0]
-    assert "isNativeApp()" in subscribe
+    subscribe = app_js.split("async function startSubscribe(planId)")[1].split(
+        "async function manageSubscription"
+    )[0]
+    # In the app, startSubscribe only ever reaches the website through the
+    # US-storefront helper (system browser) or refuses; /voice/checkout is
+    # only reachable after both guards.
+    assert "webCheckoutOffered()" in subscribe and "isNativeApp()" in subscribe
+    assert subscribe.index("isNativeApp()") < subscribe.index("/voice/checkout")
 
 
 def test_no_signing_material_or_secrets_committed():
