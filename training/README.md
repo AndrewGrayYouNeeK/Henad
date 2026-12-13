@@ -1,8 +1,8 @@
 # Henad LoRA starter kit
 
-Teach a small, fast AI model to talk like Henad (plain-spoken, short, honest, spoken-friendly), then run it on Cloudflare Workers AI next to GPT-OSS 120B.
+Teach a small, fast AI model to talk like **Henad** and/or **Nous** (plain-spoken, short, honest, spoken-friendly), then run the adapter(s) on Cloudflare Workers AI next to the main chat hosts.
 
-**The plan:** keep GPT-OSS 120B for hard questions. Add one small model with a Henad LoRA on it for everyday chat and Talk mode.
+**The plan:** keep the large hosts for hard questions. Add small Mistral-7B LoRA adapters for everyday chat and Talk mode — one for Henad, one for Nous — trained from `henad_chat.jsonl` and `nous_chat.jsonl`.
 
 > **Name swap:** if Henad gets renamed (for example Tholun), nothing here breaks. Set `APP_NAME` in the notebook's first cell and it swaps the name in every example before training. See [Renaming](#renaming-the-app).
 
@@ -10,13 +10,14 @@ Teach a small, fast AI model to talk like Henad (plain-spoken, short, honest, sp
 
 | File | What it is |
 | --- | --- |
-| `henad_chat.jsonl` | 291 training chats in the Henad voice, one per line |
-| `system_prompt.txt` | The short persona prompt every example starts with (use the same one at chat time) |
-| `henad_nous_joint.jsonl` | 112 chats with Henad and Nous together: independent takes, back-and-forth turns, combined summaries, and two-host small talk |
-| `system_prompt_nous.txt` | Nous's persona prompt for the joint examples |
+| `henad_chat.jsonl` | 336 training chats in the Henad voice, one per line |
+| `nous_chat.jsonl` | 90 training chats in the Nous voice (standalone LoRA dataset) |
+| `system_prompt.txt` | Henad persona prompt every Henad example starts with (use the same one at chat time) |
+| `system_prompt_nous.txt` | Nous persona prompt for `nous_chat.jsonl` and the joint examples |
+| `henad_nous_joint.jsonl` | 167 chats with Henad and Nous together: independent takes, back-and-forth turns, combined summaries |
 | `tools/validate_joint.py` | Checks the joint examples file (no training talk, no model names, no declared winners) |
-| `henad_lora_colab.ipynb` | The Colab notebook that trains and saves the LoRA |
-| `tools/validate_dataset.py` | Checks the examples file before you train |
+| `henad_lora_colab.ipynb` | Colab notebook that trains Henad, Nous, or both (`TARGET_HOST`) and exports `henad-lora-adapter.zip` / `nous-lora-adapter.zip` |
+| `tools/validate_dataset.py` | Checks a single-host file: `python3 training/tools/validate_dataset.py [path]` |
 
 ## Which model, and why
 
@@ -55,8 +56,9 @@ Cloudflare's docs say the base model it runs for LoRA must not be quantized, and
 1. Open the notebook: **[Open in Colab](https://colab.research.google.com/github/AndrewGrayYouNeeK/Henad/blob/main/training/henad_lora_colab.ipynb)**
 2. Sign in with a Google account.
 3. Top menu: **Runtime → Change runtime type → T4 GPU → Save**.
-4. Top menu: **Runtime → Run all**. Wait for it. When it asks permission to download a file at the end, allow it.
-5. Read the test chats near the bottom. Does it sound like Henad? If so, you're done. A file called `henad-lora.zip` downloads to your computer.
+4. In the Settings cell, set `TARGET_HOST` to `"henad"`, `"nous"`, or `"both"` (default).
+5. Top menu: **Runtime → Run all**. Wait for it. When it asks permission to download at the end, allow it.
+6. Read the probe chats. Does each host sound right? Download `henad-lora-adapter.zip` and/or `nous-lora-adapter.zip`.
 
 If it doesn't sound right, see [Making it better](#making-it-better).
 
@@ -65,10 +67,11 @@ Note: Colab's free GPU isn't guaranteed, and Unsloth changes often. If the insta
 ### 2. Unzip and check the files
 
 ```bash
-unzip henad-lora.zip -d henad-lora
-ls henad-lora
-# adapter_config.json  adapter_model.safetensors
-grep -E '"r"|model_type' henad-lora/adapter_config.json
+unzip henad-lora-adapter.zip -d henad-lora
+unzip nous-lora-adapter.zip -d nous-lora
+ls henad-lora nous-lora
+# each folder: adapter_config.json  adapter_model.safetensors
+grep -E '"r"|model_type' henad-lora/adapter_config.json nous-lora/adapter_config.json
 # "r": 8   and   "model_type": "mistral"
 ```
 
@@ -79,10 +82,11 @@ You'll need to be logged in to Cloudflare once (`npx wrangler login`). The accou
 ```bash
 export CLOUDFLARE_ACCOUNT_ID=d74b0de637f4d9d9eb3efb9e13142784
 npx wrangler ai finetune create @cf/mistral/mistral-7b-instruct-v0.2-lora henad-chat-v1 ./henad-lora
+npx wrangler ai finetune create @cf/mistral/mistral-7b-instruct-v0.2-lora nous-chat-v1 ./nous-lora
 npx wrangler ai finetune list
 ```
 
-`henad-chat-v1` is the name you'll use in code. You can't edit an adapter after upload, so for a new version upload a new one (`henad-chat-v2`) and switch the name.
+`henad-chat-v1` / `nous-chat-v1` are the names you'll use in code. You can't edit an adapter after upload, so for a new version upload a new one (`henad-chat-v2`, `nous-chat-v2`) and switch the name.
 
 The same upload also works through Cloudflare's REST API if you prefer curl (token needs `Workers AI: Edit`). Wrangler is simpler.
 
@@ -122,7 +126,13 @@ Cloudflare's docs show `raw: true` together with a `messages` array. We use `pro
   ```json
   {"messages":[{"role":"system","content":"<paste training/system_prompt.txt>"},{"role":"user","content":"..."},{"role":"assistant","content":"..."}]}
   ```
-- Always run `python3 training/tools/validate_dataset.py` after editing. It checks the format, the system prompt, the canonical creator answer, and scans for anything that looks like a secret.
+- Always run validators after editing:
+```bash
+python3 training/tools/validate_dataset.py training/henad_chat.jsonl
+python3 training/tools/validate_dataset.py training/nous_chat.jsonl
+python3 training/tools/validate_joint.py
+```
+They check format, the matching system prompt, the canonical creator answer, adult/after-dark terms, model/provider leaks in assistant answers, and anything that looks like a secret.
 
 Rules for examples: short and spoken-friendly, honest when unsure, with humor only inside a real answer (never a labeled or unprompted joke), controversial topics from every side with named sources, no hidden reasoning, no secrets, no live weather or prices made up. Serious topics get kindness first.
 
