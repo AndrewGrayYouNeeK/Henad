@@ -31,7 +31,6 @@ from src.voice.config import (
     UNIT_CEILINGS,
     VoiceConfig,
     VoicePlan,
-    VoiceSettings,
     api_key,
     load_voice_config,
     normalize_unit_kind,
