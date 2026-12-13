@@ -115,3 +115,56 @@
   .feature-dialog-head { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
   .feature-dialog-body { padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* Citation chips under answers (app.js showSources) */
+.source-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.source-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--muted); font-size: 0.76rem; text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.source-chip:hover, .source-chip:focus-visible { color: var(--text); border-color: var(--henad-line, rgba(255, 176, 84, 0.32)); }
+
+/* Composer feature chips (Web search on) */
+.feature-chip-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px 0; }
+.feature-chip-row[hidden] { display: none; }
+.feature-chip {
+  border: 1px solid var(--henad-line, rgba(255, 176, 84, 0.32)); background: var(--henad-soft, rgba(255, 176, 84, 0.08));
+  color: var(--text); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 0.8rem; cursor: pointer; min-height: 30px;
+}
+
+/* Studio dialogs */
+.feature-textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 84px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--composer, rgba(255, 255, 255, 0.04)); color: var(--text); padding: 10px 12px; font: inherit; font-size: 16px;
+}
+.feature-status { min-height: 1.2em; color: var(--muted); font-size: 0.86rem; margin: 6px 0; }
+.style-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.style-chip {
+  border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 5px 11px;
+  font: inherit; font-size: 0.82rem; cursor: pointer; min-height: 32px;
+}
+.style-chip[aria-checked="true"] { color: var(--text); border-color: var(--henad-line, rgba(255, 176, 84, 0.32)); background: var(--henad-soft, rgba(255, 176, 84, 0.08)); }
+.image-preview { display: flex; flex-direction: column; gap: 8px; }
+.image-preview-img { width: 100%; max-width: 512px; border-radius: 14px; border: 1px solid var(--border); }
+.image-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
+.image-thumb img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; }
+.btn-small { padding: 6px 12px; font-size: 0.82rem; min-height: 34px; text-decoration: none; display: inline-flex; align-items: center; }
+
+/* Research reports */
+.research-report { line-height: 1.55; }
+.research-report h3 { font-size: 1.15rem; margin: 4px 0 8px; }
+.research-report h4 { font-size: 0.98rem; margin: 14px 0 6px; color: var(--henad-accent, #ffb054); }
+.research-report h5, .research-report h6 { font-size: 0.92rem; margin: 10px 0 4px; }
+.research-report p { margin: 6px 0; }
+.research-report ul, .research-report ol { margin: 6px 0; padding-left: 1.3em; }
+.research-report li { margin: 3px 0; }
+.research-report pre { overflow-x: auto; padding: 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.3); font-size: 0.84rem; }
+.research-report a.source-link { color: var(--henad-accent, #ffb054); word-break: break-word; }
+.cite-link {
+  display: inline-block; min-width: 1.3em; padding: 0 4px; margin: 0 1px; border-radius: 6px; font-size: 0.72rem; line-height: 1.4;
+  vertical-align: super; text-align: center; text-decoration: none; color: var(--text); background: var(--henad-soft, rgba(255, 176, 84, 0.12));
+  border: 1px solid var(--henad-line, rgba(255, 176, 84, 0.32));
+}
+.research-actions { margin-top: 12px; flex-wrap: wrap; }
+.image-gallery .feature-note { grid-column: 1 / -1; }

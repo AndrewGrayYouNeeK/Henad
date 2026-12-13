@@ -2413,7 +2413,7 @@ export async function dispatchTool(
       case "weather_history":
         return runWeatherHistory(keyed, args);
       case "web_search":
-        return runWebSearch(keyed, args);
+        return runWebSearch({ ...keyed, newsSearch: true }, args);
       case "wiki_summary":
         return runWikiSummary(keyed, args);
       case "read_page":

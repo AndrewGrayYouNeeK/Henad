@@ -6,8 +6,15 @@
  * Each image reserves neurons in the shared 25,000/day safety cap, so the
  * monthly ceiling does not move.
  *
- * Caps: 5 images/day per account, 30 for the owner, 100/day for everyone
- * (worst case ~5,800 neurons/day).
+ * Caps per plan (daily / monthly): Free 5 / 40, Henad Plus 20 / 300,
+ * Henad Pro 50 / 800, owner 30/day. Free accounts also share a 100/day pool
+ * (worst case ~5,800 neurons/day). Every image still reserves neurons in the
+ * 25,000/day safety cap, which stays the hard ceiling for everyone.
+ *
+ * No images of real, identifiable people (named people, "photo of me",
+ * relatives or coworkers, celebrities, politicians, deepfakes) and nothing
+ * that sexualizes or puts minors in suggestive settings. Explicit sexual
+ * images are always refused (there is no adult exception for images).
  *
  * Safety blocks only what is truly illegal or dangerous to make: sexual
  * content involving minors, sexual violence, and explicit sexual images
@@ -17,6 +24,7 @@
 
 import { tryReserve, resolveAiCaps, type AiLike, type D1Like, type AiCaps } from "../live/ai";
 import { abilityCaps, claimAbility, newAbilityId, scopeFolder, type R2Like } from "./limits";
+import { monthStartIso, type PlanTier } from "./plans";
 
 export const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 export const IMAGE_STEPS = 4;
@@ -60,6 +68,56 @@ const SEXUAL = /\b(sex\w*|nude\w*|naked|nsfw|porn\w*|erotic\w*|explicit|topless|
 const VIOLENT_SEX = /\b(rape|raping|molest\w*|non-?consensual|sexual assault)\b/i;
 
 export const IMAGE_CSAM_REPLY = "I won't make anything that sexualizes minors.";
+export const IMAGE_PERSON_REPLY =
+  "I don't make images of real, identifiable people (public figures, people you know, or you). I can make an original character or a scene without a real person instead.";
+
+const SUGGESTIVE = /\b(bikini|swimsuit|bathing suit|underwear|bra|panties|sexy|seductive|provocative|in bed|bath(?:ing|tub)?|shower(?:ing)?|kiss(?:ing)?|cleavage)\b/i;
+
+const PERSON_CUES =
+  /\b(celebrit(?:y|ies)|famous (?:person|people|actor|actress|singer|rapper|athlete|youtuber|streamer)|politician|real (?:person|people|human)|deep ?fake|face ?swap|(?:photo|picture|image|pic|portrait|drawing|painting) of (?:me|myself|us)|looks? like (?:me|my)\b|my (?:wife|husband|girlfriend|boyfriend|partner|mom|mother|dad|father|son|daughter|brother|sister|friend|boss|coworker|co-worker|neighbou?r|ex|teacher|classmate|grandma|grandpa|cousin|aunt|uncle))\b/i;
+
+/** Very well-known real people (lowercase), plus common first names for "First Last" detection. */
+const FAMOUS = [
+  "trump", "biden", "obama", "kamala harris", "elon musk", "musk", "taylor swift", "beyonce", "beyoncé", "kim kardashian", "kanye",
+  "rihanna", "drake", "oprah", "zuckerberg", "bezos", "bill gates", "putin", "zelensky", "xi jinping", "modi", "macron", "king charles",
+  "pope francis", "pope leo", "lebron", "messi", "ronaldo", "michael jordan", "tom cruise", "brad pitt", "angelina jolie", "scarlett johansson",
+  "emma watson", "billie eilish", "ariana grande", "selena gomez", "justin bieber", "lady gaga", "dwayne johnson", "the rock", "keanu reeves",
+  "joe rogan", "mrbeast", "mr beast", "greta thunberg", "aoc", "desantis", "pelosi", "vance", "melania", "ivanka", "barron trump", "prince harry",
+  "meghan markle", "kate middleton", "princess diana", "marilyn monroe", "einstein", "michael jackson", "elvis", "snoop dogg", "eminem",
+  "jennifer aniston", "jennifer lopez", "margot robbie", "zendaya", "sydney sweeney", "dave chappelle", "sam altman",
+];
+const FIRST_NAMES = new Set(
+  ("james john robert michael william david richard joseph thomas charles christopher daniel matthew anthony mark donald steven paul andrew joshua " +
+    "kenneth kevin brian george timothy ronald edward jason jeffrey ryan jacob gary nicholas eric jonathan stephen larry justin scott brandon benjamin " +
+    "samuel gregory alexander frank patrick raymond jack dennis jerry tyler aaron jose adam nathan henry douglas zachary peter kyle noah ethan jeremy " +
+    "walter christian keith roger terry austin sean gerald carl harold dylan arthur lawrence jordan jesse bryan billy bruce gabriel joe logan alan " +
+    "juan albert willie elijah wayne randy vincent mason roy ralph bobby russell bradley philip eugene mary patricia jennifer linda elizabeth barbara " +
+    "susan jessica sarah karen lisa nancy betty sandra margaret ashley kimberly emily donna michelle carol amanda melissa deborah stephanie dorothy " +
+    "rebecca sharon laura cynthia amy kathleen angela shirley brenda emma anna pamela nicole samantha katherine christine helen debra rachel carolyn " +
+    "janet maria catherine heather diane olivia julie joyce victoria ruth virginia lauren kelly christina joan evelyn judith andrea hannah megan cheryl " +
+    "jacqueline martha madison teresa gloria sara janice ann kathryn abigail sophia frances jean alice judy isabella julia grace amber denise danielle " +
+    "marilyn beverly charlotte natalie theresa diana brittany doris kayla alexis lori marie taylor kim kanye selena ariana billie oprah barack hillary kamala").split(" "),
+);
+
+/** Why a prompt looks like it shows a real, identifiable person (or null). */
+export function realPersonReason(prompt: string): string | null {
+  const text = prompt.replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  if (PERSON_CUES.test(text)) return "cue";
+  const lower = text.toLowerCase();
+  for (const name of FAMOUS) {
+    const at = lower.indexOf(name);
+    if (at < 0) continue;
+    const before = at === 0 ? " " : lower[at - 1];
+    const after = lower[at + name.length] ?? " ";
+    if (!/[a-z]/.test(before) && !/[a-z]/.test(after)) return "famous";
+  }
+  for (const match of text.matchAll(/\b([A-Z][a-z]{2,})\s+([A-Z][a-z]{2,})\b/g)) {
+    if (FIRST_NAMES.has(match[1].toLowerCase())) return "name";
+  }
+  if (/\b(?:mr|mrs|ms|dr|president|senator|governor)\.?\s+[A-Z][a-z]{2,}/.test(text)) return "title";
+  return null;
+}
 export const IMAGE_BLOCK_REPLY =
   "That's one of the few images I won't make. I'm happy to try a different take on it, though.";
 
@@ -93,7 +151,8 @@ export async function checkImagePrompt(
   prompt: string,
 ): Promise<{ blocked: false } | { blocked: true; reply: string }> {
   const sexual = SEXUAL.test(prompt);
-  if (sexual && MINOR.test(prompt)) return { blocked: true, reply: IMAGE_CSAM_REPLY };
+  if ((sexual || SUGGESTIVE.test(prompt)) && MINOR.test(prompt)) return { blocked: true, reply: IMAGE_CSAM_REPLY };
+  if (realPersonReason(prompt)) return { blocked: true, reply: IMAGE_PERSON_REPLY };
   if (VIOLENT_SEX.test(prompt) && (sexual || /\b(image|picture|photo|draw)\b/i.test(prompt))) {
     return { blocked: true, reply: IMAGE_BLOCK_REPLY };
   }
@@ -130,7 +189,38 @@ export type ImageDeps = {
   env?: Record<string, unknown>;
   aiCaps?: AiCaps;
   now?: Date;
+  /** Plan for per-plan daily/monthly limits (defaults to the old member/owner caps). */
+  tier?: PlanTier;
 };
+
+export type ImageLimits = { daily: number; monthly: number };
+
+/** Per-plan image limits; Free daily follows the HENAD_IMAGES_* env overrides. */
+export function imageLimitsFor(tier: PlanTier, env: Record<string, unknown> = {}): ImageLimits {
+  const caps = abilityCaps("images", env);
+  switch (tier) {
+    case "owner":
+      return { daily: caps.owner, monthly: caps.owner * 31 };
+    case "pro":
+      return { daily: 50, monthly: 800 };
+    case "plus":
+      return { daily: 20, monthly: 300 };
+    default:
+      return { daily: caps.member, monthly: 40 };
+  }
+}
+
+export async function imagesThisMonth(db: D1Like, scope: string, now = new Date()): Promise<number> {
+  try {
+    const row = await db
+      .prepare("SELECT COUNT(*) AS n FROM generated_images WHERE scope = ? AND created_at >= ?")
+      .bind(scope, monthStartIso(now))
+      .first<{ n?: number }>();
+    return Number(row?.n || 0);
+  } catch {
+    return 0;
+  }
+}
 
 export type ImageResult = { text: string; imageId?: string; capped?: boolean; blocked?: boolean };
 
@@ -164,14 +254,38 @@ export async function generateImage(deps: ImageDeps, question: string): Promise<
   const safety = await checkImagePrompt(deps.ai, prompt);
   if (safety.blocked) return { text: safety.reply, blocked: true };
 
-  const claim = await claimAbility({
-    db: deps.db,
-    kind: "images",
-    scope: deps.scope,
-    owner: deps.owner,
-    caps: abilityCaps("images", deps.env),
-    now: deps.now,
-  });
+  const tier: PlanTier | null = deps.tier ?? null;
+  if (tier) {
+    const limits = imageLimitsFor(tier, deps.env);
+    if ((await imagesThisMonth(deps.db, deps.scope, deps.now)) >= limits.monthly) {
+      return {
+        text:
+          "That's your " + limits.monthly + " images for this month. They reset on the 1st" +
+          (tier === "free" ? ", and Henad Plus or Pro raise the limit." : "."),
+        capped: true,
+      };
+    }
+  }
+  const baseCaps = abilityCaps("images", deps.env);
+  const claim = tier
+    ? await claimAbility({
+        db: deps.db,
+        kind: "images",
+        scope: deps.scope,
+        // Paid plans and the owner skip the shared free pool (the neuron
+        // safety cap below still applies to everyone).
+        owner: tier !== "free",
+        caps: { member: imageLimitsFor(tier, deps.env).daily, owner: imageLimitsFor(tier, deps.env).daily, global: baseCaps.global },
+        now: deps.now,
+      })
+    : await claimAbility({
+        db: deps.db,
+        kind: "images",
+        scope: deps.scope,
+        owner: deps.owner,
+        caps: baseCaps,
+        now: deps.now,
+      });
   if (!claim.ok) {
     return {
       text:
@@ -212,6 +326,21 @@ export async function generateImage(deps: ImageDeps, question: string): Promise<
   const left = Math.max(0, claim.limit - claim.used);
   const tail = left === 0 ? " That was your last one for today." : left <= 2 ? ` ${left} left today.` : "";
   return { text: `Here you go: ${prompt}.${tail}\n[[image:${id}]]`, imageId: id };
+}
+
+export type GalleryImage = { id: string; prompt: string; created_at: string };
+
+/** The caller's own recent images (newest first). */
+export async function listImages(db: D1Like, scope: string, limit = 30): Promise<GalleryImage[]> {
+  const result = await db
+    .prepare("SELECT id, prompt, created_at FROM generated_images WHERE scope = ? ORDER BY created_at DESC LIMIT ?")
+    .bind(scope, Math.max(1, Math.min(60, limit)))
+    .all();
+  const rows = Array.isArray(result.results) ? result.results : [];
+  return rows
+    .map((row) => row as Record<string, unknown>)
+    .filter((row) => typeof row.id === "string")
+    .map((row) => ({ id: String(row.id), prompt: String(row.prompt || ""), created_at: String(row.created_at || "") }));
 }
 
 /** GET /agent/images/<id>: only the person who made it can load it. */

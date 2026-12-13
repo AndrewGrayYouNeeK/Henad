@@ -1927,16 +1927,37 @@ function showSources(message, sources) {
   if (!message || !Array.isArray(sources) || !sources.length) return;
   const bubble = message.querySelector(".bubble");
   if (!bubble) return;
+  // Visible citation chips (1 · site) so sources are one tap away.
+  const valid = sources.filter((item) => item && typeof item.url === "string" && /^https?:\/\//.test(item.url)).slice(0, 8);
+  if (!valid.length) return;
+  const chips = document.createElement("div");
+  chips.className = "source-chips";
+  valid.slice(0, 4).forEach((item, index) => {
+    const chip = document.createElement("a");
+    chip.className = "source-chip";
+    chip.href = item.url;
+    chip.target = "_blank";
+    chip.rel = "noopener noreferrer nofollow";
+    let site = "";
+    try {
+      site = new URL(item.url).hostname.replace(/^www\./, "").replace(/^en\.(m\.)?wikipedia\.org$/, "Wikipedia");
+    } catch {
+      site = "source";
+    }
+    chip.title = String(item.title || item.url).slice(0, 160);
+    chip.textContent = `${index + 1} · ${site}`;
+    chips.append(chip);
+  });
+  bubble.append(chips);
   const details = document.createElement("details");
   details.className = "sources-line";
   const summary = document.createElement("summary");
-  summary.textContent = `Searched ${sources.length} source${sources.length === 1 ? "" : "s"}`;
+  summary.textContent = `Searched ${valid.length} source${valid.length === 1 ? "" : "s"}`;
   details.append(summary);
-  for (const item of sources.slice(0, 8)) {
-    if (!item || typeof item.url !== "string" || !/^https?:\/\//.test(item.url)) continue;
+  for (const [index, item] of valid.entries()) {
     const anchor = document.createElement("a");
     anchor.href = item.url;
-    anchor.textContent = String(item.title || item.url).slice(0, 120);
+    anchor.textContent = `${index + 1}. ${String(item.title || item.url).slice(0, 120)}`;
     anchor.target = "_blank";
     anchor.rel = "noopener noreferrer nofollow";
     details.append(anchor);
