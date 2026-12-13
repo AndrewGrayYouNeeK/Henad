@@ -8,7 +8,7 @@ import type { D1Like } from "../live/ai";
 import { EMAIL_LIMIT, IP_LIMIT, MFA_LIMIT, clearFailures, lockedFor, lockedResponse, recordFailure } from "./limits";
 import { resolveSession, type SessionInfo } from "./session";
 import { base32Encode, otpauthUrl, verifyTotp } from "./totp";
-import { clientIp, json, nowIso, randomBytes, sha256Hex, b64urlEncode, bytesToHex } from "./util";
+import { SESSION_COOKIE, clientIp, json, nowIso, randomBytes, sessionToken, sha256Hex, b64urlEncode, bytesToHex } from "./util";
 import { afterSignup, handleRecoveryRoute, type RecoveryEnv, type WaitUntil } from "./recovery";
 import { expectedOrigin, rpIdFor, verifyAssertion, verifyRegistration, type StoredCredential } from "./webauthn";
 
@@ -68,6 +68,31 @@ async function passwordRoute(
     await afterSignup(response, env, db, waitUntil);
   }
   return response;
+}
+
+/**
+ * POST /auth/logout, handled here so signing out never depends on the
+ * container being awake: the D1 session row (and its second-factor mark) is
+ * deleted and the host-only cookie is expired with the same attributes it
+ * was set with. Always answers 200 so the page can leave either way.
+ */
+export async function logoutRoute(request: Request, db: D1Like): Promise<Response> {
+  const token = sessionToken(request);
+  if (token) {
+    try {
+      const tokenHash = await sha256Hex(token);
+      await db.prepare(`DELETE FROM session_mfa WHERE token_hash = ?`).bind(tokenHash).run();
+      await db.prepare(`DELETE FROM sessions WHERE token_hash = ?`).bind(tokenHash).run();
+    } catch {
+      // The cookie below is still cleared; an orphan row expires on its own.
+    }
+  }
+  const secure = new URL(request.url).protocol === "https:";
+  return json({ status: "signed-out" }, 200, { "Set-Cookie": expiredSessionCookie(secure) });
+}
+
+export function expiredSessionCookie(secure: boolean): string {
+  return `${SESSION_COOKIE}=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; HttpOnly;${secure ? " Secure;" : ""} SameSite=Strict`;
 }
 
 export async function mfaEnrolled(db: D1Like, userId: string): Promise<{ totp: boolean; passkeys: number; recovery: number }> {
@@ -189,6 +214,7 @@ export async function handleAuthRoute(
   const path = url.pathname;
   const db = env.WORKSPACES_DB;
   if (!db) return null;
+  if (request.method === "POST" && path === "/auth/logout") return logoutRoute(request, db);
   if (request.method === "POST" && path === "/auth/login") return passwordRoute(request, db, forward, "login", env);
   if (request.method === "POST" && path === "/auth/signup") return passwordRoute(request, db, forward, "signup", env, waitUntil);
   if (path.startsWith("/auth/password/") || path.startsWith("/auth/email/")) {
