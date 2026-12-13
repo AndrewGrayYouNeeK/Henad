@@ -448,8 +448,17 @@ function addMessage(role, text) {
   return message;
 }
 
-function addReply(text, chartSpec) {
+function addReply(text, chartSpec, hostId = "henad") {
   const message = addMessage("assistant", text);
+  // Every host reply carries that host's talking shape, not only duo cards.
+  const host = hostId === "cohost" ? "cohost" : "henad";
+  message.classList.add("host-reply", `host-reply-${host}`);
+  message.dataset.host = host;
+  const tag = document.createElement("div");
+  tag.className = "host-reply-tag";
+  tag.append(hostMeter(host));
+  message.prepend(tag);
+  pulseReplying(message);
   if (chartSpec) {
     const host = document.createElement("div");
     host.className = "chart-host";
@@ -2071,6 +2080,32 @@ function hostAvatar(hostId) {
   return avatar;
 }
 
+/** The host's talking shape: Henad's amber diamond, Nous's rose ring + orbiting dot.
+ * Always visible at rest; it moves while that host is replying or talking. */
+function hostMeter(hostId) {
+  const id = hostId === "cohost" ? "cohost" : "henad";
+  const meter = document.createElement("span");
+  meter.className = `voice-meter voice-meter-${id}`;
+  meter.dataset.host = id;
+  meter.setAttribute("aria-hidden", "true");
+  const meterShape = document.createElement("span");
+  meterShape.className = "voice-meter-shape";
+  meter.append(meterShape);
+  if (id === "cohost") {
+    const dot = document.createElement("span");
+    dot.className = "voice-meter-dot";
+    meter.append(dot);
+  }
+  return meter;
+}
+
+/** Brief "replying" motion on a reply that lands all at once. */
+function pulseReplying(element, ms = 1400) {
+  if (!element || prefersReducedMotion()) return;
+  element.classList.add("is-speaking");
+  window.setTimeout(() => element.classList.remove("is-speaking"), ms);
+}
+
 function buildHostCard(hostId, modelId) {
   const card = document.createElement("article");
   card.className = `host-card host-${hostId}`;
@@ -2080,18 +2115,7 @@ function buildHostCard(hostId, modelId) {
   const name = document.createElement("span");
   name.className = "host-name";
   name.textContent = hostLabel(hostId);
-  const meter = document.createElement("span");
-  meter.className = `voice-meter voice-meter-${hostId}`;
-  meter.setAttribute("aria-hidden", "true");
-  const meterShape = document.createElement("span");
-  meterShape.className = "voice-meter-shape";
-  meter.append(meterShape);
-  if (hostId === "cohost") {
-    const dot = document.createElement("span");
-    dot.className = "voice-meter-dot";
-    meter.append(dot);
-  }
-  head.append(hostAvatar(hostId), name, meter);
+  head.append(hostAvatar(hostId), name, hostMeter(hostId));
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   const actions = document.createElement("div");
@@ -2489,7 +2513,7 @@ function elementAnalyser() {
 }
 
 function meterLevel(analyser) {
-  if (!analyser) return 0;
+  if (!analyser) return { amp: 0, freq: 0 };
   if (!voiceMeter.timeData || voiceMeter.timeData.length !== analyser.fftSize) {
     voiceMeter.timeData = new Uint8Array(analyser.fftSize);
     voiceMeter.freqData = new Uint8Array(analyser.frequencyBinCount);
@@ -2516,6 +2540,7 @@ function stopVoiceMeter() {
   if (voiceMeter.raf) cancelAnimationFrame(voiceMeter.raf);
   voiceMeter.raf = 0;
   if (voiceMeter.meter) {
+    voiceMeter.meter.classList.remove("is-synth");
     voiceMeter.meter.style.setProperty("--vm-amp", "0");
     voiceMeter.meter.style.setProperty("--vm-freq", "0");
   }
@@ -2536,8 +2561,17 @@ function startVoiceMeter(hostId, card) {
   }
   const tick = () => {
     if (voiceMeter.meter !== meter) return;
-    const overlap = conversationPlayer && conversationPlayer.analyserFor ? meterLevel(conversationPlayer.analyserFor(hostId)) : { amp: 0, freq: 0 };
-    const level = overlap.amp > 0.01 ? overlap : meterLevel(elementAnalyser());
+    let overlapAnalyser = null;
+    try {
+      overlapAnalyser = conversationPlayer && conversationPlayer.analyserFor ? conversationPlayer.analyserFor(hostId) : null;
+    } catch {
+      overlapAnalyser = null;
+    }
+    const overlap = meterLevel(overlapAnalyser);
+    const fallback = overlap.amp > 0.01 ? null : elementAnalyser();
+    const level = overlap.amp > 0.01 ? overlap : meterLevel(fallback);
+    // No analyser yet (audio graph not ready): keep the shape lively with CSS motion.
+    meter.classList.toggle("is-synth", !overlapAnalyser && !fallback);
     meter.style.setProperty("--vm-amp", level.amp.toFixed(3));
     meter.style.setProperty("--vm-freq", level.freq.toFixed(3));
     voiceMeter.raf = requestAnimationFrame(tick);
@@ -2551,21 +2585,29 @@ function markSpeakingHost(voice) {
   document.body.classList.toggle("talk-cohost", voice === "female");
   const log = chatLog();
   if (!log) return;
-  log.querySelectorAll(".host-card.is-talking").forEach((card) => card.classList.remove("is-talking"));
+  log.querySelectorAll(".host-card.is-talking, .host-reply.is-talking").forEach((card) => card.classList.remove("is-talking"));
   if (!voice) {
     stopVoiceMeter();
     return;
   }
-  const duos = log.querySelectorAll(".message.duo");
-  const latest = duos[duos.length - 1];
-  let card = latest && latest.querySelector(voice === "female" ? ".host-cohost" : ".host-henad");
+  const hostId = voice === "female" ? "cohost" : "henad";
+  const replies = log.querySelectorAll(".message.assistant");
+  const newest = replies[replies.length - 1];
+  let card = null;
+  if (newest && newest.classList.contains("duo")) card = newest.querySelector(`.host-${hostId}`);
+  else if (newest && newest.classList.contains(`host-reply-${hostId}`)) card = newest;
+  if (!card) {
+    const duos = log.querySelectorAll(".message.duo");
+    const latest = duos[duos.length - 1];
+    card = latest && latest.querySelector(`.host-${hostId}`);
+  }
   if (!card) {
     const cards = log.querySelectorAll(voice === "female" ? ".host-card.host-cohost" : ".host-card.host-henad");
     card = cards[cards.length - 1] || null;
   }
   if (card) {
     card.classList.add("is-talking");
-    startVoiceMeter(voice === "female" ? "cohost" : "henad", card);
+    startVoiceMeter(hostId, card);
   } else {
     stopVoiceMeter();
   }
