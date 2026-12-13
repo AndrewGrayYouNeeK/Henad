@@ -123,6 +123,13 @@
     // Nous's main chat model. Opener and backup stay Gemma 4 (defaults in hosts.ts).
     "NEURAL_FORGE_COHOST_MODEL": "@cf/zai-org/glm-4.7-flash",
     "NEURAL_FORGE_AI_FALLBACK_MODEL": "@cf/openai/gpt-oss-120b",
+    // Voice adapters for plain chat (src/live/lora.ts, training/README.md).
+    // Empty = that host stays on its normal models. Any adapter error, timeout
+    // or broken reply falls back to the normal path automatically.
+    // Nous stays off: her adapter still answered "who made you" in the second
+    // person ("You are Nous...") in Dec 13, 2026 probes. Set "nous-chat-v1" to try it.
+    "HENAD_LORA_NAME": "henad-chat-v1",
+    "NOUS_LORA_NAME": "",
     "NEURAL_FORGE_AI_DAILY_NEURONS": "25000",
     "NEURAL_FORGE_AI_FREE_DAILY_NEURONS": "10000",
     "NEURAL_FORGE_AI_PER_IP_DAILY_NEURONS": "3200",

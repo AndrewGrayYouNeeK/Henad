@@ -287,7 +287,7 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
       const meta: DualMeta = {
         model_id: answer.modelId,
         primary_model: deps.primaryModels[host],
-        fallback_used: Boolean(answer.modelId && answer.modelId !== deps.primaryModels[host]),
+        fallback_used: Boolean(answer.modelId && !answer.lora && answer.modelId !== deps.primaryModels[host]),
         ...(answer.limited ? { fallback_reason: "lite lane after daily allowance" } : {}),
         tokens_in: 0,
         tokens_out: tokensFromText(text),
