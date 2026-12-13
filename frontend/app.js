@@ -1832,6 +1832,8 @@ function agentReplyExtras(result) {
     extras.chart = result.chart;
   }
   if (result && Array.isArray(result.sources) && result.sources.length) extras.sources = result.sources;
+  // A host's backup engine answered: explain it plainly (the engine is never named).
+  if (result && result.backup && typeof result.backup_note === "string") extras.backupNote = result.backup_note;
   const csv = result && result.csv;
   if (csv && typeof csv.text === "string" && csv.text) {
     const filename = typeof csv.filename === "string" && csv.filename ? csv.filename : "henad-data.csv";
@@ -1949,6 +1951,20 @@ async function answer(question) {
 }
 
 const KNOWLEDGE_TOOLS = new Set(["web_search", "wiki_summary", "read_page"]);
+
+/** Plain-language note when a host's backup engine answered this turn. */
+function showBackupNote(message, note) {
+  if (!message || !note || message.querySelector(".backup-note")) return;
+  const line = document.createElement("p");
+  line.className = "backup-note";
+  line.setAttribute("role", "note");
+  const label = document.createElement("b");
+  label.textContent = "Backup answered · ";
+  line.append(label, document.createTextNode(String(note)));
+  const bubble = message.querySelector(".bubble") || message;
+  bubble.after(line);
+}
+window.henadShowBackupNote = showBackupNote;
 
 /** Tiny "Searched N sources" line; tap to see the links. */
 function showSources(message, sources) {
@@ -2149,6 +2165,7 @@ function finishHostCard(card, reply) {
   }
   showToolsUsed(card, reply.toolsUsed);
   showSources(card, reply.sources);
+  showBackupNote(card, reply.backupNote);
   if (reply.actions) {
     const actions = card.querySelector(".message-actions");
     for (const [label, action] of reply.actions) actions.append(makeButton(label, action));
@@ -2654,6 +2671,7 @@ async function handleQuestion(question) {
     const replyMessage = addReply(reply.text, reply.chart);
     showToolsUsed(replyMessage, reply.toolsUsed);
     showSources(replyMessage, reply.sources);
+    showBackupNote(replyMessage, reply.backupNote);
     if (reply.actions) {
       const actions = replyMessage.querySelector(".message-actions");
       for (const [label, action] of reply.actions) {

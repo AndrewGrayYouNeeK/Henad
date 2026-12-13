@@ -433,7 +433,7 @@
     }
   }
 
-  window.henadCompareExport = { scan, showReport, pdfBlob };
+  window.henadCompareExport = { scan, showReport, pdfBlob, collect, synthesisCompare };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 })();

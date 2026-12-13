@@ -114,3 +114,17 @@ Both hosts load a short shared block, "## Durable Conversation Memory", at the s
 - D1: migration `0028_durable_memory.sql` creates `durable_memory` and seeds the same text with INSERT OR IGNORE. A row is used only if its version is at least `DURABLE_MEMORY_VERSION` and it passes the loader checks (length, no model or provider names, no override wording); otherwise the code text is used. Bump the version whenever the code text changes. `enabled = 0` is the off switch.
 - It adds lessons only. Safety limits and refusal boundaries live in the base prompts and are not touched.
 
+
+## Dual Thinking Phase 3
+
+- **Side by side** (`frontend/dual-lab.js`): every two-host answer gets a *Side by side* button. It shows Henad™ (amber) and Nous (rose) in two columns, with a switch between *Two independent answers* and *One answer (synthesis)*, a sources and evidence panel, and confidence and uncertainty meters for each answer.
+- **Three ways to think**: Independent, Challenge and Synthesis. Challenge is the engine's `debate`; `collaborative` is the *Challenge + build* variant.
+- **Meters** (`POST /agent/dual/meters`, public, no AI call): each meter is low, medium or high (never a percentage) and comes with the reason for that level.
+- **Third Opinion** (`POST /agent/dual/evaluate`, account required): a separate reviewer that sees the answers as A and B in random order. Any sentence that picks a winner is dropped, and `winner_declared` is always false. It makes at most one lite call per pair of answers, and the result is cached in `dual_compare_cache` under an `eval_` key.
+- **Labs** (`dual_lab` on `/agent/chat`):
+  - `live_research` forces web search for both hosts.
+  - `investigation` adds an evidence block for both hosts. Secrets are redacted from it, and the hosts treat it as data, not instructions.
+  - Both labs run as Independent turns, so Fast and Expert are off.
+- **History** (`/agent/dual/history`, migration `0032`): saved disagreements and how the person resolved them, in their own words.
+- **Memory sharing** (`/agent/memory-sharing`, migration `0033`): each saved fact is set to `both`, `henad`, `nous` or `none`. Each host's memory prompt, and `recall_memory` for that host, only include the facts shared with it. Facts with no row are shared with both, so behavior is unchanged until someone sets this.
+- **Backup takeover**: when a host's backup engine answers, the reply carries `backup: true` and a plain-language `backup_note`. Dual messages carry `backup`. The engine is never named.

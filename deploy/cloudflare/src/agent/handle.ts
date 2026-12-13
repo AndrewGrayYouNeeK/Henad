@@ -62,6 +62,30 @@ import {
   upsertMemory,
 } from "./memory";
 import { composeMemoryPrompt, loadDurableMemory } from "./durableMemory";
+import { factsForHost, readSharing, writeSharing, visibilityFor, VISIBILITIES } from "./memorySharing";
+import {
+  answerMeters,
+  EVALUATOR_SYSTEM,
+  evaluateCacheKey,
+  evaluatorBrief,
+  normalizeEvaluateInput,
+  parseThirdOpinion,
+  readCachedOpinion,
+  signalsOpinion,
+  writeCachedOpinion,
+  type ThirdOpinion,
+} from "../dual/evaluator";
+import {
+  deleteDisagreement,
+  getDisagreement,
+  historySummary,
+  listDisagreements,
+  resolveDisagreement,
+  saveDisagreement,
+  validDisagreementId,
+} from "../dual/history";
+import { evidenceBlock, investigationEvidenceFrom, labFrom, labSystemNote, type DualLab, type InvestigationEvidence } from "../dual/lab";
+import { backupNote, HOST_PROFILES, THINKING_MODES } from "../dual/profiles";
 import {
   addProjectFile,
   assignThreadToProject,
@@ -351,6 +375,8 @@ async function answerAgentChat(
   afterDark = false,
   projectId: string | null = null,
   webSearch = false,
+  dualLab: DualLab | null = null,
+  investigation: InvestigationEvidence | null = null,
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -375,7 +401,18 @@ async function answerAgentChat(
     talkTurn = false;
     streamReply = false;
     mode = "normal";
+    dualLab = null;
   }
+  if (dualLab) {
+    // Labs are Independent turns: both hosts, each on their own, so the
+    // side-by-side screen compares two genuinely separate answers.
+    hostChoice = "both";
+    dualMode = null;
+    dualPreset = null;
+    talkTurn = false;
+    if (dualLab === "live_research") webSearch = true;
+  }
+  const labEvidence = dualLab === "investigation" ? evidenceBlock(investigation) : "";
   if (isGuest && !identity.signedIn) {
     // Voice, files and image generation stay account-only for guests, and
     // refusing them here means they never spend a free message.
@@ -414,25 +451,37 @@ async function answerAgentChat(
   const ip = capKey(identity, clientIp(request));
   // Memory is per signed-in account only, and the account can turn it off.
   const memoryOn = identity.signedIn && (await memoryEnabled(env.WORKSPACES_DB, identity.scope));
-  let memoryPrompt = memoryOn ? memoryPromptBlock([]) : MEMORY_OFF_PROMPT;
+  // Memory sharing controls: each host only gets the saved facts the person
+  // shares with that host (default: both, which is how memory always worked).
+  const userMemory: Record<HostId, string> = {
+    henad: memoryOn ? memoryPromptBlock([]) : MEMORY_OFF_PROMPT,
+    cohost: memoryOn ? memoryPromptBlock([]) : MEMORY_OFF_PROMPT,
+  };
   if (memoryOn) {
     try {
       await autoRemember(env.WORKSPACES_DB, identity.scope, clean);
       const facts = await listMemory(env.WORKSPACES_DB, identity.scope);
+      const sharing = await readSharing(env.WORKSPACES_DB, identity.scope);
       const topics = (await listThreads(env.WORKSPACES_DB, identity.scope))
         .filter((thread) => thread.id !== threadId)
         .map((thread) => thread.title);
       // Saved facts and old chat titles may still use the old name (Nous).
-      memoryPrompt = sayHenad(compactMemoryPrompt(facts, topics));
+      for (const host of ["henad", "cohost"] as HostId[]) {
+        userMemory[host] = sayHenad(compactMemoryPrompt(factsForHost(facts, sharing, host), topics));
+      }
     } catch {
-      memoryPrompt = memoryPromptBlock([]);
+      userMemory.henad = memoryPromptBlock([]);
+      userMemory.cohost = memoryPromptBlock([]);
     }
   }
 
   // Durable memory shared by both hosts loads first on every new conversation
   // (guests included); the per-user memory above keeps its own block after it.
   const durable = await loadDurableMemory(env.WORKSPACES_DB);
-  memoryPrompt = composeMemoryPrompt(durable.full, memoryPrompt);
+  // Everything after the per-host memory (custom instructions, project and
+  // file context) is the same for both hosts.
+  let memoryPrompt = "";
+  const memoryPromptFor = (host: HostId) => composeMemoryPrompt(durable.full, userMemory[host]) + memoryPrompt;
 
   let activeThreadId: string | null = null;
   let modelHistory = history;
@@ -505,8 +554,9 @@ async function answerAgentChat(
   };
   // Fast / Expert pace. Both give two-host answers (Henad first in Fast);
   // a missing pace keeps the caller's host choice exactly as before.
-  const fastMode = replyMode === "fast" && !talkTurn && !afterDark;
-  const expertMode = replyMode === "expert" && !talkTurn && !afterDark;
+  // Labs always run as Independent (no Fast relay where Nous reads Henad).
+  const fastMode = !dualLab && replyMode === "fast" && !talkTurn && !afterDark;
+  const expertMode = !dualLab && replyMode === "expert" && !talkTurn && !afterDark;
   const effectiveHostChoice: HostChoice = fastMode || expertMode ? "both" : hostChoice;
   const runFor = (
     host: HostId,
@@ -516,6 +566,10 @@ async function answerAgentChat(
     noTools = false,
     opts: { isolated?: boolean; history?: HistoryMessage[] } = {},
   ): Promise<AgentTurnResult> => {
+    if (dualLab) {
+      const note = [labSystemNote(dualLab, host), labEvidence].filter(Boolean).join("\n\n");
+      if (note) extraSystem = extraSystem ? `${extraSystem}\n\n${note}` : note;
+    }
     // Talk is spoken aloud: the co-host keeps every turn to two short sentences.
     const talkCohost = talkTurn && host === "cohost";
     if (talkCohost) {
@@ -546,7 +600,7 @@ async function answerAgentChat(
       caps,
       models: modelsFor(host, chat),
       liteModels: resolveLiteModels(env),
-      memoryPrompt,
+      memoryPrompt: memoryPromptFor(host),
       host,
       extraSystem,
       maxAnswerTokens,
@@ -564,6 +618,7 @@ async function answerAgentChat(
         memoryScope: identity.scope,
         owner: identity.owner,
         memoryOff: !memoryOn,
+        memoryHost: host,
       },
     });
   };
@@ -571,6 +626,15 @@ async function answerAgentChat(
   type Stage = "opener" | "main" | "follow" | "single";
   type HostAnswer = { host: HostId; result: AgentTurnResult; stage: Stage; cohostMode?: CohostMode };
 
+  // A host's backup engine answered (never named): say so in plain words.
+  const usedBackup = (answer: HostAnswer) =>
+    Boolean(
+      answer.result.modelId &&
+        !answer.result.capped &&
+        !answer.result.limited &&
+        !afterDark &&
+        answer.result.modelId !== modelsFor(answer.host).primary,
+    );
   const shape = (answer: HostAnswer) => ({
     host: hostName(answer.host),
     host_id: answer.host,
@@ -607,6 +671,8 @@ async function answerAgentChat(
     ...(answer.result.csv ? { csv: answer.result.csv } : {}),
     ...(answer.result.steps ? { steps: answer.result.steps } : {}),
     ...(answer.result.sources ? { sources: answer.result.sources } : {}),
+    ...(usedBackup(answer) ? { backup: true, backup_note: backupNote(answer.host) } : {}),
+    ...(dualLab ? { dual_lab: dualLab } : {}),
   });
 
   const logAnswer = (answer: HostAnswer) =>
@@ -900,7 +966,7 @@ async function answerAgentChat(
     const send = (value: unknown) => writer.write(encoder.encode(`${JSON.stringify(value)}\n`));
     const work = (async () => {
       try {
-        await send({ stage: "start", thread_id: activeThreadId, memory_scope: memoryScopeLabel });
+        await send({ stage: "start", thread_id: activeThreadId, memory_scope: memoryScopeLabel, ...(dualLab ? { dual_lab: dualLab } : {}) });
         if (dualNoticeText) await send({ stage: "dual_notice", notice: dualNoticeText });
         const answers = await runBoth((answer) => send(shape(answer)));
         await send({
@@ -1753,6 +1819,24 @@ export async function handleAgent(
     if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
     return handleDualExport(request, env, body);
   }
+  if (path === "/agent/dual/evaluate") {
+    if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+    return handleDualEvaluate(request, env, body);
+  }
+  if (path === "/agent/dual/meters") {
+    if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+    return handleDualMeters(body);
+  }
+  if (path === "/agent/dual/profiles") {
+    if (request.method !== "GET") return json({ error: "Method not allowed." }, 405);
+    return json({ hosts: [HOST_PROFILES.henad, HOST_PROFILES.cohost], modes: THINKING_MODES });
+  }
+  if (path === "/agent/dual/history" || path.startsWith("/agent/dual/history/")) {
+    return handleDualHistory(request, env, path, body);
+  }
+  if (path === "/agent/memory-sharing") {
+    return handleMemorySharing(request, env, body);
+  }
   if (path === "/agent/chat") {
     if (request.method !== "POST" && request.method !== "GET") {
       return json({ error: "Method not allowed." }, 405);
@@ -1782,6 +1866,8 @@ export async function handleAgent(
       afterDarkRequested(body?.after_dark),
       projectIdFrom(body),
       body?.web_search === true,
+      labFrom(body?.dual_lab),
+      investigationEvidenceFrom(body?.investigation),
     );
     if (!isGuest || !guestBox.decision) return response;
     const headers = new Headers(response.headers);
@@ -1845,7 +1931,7 @@ async function handleDualCompare(
   if (!input) return json({ error: "question, henad and nous are required." }, 400);
   const identity = await identityFor(request, env);
   if (!identity.signedIn) {
-    return json({ error: "Create a free account to compare both answers. Text chat is free." }, 401);
+    return json({ error: "Create a free account to compare both answers. Text chat is free (account required)." }, 401);
   }
   const db = env.WORKSPACES_DB;
   const key = await compareCacheKey(identity.scope, input);
@@ -2194,3 +2280,172 @@ async function handleCanvases(
     return json({ error: "Canvas hit a snag. Try again in a moment." }, 500);
   }
 }
+
+
+/* ---------------------------------------------------- Dual Thinking Phase 3 */
+
+/** Confidence + uncertainty meters for two answers. Public, no model call. */
+function handleDualMeters(body: Record<string, unknown> | null): Response {
+  const input = normalizeEvaluateInput(body);
+  if (!input) return json({ error: "question, henad and nous are required." }, 400);
+  return json({
+    henad: answerMeters(input.henad, input.henadSources, input.henadStated),
+    nous: answerMeters(input.nous, input.nousSources, input.nousStated),
+    note: "Levels come from each answer's own wording, stated confidence and sources. They are a reading aid, not a score, and never a winner.",
+  });
+}
+
+/**
+ * Third Opinion: a separate evaluator reviews both answers' reasoning,
+ * assumptions and evidence. One cheap text call per distinct pair (cached
+ * per account). No winner, ever: the person decides.
+ */
+async function handleDualEvaluate(
+  request: Request,
+  env: AgentEnv,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB) return json({ error: "Third Opinion is not configured." }, 503);
+  const input = normalizeEvaluateInput(body);
+  if (!input) return json({ error: "question, henad and nous are required." }, 400);
+  const identity = await identityFor(request, env);
+  if (!identity.signedIn) {
+    return json({ error: "Third Opinion needs a free account. Text chat is free (account required).", signup_required: true }, 401);
+  }
+  const db = env.WORKSPACES_DB;
+  const meters = {
+    henad: answerMeters(input.henad, input.henadSources, input.henadStated),
+    nous: answerMeters(input.nous, input.nousSources, input.nousStated),
+  };
+  const key = await evaluateCacheKey(identity.scope, input);
+  try {
+    const cached = await readCachedOpinion(db, key);
+    if (cached) return json({ opinion: cached, meters, cached: true });
+  } catch {
+    // Cache is an optimisation only.
+  }
+  let opinion: ThirdOpinion | null = null;
+  const owner = identity.owner || identity.ownerAccount;
+  if (env.AI) {
+    try {
+      const room = await dualRoomFor({ db, owner, caps: resolveAiCaps(env), neurons: 300 });
+      if (room) {
+        const aIsHenad = Math.random() < 0.5;
+        const call = await callDualModel(
+          env.AI,
+          resolveLiteModels(env),
+          EVALUATOR_SYSTEM,
+          evaluatorBrief({
+            question: input.question,
+            a: aIsHenad ? input.henad : input.nous,
+            b: aIsHenad ? input.nous : input.henad,
+            aSources: aIsHenad ? input.henadSources : input.nousSources,
+            bSources: aIsHenad ? input.nousSources : input.henadSources,
+          }),
+          700,
+        );
+        await recordDualNeurons({ db, owner, capKey: capKey(identity, clientIp(request)), neurons: call.neurons, direct: true });
+        opinion = parseThirdOpinion(call.text, aIsHenad ? "henad" : "cohost", input);
+      }
+    } catch {
+      opinion = null;
+    }
+  }
+  if (!opinion) {
+    // Signals-only review: honest about being a count, never cached so a
+    // later try can still get the full read.
+    return json({ opinion: signalsOpinion(input), meters, cached: false, partial: true });
+  }
+  try {
+    await writeCachedOpinion(db, key, identity.scope, opinion);
+  } catch {
+    // Best-effort cache write.
+  }
+  return json({ opinion, meters, cached: false });
+}
+
+/** History of disagreements and how the person resolved them (signed-in only). */
+async function handleDualHistory(
+  request: Request,
+  env: AgentEnv,
+  path: string,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB) return json({ error: "History isn't configured." }, 503);
+  const identity = await identityFor(request, env);
+  if (!identity.signedIn) {
+    return json({ error: "Saving disagreements needs a free account. Text chat is free (account required).", signup_required: true }, 401);
+  }
+  const db = env.WORKSPACES_DB;
+  const scope = identity.scope;
+  const rest = path.replace(/^\/agent\/dual\/history\/?/, "");
+  try {
+    if (!rest) {
+      if (request.method === "GET") {
+        const status = new URL(request.url).searchParams.get("status");
+        const items = await listDisagreements(db, scope, status);
+        const all = status ? await listDisagreements(db, scope, null) : items;
+        return json({ items, summary: historySummary(all) });
+      }
+      if (request.method === "POST") {
+        const saved = await saveDisagreement(db, scope, body || {});
+        return saved.ok ? json({ item: saved.value }, 201) : json({ error: saved.error }, saved.status);
+      }
+      return json({ error: "Method not allowed." }, 405);
+    }
+    if (!validDisagreementId(rest)) return json({ error: "Not found." }, 404);
+    if (request.method === "GET") {
+      const item = await getDisagreement(db, scope, rest);
+      return item ? json({ item }) : json({ error: "Not found." }, 404);
+    }
+    if (request.method === "PUT" || request.method === "PATCH") {
+      const saved = await resolveDisagreement(db, scope, rest, body || {});
+      return saved.ok ? json({ item: saved.value }) : json({ error: saved.error }, saved.status);
+    }
+    if (request.method === "DELETE") {
+      return (await deleteDisagreement(db, scope, rest)) ? json({ deleted: rest }) : json({ error: "Not found." }, 404);
+    }
+    return json({ error: "Method not allowed." }, 405);
+  } catch {
+    return json({ error: "History hit a snag. Try again in a moment." }, 500);
+  }
+}
+
+/** What Henad remembers, what Nous remembers, and what both share. */
+async function handleMemorySharing(
+  request: Request,
+  env: AgentEnv,
+  body: Record<string, unknown> | null,
+): Promise<Response> {
+  if (!env.WORKSPACES_DB) return json({ error: "Memory isn't configured." }, 503);
+  const identity = await identityFor(request, env);
+  if (!identity.signedIn) {
+    return json({ error: "Memory controls need a free account. Text chat is free (account required).", signup_required: true }, 401);
+  }
+  const db = env.WORKSPACES_DB;
+  const view = async () => {
+    const [facts, sharing, enabled] = await Promise.all([
+      listMemory(db, identity.scope),
+      readSharing(db, identity.scope),
+      memoryEnabled(db, identity.scope),
+    ]);
+    return {
+      enabled,
+      default: sharing.default,
+      options: VISIBILITIES,
+      facts: facts.map((fact) => ({ key: fact.key, value: fact.value, visibility: visibilityFor(sharing, fact.key) })),
+    };
+  };
+  try {
+    if (request.method === "GET") return json(await view());
+    if (request.method === "PUT" || request.method === "POST") {
+      const saved = await writeSharing(db, identity.scope, { default: body?.default, facts: body?.facts });
+      if (!saved.ok) return json({ error: saved.error }, 400);
+      return json(await view());
+    }
+    return json({ error: "Method not allowed." }, 405);
+  } catch {
+    return json({ error: "Memory controls hit a snag. Try again in a moment." }, 500);
+  }
+}
+
