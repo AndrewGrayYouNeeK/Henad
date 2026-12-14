@@ -55,6 +55,7 @@ import {
 import { KNOWLEDGE_NOTE, collectSources, isKnowledgeTool, needsFactLookup, wantsRecent } from "./knowledge";
 import { checkInput, checkOutput, enforceCreatorAnswer } from "./safety";
 import { HONESTY_RULES, scrubTrainingTalk } from "../live/humor";
+import { HENAD_UNHINGED_GILLIS_STYLE } from "../live/unhingedStyle";
 import {
   buildArtifacts,
   checklistNote,
@@ -272,7 +273,9 @@ export function agentSystemPrompt(
 ): string {
   // Henad's Unhinged prompt is hash-locked, so its honesty rules ride after it (Nous's carry their own).
   const honesty = mode === "unhinged" && host === "henad" ? "\n\n" + HONESTY_RULES : "";
-  const base = hostBasePrompt(mode, host) + honesty;
+  // Unhinged-only comedy styles ride after the hash-locked prompt too (Dec 14, 2026).
+  const comedian = mode === "unhinged" && host === "henad" ? "\n\n" + HENAD_UNHINGED_GILLIS_STYLE : "";
+  const base = hostBasePrompt(mode, host) + honesty + comedian;
   const style = understandingStyleFor(host);
   const memory =
     typeof memoryPrompt === "string" && memoryPrompt.trim()

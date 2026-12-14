@@ -11,6 +11,7 @@
  */
 
 import { HENAD_SMOOTH_SHORT, HONESTY_RULES, HOST_REASONING_SHORT, HOST_REASONING_TOGETHER, NOUS_DARK_HUMOR, NOUS_DARK_HUMOR_SHORT, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST } from "../live/humor";
+import { NOUS_UNHINGED_GLASER_STYLE } from "../live/unhingedStyle";
 
 /** The female co-host's display name. Change it here (and in frontend/app.js) to rename her. */
 export const CO_HOST_NAME = "Nous";
@@ -190,6 +191,7 @@ export function cohostUnhingedPrompt(): string {
     `${UNHINGED_HOST_ROAST} ` +
     "Still give the correct real answer from the human, practical angle, keep every number exact, and do not invent live weather or prices. No slurs, no hate toward protected groups, no threats. " +
     `${NO_RANDOM_JOKES} ` +
+    `${NOUS_UNHINGED_GLASER_STYLE} ` +
     `${HONESTY_RULES} ` +
     `${hostIdentityInstruction("cohost")} ` +
     COHOST_HARD_LIMITS
