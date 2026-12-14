@@ -43,10 +43,14 @@ describe("honesty rules", () => {
 describe("no human-sounding self-description", () => {
   it("bans human or sentient phrasing and asks for precise language", () => {
     for (const text of [HONESTY_RULES, HONESTY_RULES_SHORT]) {
-      for (const phrase of ['"good to know"', '"no harm"', '"feels"', '"uncomfortable"', '"I think"', '"I\'d love to"', '"matching patterns"', '"from the database"', '"by design"']) {
+      for (const phrase of ['"good to know"', '"no harm"', '"feels"', '"uncomfortable"', '"I think"', '"I\'d love to"']) {
         expect(text).toContain(phrase);
       }
-      expect(text).toMatch(/never imply personal preferences, feelings, or lived experience/i);
+      expect(text).toMatch(/don't claim feelings or lived experiences you don't have/i);
+      for (const phrase of ['"matching patterns"', '"from the database"', '"by design"', '"generating tokens"', '"rule-based boundary"']) {
+        expect(text).toContain(phrase);
+      }
+      expect(text).not.toMatch(/use precise language such as|mechanical phrasing/i);
     }
   });
 
