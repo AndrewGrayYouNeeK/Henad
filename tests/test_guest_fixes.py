@@ -30,7 +30,9 @@ def test_guest_counter_ignores_stale_status_and_reads_reply_header():
     # The streamed reply's X-Henad-Guest-Remaining header updates the banner at once.
     assert 'response.headers.get("X-Henad-Guest-Remaining")' in app
     ask = app.split("async function askLive(", 1)[1]
-    assert ask.index("applyGuestRemainingHeader(response);") < ask.index("consumeDuoStream(response)")
+    assert ask.index("applyGuestRemainingHeader(response);") < ask.index(
+        "consumeDuoStream(response)"
+    )
     helper = _body(app, "function applyGuestRemainingHeader(", "\n}\n")
     assert "state.preview" in helper
 
@@ -54,7 +56,10 @@ def test_mode_pick_updates_the_trigger_label_immediately():
     render = _body(dual, "function renderPicker()", "function linked(")
     assert "updateComposerModeChip();" in render
     # The picked key is what goes in the request body.
-    assert 'if (current === "collaborative" || current === "debate" || current === "synthesis") return { dual: current };' in dual
+    assert (
+        'if (current === "collaborative" || current === "debate" || current === "synthesis") return { dual: current };'
+        in dual
+    )
     assert "window.henadDual.payload()" in _read("app.js")
 
 
