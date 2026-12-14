@@ -18,6 +18,7 @@ from src.workspace.store import SqlError, utc_now
 _SCHEMA = Path(__file__).with_name("schema.sql")
 _PLAN_SCHEMA = Path(__file__).with_name("plan_schema.sql")
 _BUDGET_SCHEMA = Path(__file__).with_name("budget_schema.sql")
+_DEGRADED_SCHEMA = Path(__file__).with_name("degraded_schema.sql")
 
 # A paid period that Stripe has not renewed keeps working this long, so a late
 # webhook never cuts a subscriber off in the middle of a conversation.
@@ -26,11 +27,18 @@ ACTIVE_STATUSES = frozenset({"active", "trialing"})
 
 
 def sql_statements(
-    script: str | None = None, *, plan: bool = False, budget: bool = False
+    script: str | None = None,
+    *,
+    plan: bool = False,
+    budget: bool = False,
+    degraded: bool = False,
 ) -> list[str]:
-    """Split the voice schema (or the plan / budget schema) into statements."""
+    """Split the voice schema (or the plan / budget / degraded schema) into statements."""
     if script is None:
-        source = _BUDGET_SCHEMA if budget else _PLAN_SCHEMA if plan else _SCHEMA
+        if degraded:
+            source = _DEGRADED_SCHEMA
+        else:
+            source = _BUDGET_SCHEMA if budget else _PLAN_SCHEMA if plan else _SCHEMA
         text = source.read_text(encoding="utf-8")
     else:
         text = script
@@ -69,6 +77,7 @@ class VoiceStore:
         self.sql.script(sql_statements())
         self.sql.script(sql_statements(plan=True))
         self.sql.script(sql_statements(budget=True))
+        self.sql.script(sql_statements(degraded=True))
         try:
             self.sql.query("SELECT plan_id FROM voice_plans LIMIT 1", ())
         except Exception:  # noqa: BLE001 - column missing on pre-0026 databases
@@ -258,6 +267,58 @@ class VoiceStore:
         )
         row = self.unit(unit_id, user_id)
         return int(row["chars"]) if row else chars
+
+    def degraded_unit(self, user_id: str, unit_id: str) -> dict[str, Any] | None:
+        rows = self.sql.query(
+            "SELECT * FROM voice_degraded_units WHERE user_id = ? AND unit_id = ?",
+            (user_id, unit_id),
+        )
+        if not rows:
+            return None
+        row = dict(rows[0])
+        row["step"] = int(row["step"])
+        row["skit"] = int(row["skit"])
+        return row
+
+    def claim_degraded_unit(
+        self, user_id: str, unit_id: str, period_key: str, skit: int, limit: int
+    ) -> dict[str, Any] | None:
+        """Record this reply as the account's next playful reply, if any are left.
+
+        The step (0 = barks, 1 = skit) is the number of earlier playful replies in
+        the same period, counted inside the one INSERT so two replies started at
+        once cannot both take the same step. Returns the row, or None when the
+        limit is already used up. A repeat call for the same unit returns the row
+        it already has.
+        """
+        existing = self.degraded_unit(user_id, unit_id)
+        if existing is not None:
+            return existing if existing["period_key"] == period_key else None
+        self.sql.query(
+            """
+            INSERT OR IGNORE INTO voice_degraded_units
+            (user_id, unit_id, period_key, step, skit, created_at)
+            SELECT ?, ?, ?,
+                   (SELECT COUNT(*) FROM voice_degraded_units
+                    WHERE user_id = ? AND period_key = ?),
+                   ?, ?
+            WHERE (SELECT COUNT(*) FROM voice_degraded_units
+                   WHERE user_id = ? AND period_key = ?) < ?
+            """,
+            (
+                user_id,
+                unit_id,
+                period_key,
+                user_id,
+                period_key,
+                skit,
+                utc_now(),
+                user_id,
+                period_key,
+                limit,
+            ),
+        )
+        return self.degraded_unit(user_id, unit_id)
 
     def plan(self, user_id: str) -> dict[str, Any] | None:
         """The subscriber row, with ``active`` worked out from status and period."""

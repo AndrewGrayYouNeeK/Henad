@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from src.accounts.actor import Actor
 from src.voice.config import load_voice_config, resolve_checkout_base_url
 from src.voice.service import (
+    claim_degraded_reply,
     create_checkout,
     create_portal,
     handle_webhook,
@@ -41,6 +42,10 @@ class SpeakRequest(BaseModel):
     # highlight words as they are spoken. Without it the reply stays the
     # plain audio clip it has always been.
     timestamps: bool = False
+
+
+class DegradedRequest(BaseModel):
+    unit_id: str = Field(min_length=1, max_length=80)
 
 
 class SyncRequest(BaseModel):
@@ -140,6 +145,23 @@ def voice_speak(
             headers=headers,
         )
     return Response(content=result["audio"], media_type="audio/mpeg", headers=headers)
+
+
+@router.post("/voice/degraded", tags=["voice"])
+def voice_degraded(
+    body: DegradedRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Out of voice allowance: is this reply a playful one (barks, skit) or locked?
+
+    Calls no voice service and uses no allowance. Accounts only.
+    """
+    actor = _voice_actor(request, authorization)
+    try:
+        return claim_degraded_reply(actor, body.unit_id, _app_config())
+    except WorkspaceError as exc:
+        _raise(exc)
 
 
 def _base_url(request: Request) -> str:

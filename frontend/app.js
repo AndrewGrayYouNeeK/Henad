@@ -3011,6 +3011,13 @@ const TALK_UNSUPPORTED =
   "This browser can't use hands-free speech recognition, so Talk mode stays off. You can still type, and the speaker button reads replies in Henad's voice.";
 const TALK_NO_CREDIT =
   "You've used up your voice allowance, so I'll answer in text from here. Text stays free — Henad Plus ($9/month) or Henad Pro ($19/month) brings the voice back, and a subscription allowance renews monthly.";
+/* Out of voice allowance: the next two voice replies are playful (barks, then a short
+   skit) and then voice stays off. The server counts them (POST /voice/degraded). */
+const VOICE_OUT_FALLBACK = "You've used up your voice allowance.";
+const VOICE_PLAYFUL_BARK_NOTE =
+  " Before voice goes quiet, you get two playful replies instead. This first one is Henad and Nous barking.";
+const VOICE_PLAYFUL_SKIT_NOTE =
+  " This is the second and last playful reply: Henad and Nous argue over who is who. After this, voice stays off until your allowance returns or you upgrade.";
 const VOICE_GLOBAL_BUDGET_MESSAGE =
   "Henad's voice has reached this month's site-wide budget, so voice is pausing for now. Text stays free, and voice returns at the next monthly reset.";
 const TALK_VOICE_CAPPED =
@@ -3419,6 +3426,41 @@ const conversationPlayer =
     ? window.HenadOverlapPlayer.createPlayer({ window })
     : null;
 
+/* Playful out-of-allowance replies (bark-voice.js): dog barks, then a skit. Bundled clips,
+   so they never call the voice service or touch the allowance. Keyed by voice unit (one
+   reply), so every part and both hosts of that reply share the same answer. */
+const barkVoice =
+  window.HenadBarkVoice && typeof window.HenadBarkVoice.createBarkVoice === "function"
+    ? window.HenadBarkVoice.createBarkVoice({ window, player: conversationPlayer })
+    : null;
+const degradedUnits = new Map();
+
+/** Ask the server whether this out-of-voice reply is a playful one. Null means locked (or unsure). */
+async function claimDegradedReply(unit) {
+  if (!barkVoice || !unit) return null;
+  let data = null;
+  try {
+    const response = await fetch("/voice/degraded", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ unit_id: unit.id }),
+    });
+    if (!response.ok) return null;
+    data = await response.json();
+  } catch {
+    return null;
+  }
+  if (!data || (data.mode !== "bark" && data.mode !== "skit")) return null;
+  const entry = { mode: data.mode, skit: Number(data.skit) || 1, skitPlayed: false };
+  degradedUnits.set(unit.id, entry);
+  const why = typeof data.detail === "string" && data.detail.trim() ? data.detail.trim() : VOICE_OUT_FALLBACK;
+  const reply = addReply(why + (entry.mode === "skit" ? VOICE_PLAYFUL_SKIT_NOTE : VOICE_PLAYFUL_BARK_NOTE));
+  const actions = reply.querySelector(".message-actions");
+  if (actions) actions.append(makeButton("Subscribe", startSubscribe));
+  return entry;
+}
+
 /** Session cache for the little listener/laugh clips: fetched once, replayed. */
 const soundBlobCache = new Map();
 
@@ -3533,7 +3575,7 @@ async function speakConversationTurn(segments, mine, unit) {
     cue: seg.cue || null,
   }));
   if (lines.length < 2 || !window.HenadConversation || !conversationPlayer) return "fallback";
-  if (!speechIsLive(mine) || talk.voiceOff || voiceLimitedNow()) return "fallback";
+  if (!speechIsLive(mine) || talk.voiceOff || voiceLimitedNow() || (unit && degradedUnits.has(unit.id))) return "fallback";
   const plans = window.HenadConversation.planConversation(lines, {
     seed: `${mine}:${lines.map((l) => l.text).join("|")}`,
   });
@@ -3686,6 +3728,7 @@ function stopTalkAudio() {
   const audio = talk.audio;
   stopVoiceMeter();
   if (conversationPlayer) conversationPlayer.stop();
+  if (barkVoice) barkVoice.stop();
   talk.audio = null;
   if (!audio) {
     clearTalkObjectUrl();
@@ -4224,6 +4267,35 @@ async function speakTalkSegmentNow(text, voice, last, element, unit) {
   return "ended";
 }
 
+/** Play one block of a playful reply: this host's barks, or the one shared skit. No voice request, no allowance use. */
+async function playDegradedChunk(entry, spoken, voice, last, mine) {
+  if (talk.active) setTalkState("speaking");
+  else setHenadMotion("talking");
+  startTalkPulse();
+  let played;
+  try {
+    if (entry.mode === "skit") {
+      entry.skitPlayed = true;
+      played = await talkAudioQueue.play(() =>
+        barkVoice.playSkit({
+          index: entry.skit,
+          onLine: (line) => {
+            if (speechIsLive(mine)) markSpeakingHost(line.host === "cohost" ? "female" : "gq");
+          },
+        }),
+      );
+    } else {
+      played = await talkAudioQueue.play(() =>
+        barkVoice.play({ text: spoken, host: voice === "female" ? "cohost" : "henad" }),
+      );
+    }
+  } catch {
+    played = "error";
+  }
+  // A clip that could not load or play is skipped quietly: the text answer is already on screen.
+  return finishVoiceChunk(played === "error" ? "ended" : played, mine, last);
+}
+
 async function speakVoiceChunkNow(text, voice, last, element, unit) {
   if (isGuest()) return "skipped";
   const mine = talk.active ? talk.turn : speechGen;
@@ -4232,6 +4304,16 @@ async function speakVoiceChunkNow(text, voice, last, element, unit) {
   if (!spoken || talk.voiceOff || voiceLimitedNow()) {
     if (last && talk.active) startListening();
     return "skipped";
+  }
+  const known = unit ? degradedUnits.get(unit.id) : null;
+  if (known) {
+    if (known.mode === "skit" && known.skitPlayed) {
+      // The skit already covered this whole reply (both hosts, every part).
+      if (last && talk.active) startListening();
+      return "skipped";
+    }
+    markSpeakingHost(voice);
+    return playDegradedChunk(known, spoken, voice, last, mine);
   }
   markSpeakingHost(voice);
   // Voice is limited by its own balance and daily budget (answered below with
@@ -4265,6 +4347,12 @@ async function speakVoiceChunkNow(text, voice, last, element, unit) {
     if (talk.active && !last) startListening();
     else if (!talk.active) setHenadMotion("idle");
     return "error";
+  }
+  if (response.status === 402 && unit) {
+    // Out of voice allowance: the server decides if this is a playful reply or voice is locked.
+    const entry = await claimDegradedReply(unit);
+    if (!speechIsLive(mine)) return "stale";
+    if (entry) return playDegradedChunk(entry, spoken, voice, last, mine);
   }
   if (response.status === 401 || response.status === 402 || response.status === 429) {
     // Out of voice: keep the conversation going in text with one short note.
@@ -4348,6 +4436,11 @@ async function speakVoiceChunkNow(text, voice, last, element, unit) {
   } catch {
     // Keep the unlocked element for the next turn.
   }
+  return finishVoiceChunk(played, mine, last);
+}
+
+/** After a host's clip (or barks, or the skit) finishes or fails: reset the shapes, then hand on or listen. */
+async function finishVoiceChunk(played, mine, last) {
   markSpeakingHost(null);
   if (played === "ended") talk.voiceFailStreak = 0;
   if (!speechIsLive(mine)) return "stale";

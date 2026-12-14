@@ -16,6 +16,7 @@ import hashlib
 import json
 import logging
 import re
+import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -613,6 +614,74 @@ def _out_of_voice(
         f"characters every month, and {pro.name} (${pro.price_usd:.0f}/month) "
         f"includes {pro.monthly_chars:,}."
     )
+
+
+# After the voice allowance runs out, the next two voice replies are playful
+# instead of silent: first dog barks, then a short two-host skit (one of the
+# bundled clips in frontend/skits). Then voice stays locked. Tracked per account
+# per allowance period in voice_degraded_units; none of it calls the voice
+# service or spends allowance.
+DEGRADED_REPLIES = 2
+DEGRADED_SKIT_COUNT = 4
+DEGRADED_MODES = ("bark", "skit")
+
+
+def _degraded_period_key(sub: dict[str, Any] | None) -> str:
+    """The allowance period the playful replies are counted in.
+
+    A subscriber's period is their plan period (a renewal starts a new one);
+    everyone else has the one-time free trial, which never refills.
+    """
+    if sub is not None and sub.get("active"):
+        return "plan:" + str(sub.get("period_end") or "open")
+    return "trial"
+
+
+def claim_degraded_reply(
+    actor: Actor, unit_id: str | None, config: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Which playful mode (if any) this out-of-voice reply gets.
+
+    mode is "bark" (first reply), "skit" (second), "locked" (both used: show the
+    normal upgrade message) or "none" (not an out-of-allowance reply, so the
+    page keeps its usual behaviour). Asking again for the same unit_id returns
+    the same answer and never uses a second step.
+    """
+    cfg = load_voice_config(config)
+    detail = ""
+    if actor.is_owner or not unit_id or not unit_id.strip():
+        return {"mode": "none", "detail": detail}
+    unit_id = unit_id.strip()[:80]
+    store = voice_store()
+    try:
+        # A reply that already started speaking is finished in the normal voice.
+        if store.unit(unit_id, actor.user_id) is not None:
+            return {"mode": "none", "detail": detail}
+        row = _member_row(store, actor, cfg)
+        sub = current_plan(store, cfg, actor.user_id)
+        subscribed = bool(sub and sub["active"])
+        plan_left = sub["allowance_remaining"] if subscribed and sub else 0
+        if row["free_remaining"] + row["purchased_remaining"] + plan_left > 0:
+            return {"mode": "none", "detail": detail}
+        detail = _out_of_voice(cfg, sub if subscribed else None)
+        claimed = store.claim_degraded_unit(
+            actor.user_id,
+            unit_id,
+            _degraded_period_key(sub if subscribed else None),
+            1 + secrets.randbelow(DEGRADED_SKIT_COUNT),
+            DEGRADED_REPLIES,
+        )
+    except (SqlError, StorageError) as exc:
+        raise _unavailable_voice() from exc
+    if claimed is None:
+        return {"mode": "locked", "detail": detail, "remaining": 0}
+    step = int(claimed["step"])
+    return {
+        "mode": DEGRADED_MODES[min(step, len(DEGRADED_MODES) - 1)],
+        "skit": int(claimed["skit"]) if step == 1 else None,
+        "detail": detail,
+        "remaining": max(0, DEGRADED_REPLIES - 1 - step),
+    }
 
 
 def _unavailable_voice() -> WorkspaceError:
