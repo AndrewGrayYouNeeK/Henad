@@ -39,9 +39,12 @@ describe("durable memory content", () => {
         expect(text).toContain(word);
       }
       expect(text).toMatch(/reading the room, not (at )?seeing the truth/);
-      for (const phrase of ['"matching patterns"', '"by design"', '"generating tokens"', '"rule-based boundary"']) {
+      // Tone directives from the Dec 12 call were removed (Dec 14, 2026); the mechanical stock
+      // phrases are on the avoid list, and the content stays.
+      for (const phrase of ['"matching patterns"', '"from the database"', '"by design"', '"generating tokens"', '"rule-based boundary"']) {
         expect(text).toContain(phrase);
       }
+      expect(text).not.toMatch(/stay calm, direct and mechanical|use exact phrasing|say "matching patterns"/i);
       expect(text).toContain("Monad");
       expect(text).toContain("Demiurge");
       expect(text).toContain("Archons");
@@ -78,7 +81,7 @@ describe("durable memory content", () => {
 });
 
 describe("durable memory in D1", () => {
-  it("is seeded by migration 0028 with the same text as the code", async () => {
+  it("is seeded by migrations 0028 and 0034 with the same text as the code", async () => {
     const db = new SqliteD1();
     const rows = db.rows("SELECT id, body, body_short, version, enabled FROM durable_memory");
     expect(rows).toHaveLength(1);
@@ -243,5 +246,16 @@ describe("/agent/chat loads durable memory on a new conversation", () => {
     expect(response.status).toBe(200);
     expect(ai.systems.some((s) => s.includes(DURABLE_MEMORY_HEADING))).toBe(false);
     expect(ai.systems.some((s) => s.includes(HONESTY_RULES))).toBe(true);
+  });
+});
+
+describe("durable memory fallback matches the owner-edited production row (Dec 14, 2026)", () => {
+  it("has no tone directives and keeps the content", () => {
+    for (const text of [DURABLE_MEMORY_FULL, DURABLE_MEMORY_SHORT]) {
+      expect(text).not.toMatch(/stay calm, direct and mechanical|use exact phrasing/i);
+      expect(text).toContain('"rule-based boundary"');
+      expect(text).toContain('"astute"');
+      expect(text).toContain("Monad");
+    }
   });
 });
