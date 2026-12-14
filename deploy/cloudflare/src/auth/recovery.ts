@@ -23,6 +23,7 @@ import { clearFailures, lockedFor, lockedResponse, recordFailure, MFA_LIMIT } fr
 import { hashPassword, validatePassword } from "./password";
 import { verifyCode } from "./routes";
 import { resolveSession } from "./session";
+import { isOwnerAccount } from "./verify";
 import { b64urlEncode, clientIp, json, nowIso, randomBytes, sha256Hex } from "./util";
 
 export const RESET_SECONDS = 30 * 60;
@@ -256,6 +257,8 @@ export async function resetPassword(request: Request, db: D1Like): Promise<Respo
   return json({ ok: true, detail: "Password changed. Log in with your new password." });
 }
 
+const LINK_USED = "This confirm link is used or expired. Sign in and send a new one.";
+
 export async function confirmVerification(request: Request, db: D1Like): Promise<Response> {
   const body = await bodyOf(request);
   const token = cleanToken(body.token);
@@ -272,11 +275,11 @@ export async function confirmVerification(request: Request, db: D1Like): Promise
     : null;
   if (!row?.user_id) {
     await recordFailure(db, failKey, RESET_FAIL_LIMIT);
-    return json({ ok: false, detail: "This confirm link is used or expired. Send a new one from Settings." }, 400);
+    return json({ ok: false, detail: LINK_USED }, 400);
   }
   const user = await userById(db, row.user_id);
   if (!user || user.email.toLowerCase() !== String(row.email || "").toLowerCase()) {
-    return json({ ok: false, detail: "This confirm link is used or expired. Send a new one from Settings." }, 400);
+    return json({ ok: false, detail: LINK_USED }, 400);
   }
   await db.prepare("UPDATE email_verifications SET used_at = ? WHERE token_hash = ?").bind(now, hash).run();
   await markVerified(db, user.id, user.email);
@@ -297,7 +300,7 @@ export async function resendVerification(request: Request, env: RecoveryEnv, db:
   if (!session) return json({ detail: "Sign in to continue.", auth_required: true }, 401);
   if (await isEmailVerified(db, session.userId, session.email)) return json({ ok: true, verified: true, detail: "Your email is already confirmed." });
   if ((await emailState(db, env)) !== "on") {
-    return json({ ok: false, email_unavailable: true, detail: "Email isn't set up yet. You can keep using Henad." }, 503);
+    return json({ ok: false, email_unavailable: true, detail: "We can't send email right now. Try again in a little while." }, 503);
   }
   const key = `verify-send:${session.userId}`;
   const locked = await lockedFor(db, [key]);
@@ -306,6 +309,77 @@ export async function resendVerification(request: Request, env: RecoveryEnv, db:
   const ok = await sendVerification(db, env, session.userId, session.email);
   if (!ok) return json({ ok: false, detail: "We couldn't send the email right now. Try again later." }, 502);
   return json({ ok: true, detail: "Check your inbox for a confirm link." });
+}
+
+const EMAIL_SHAPE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/**
+ * Fix a mistyped email before it is confirmed: unverified, non-owner
+ * accounts only. Shares the resend rate limit, then mails the new address.
+ */
+export async function changeUnverifiedEmail(request: Request, env: RecoveryEnv, db: D1Like): Promise<Response> {
+  const session = await resolveSession(request, db);
+  if (!session) return json({ detail: "Sign in to continue.", auth_required: true }, 401);
+  if (isOwnerAccount(session)) return json({ ok: false, detail: "The owner account's email can't be changed here." }, 403);
+  if (await isEmailVerified(db, session.userId, session.email)) {
+    return json({ ok: false, verified: true, detail: "Your email is already confirmed." }, 409);
+  }
+  const body = await bodyOf(request);
+  const email = cleanEmail(body.email);
+  if (!email || email.length > 254 || !EMAIL_SHAPE.test(email)) return json({ ok: false, detail: "Enter a valid email address." }, 422);
+  if (email === session.email.toLowerCase()) return json({ ok: false, detail: "That's already the email on your account. Tap Resend email instead." }, 400);
+  if ((await emailState(db, env)) !== "on") {
+    return json({ ok: false, email_unavailable: true, detail: "We can't send email right now. Try again in a little while." }, 503);
+  }
+  const key = "verify-send:" + session.userId;
+  const locked = await lockedFor(db, [key]);
+  if (locked > 0) return lockedResponse(locked);
+  await recordFailure(db, key, VERIFY_SEND_LIMIT);
+  if (await userByEmail(db, email)) return json({ ok: false, detail: "An account with that email already exists." }, 409);
+  try {
+    const changed = await db
+      .prepare("UPDATE users SET email = ? WHERE id = ? AND role <> 'owner'")
+      .bind(email, session.userId)
+      .run();
+    if (Number(changed.meta?.changes || 0) < 1) return json({ ok: false, detail: "We couldn't change your email." }, 400);
+  } catch {
+    return json({ ok: false, detail: "An account with that email already exists." }, 409);
+  }
+  await db.prepare("DELETE FROM user_email_status WHERE user_id = ?").bind(session.userId).run();
+  await db.prepare("DELETE FROM email_verifications WHERE user_id = ?").bind(session.userId).run();
+  const ok = await sendVerification(db, env, session.userId, email);
+  if (!ok) return json({ ok: false, email, detail: "Your email was changed, but we couldn't send the link. Tap Resend email." }, 502);
+  return json({ ok: true, email, detail: "Email changed. Check " + email + " for a new confirm link." });
+}
+
+/**
+ * After a successful login: an account that still has to confirm its email
+ * gets a link, unless one sent earlier is still live (no spam on re-login).
+ */
+export async function afterLogin(response: Response, env: RecoveryEnv, db: D1Like, waitUntil?: WaitUntil): Promise<void> {
+  if (!response.ok) return;
+  let body: { id?: unknown; email?: unknown; role?: unknown } = {};
+  try {
+    body = (await response.clone().json()) as typeof body;
+  } catch {
+    return;
+  }
+  const id = typeof body.id === "string" ? body.id : "";
+  const email = typeof body.email === "string" ? body.email : "";
+  const role = typeof body.role === "string" ? body.role : "member";
+  if (!id || !email || isOwnerAccount({ userId: id, role })) return;
+  const work = (async () => {
+    if (await isEmailVerified(db, id, email)) return;
+    if ((await emailState(db, env)) !== "on") return;
+    const live = await db
+      .prepare("SELECT COUNT(*) AS n FROM email_verifications WHERE user_id = ? AND used_at IS NULL AND expires_at > ?")
+      .bind(id, new Date().toISOString())
+      .first<{ n?: number }>();
+    if (Number(live?.n || 0) > 0) return;
+    await sendVerification(db, env, id, email);
+  })().catch(() => console.warn("login verification email failed"));
+  if (waitUntil) waitUntil(work);
+  else await work;
 }
 
 /** After a successful signup: send the confirm link in the background when email is on. */
@@ -337,7 +411,7 @@ export async function handleRecoveryRoute(
   const path = new URL(request.url).pathname;
   if (path === "/auth/email/status" && request.method === "GET") return emailStatus(request, env, db);
   if (request.method !== "POST") {
-    if (["/auth/password/forgot", "/auth/password/reset", "/auth/password/reset/check", "/auth/email/verify", "/auth/email/verify/send"].includes(path)) {
+    if (["/auth/password/forgot", "/auth/password/reset", "/auth/password/reset/check", "/auth/email/verify", "/auth/email/verify/send", "/auth/email/change"].includes(path)) {
       return json({ detail: "Method not allowed." }, 405);
     }
     return null;
@@ -347,5 +421,6 @@ export async function handleRecoveryRoute(
   if (path === "/auth/password/reset") return resetPassword(request, db);
   if (path === "/auth/email/verify") return confirmVerification(request, db);
   if (path === "/auth/email/verify/send") return resendVerification(request, env, db);
+  if (path === "/auth/email/change") return changeUnverifiedEmail(request, env, db);
   return null;
 }

@@ -133,9 +133,163 @@
     const { body } = overlay("Confirm email");
     const note = el("p", { class: "nx-msg", text: "Checking…" });
     body.append(note);
-    const result = await call("/auth/email/verify", { method: "POST", body: JSON.stringify({ token }) });
+    const pending = call("/auth/email/verify", { method: "POST", body: JSON.stringify({ token }) });
+    verify.confirming = pending;
+    const result = await pending;
+    verify.confirming = null;
     message(note, result.data.detail || (result.ok ? "Email confirmed." : "That link didn't work."), result.ok ? "ok" : "err");
+    if (result.ok) verify.recheck();
   }
+
+  /* ------------------------------------------- email must be confirmed */
+
+  // Every account except the owner has to confirm its email before using
+  // Henad. The server enforces it (403 email_unverified); this screen only
+  // explains it and offers Resend, Change email and Sign out.
+  const verify = {
+    open: null,
+    confirming: null,
+    onVerified: null,
+    async recheck() {
+      if (!verify.open) return false;
+      const status = await call("/auth/email/status");
+      if (!status.ok || !status.data.verified) return false;
+      const done = verify.onVerified;
+      verify.open.remove();
+      verify.open = null;
+      verify.onVerified = null;
+      if (typeof done === "function") done();
+      else window.location.reload();
+      return true;
+    },
+    async show(account, onVerified) {
+      verify.onVerified = onVerified || verify.onVerified;
+      if (verify.confirming) await verify.confirming;
+      if (verify.open) return;
+      const status = await call("/auth/email/status");
+      if (status.ok && status.data.verified) {
+        const done = verify.onVerified;
+        verify.onVerified = null;
+        if (typeof done === "function") done();
+        return;
+      }
+      render(account || {});
+    },
+  };
+
+  function render(account) {
+    let email = String(account.email || "");
+    const note = el("p", { class: "nx-msg", hidden: true });
+    const sentTo = el("b", { text: email || "your email" });
+    const lead = el("p", { class: "gate-hint" }, [
+      document.createTextNode("We sent a link to "),
+      sentTo,
+      document.createTextNode(". Tap it to finish making your account. The link works once and expires in 24 hours."),
+    ]);
+    const done = el("button", {
+      class: "btn primary gate-btn",
+      type: "button",
+      text: "I've verified, continue",
+      on: {
+        click: async () => {
+          done.disabled = true;
+          const ok = await verify.recheck();
+          done.disabled = false;
+          if (!ok) message(note, "Your email isn't confirmed yet. Open the link in the email, then tap this again.", "err");
+        },
+      },
+    });
+    let wait = 0;
+    let timer = 0;
+    const resend = el("button", { class: "btn secondary gate-btn", type: "button", text: "Resend email" });
+    const tick = () => {
+      if (wait > 0) {
+        resend.disabled = true;
+        resend.textContent = "Resend email (" + wait + "s)";
+        wait -= 1;
+        timer = window.setTimeout(tick, 1000);
+      } else {
+        resend.disabled = false;
+        resend.textContent = "Resend email";
+      }
+    };
+    resend.addEventListener("click", async () => {
+      resend.disabled = true;
+      const result = await call("/auth/email/verify/send", { method: "POST", body: "{}" });
+      if (result.data.verified) {
+        await verify.recheck();
+        return;
+      }
+      message(note, result.data.detail || (result.ok ? "Sent. Check your inbox." : "We couldn't send it. Try again later."), result.ok ? "ok" : "err");
+      wait = result.ok ? 60 : 0;
+      window.clearTimeout(timer);
+      tick();
+    });
+    const newEmail = el("input", { type: "email", placeholder: "Correct email", autocomplete: "email" });
+    const save = el("button", { class: "btn primary gate-btn", type: "submit", text: "Save and send link" });
+    const changeForm = el("form", { class: "nx-form", hidden: true }, [newEmail, save]);
+    changeForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      save.disabled = true;
+      const result = await call("/auth/email/change", { method: "POST", body: JSON.stringify({ email: newEmail.value }) });
+      save.disabled = false;
+      message(note, result.data.detail || (result.ok ? "Email changed." : "That didn't work."), result.ok ? "ok" : "err");
+      if (result.data.email) {
+        email = String(result.data.email);
+        sentTo.textContent = email;
+      }
+      if (result.ok) changeForm.hidden = true;
+    });
+    const change = el("button", {
+      class: "linklike",
+      type: "button",
+      text: "Wrong email? Change it",
+      on: {
+        click: () => {
+          changeForm.hidden = !changeForm.hidden;
+          if (!changeForm.hidden) newEmail.focus();
+        },
+      },
+    });
+    const signOut = el("button", {
+      class: "linklike",
+      type: "button",
+      text: "Sign out",
+      on: {
+        click: async () => {
+          try {
+            await call("/auth/logout", { method: "POST", body: "{}" });
+          } catch {
+            // Leaving anyway.
+          }
+          window.location.assign("/");
+        },
+      },
+    });
+    const card = el("div", { class: "nx-card", role: "dialog", "aria-modal": "true", "aria-label": "Check your email" }, [
+      el("div", { class: "nx-head" }, [el("h2", { text: "Check your email to verify your account" })]),
+      el("div", { class: "nx-body" }, [
+        el("div", { class: "nx-form" }, [
+          lead,
+          el("p", { class: "hint", text: "Chat and account features unlock after you confirm. Check spam if you don't see it." }),
+          done,
+          resend,
+          change,
+          changeForm,
+          note,
+          signOut,
+        ]),
+      ]),
+    ]);
+    const backdrop = el("div", { class: "nx-backdrop", id: "nx-verify" }, [card]);
+    document.body.append(backdrop);
+    verify.open = backdrop;
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") verify.recheck();
+  });
+  window.henadVerify = { show: verify.show, recheck: verify.recheck };
 
   function readLinkFromHash() {
     const match = window.location.hash.match(/^#(reset|verify)=([A-Za-z0-9_-]{20,100})$/);

@@ -2,7 +2,9 @@ import { Container, ContainerProxy, getContainer, type State } from "@cloudflare
 import { authRequired, isPublicPath, legacyRedirect } from "./auth/gate";
 import { handleHandoff, legacyHandoffPage } from "./auth/handoff";
 import { handleAuthRoute } from "./auth/routes";
-import { resolveSession } from "./auth/session";
+import { resolveSession, type SessionInfo } from "./auth/session";
+import { allowedWhileUnverified, unverifiedBlock } from "./auth/verify";
+import { sessionToken } from "./auth/util";
 import type { EmailBinding } from "./auth/email";
 import { handleChangesRoute } from "./owner/changes";
 import { handleOwnerRoute } from "./owner/usage";
@@ -443,9 +445,16 @@ export default {
     if (changesResponse) return changesResponse;
     const modelLabResponse = await handleModelLabRoute(request, env);
     if (modelLabResponse) return modelLabResponse;
+    let session: SessionInfo | null = null;
     if (!isPublicPath(request.method, url.pathname)) {
-      const session = await resolveSession(request, env.WORKSPACES_DB);
+      session = await resolveSession(request, env.WORKSPACES_DB);
       if (!session) return authRequired();
+    }
+    // Every account except the owner must confirm its email first (server-side).
+    if (!allowedWhileUnverified(request.method, url.pathname)) {
+      if (!session && sessionToken(request)) session = await resolveSession(request, env.WORKSPACES_DB);
+      const blocked = await unverifiedBlock(request, env.WORKSPACES_DB, session);
+      if (blocked) return blocked;
     }
     if (url.pathname === "/live" || url.pathname.startsWith("/live/")) {
       return handleLive(request, env);
