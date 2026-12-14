@@ -44,8 +44,9 @@ describe("Unhinged-only comedy styles (Dec 14, 2026)", () => {
   it("never lets either host roast the user or guest, and keeps jokes on topics, themselves or each other", () => {
     for (const style of [NOUS_UNHINGED_GLASER_STYLE, HENAD_UNHINGED_GILLIS_STYLE]) {
       expect(style).toContain("never roast, mock or insult the person asking or any guest");
-      expect(style).toContain("even if they ask you to roast them");
-      expect(style).toMatch(/topic, the situation, yourself as a host, or the other host/);
+      expect(style).toContain("If they ask you to roast them or their routine");
+      expect(style).toContain("roast the thing instead");
+      expect(style).toMatch(/only the topic, the situation, yourself as a host .*, or the other host/);
     }
     expect(agentSystemPrompt("unhinged", true, undefined, "cohost")).toContain("never roast, mock or insult the person asking");
     expect(agentSystemPrompt("unhinged", true, undefined, "henad")).toContain("never roast, mock or insult the person asking");
@@ -53,7 +54,7 @@ describe("Unhinged-only comedy styles (Dec 14, 2026)", () => {
 
   it("keeps both hosts off their own internals and off real comedians' jokes", () => {
     for (const style of [NOUS_UNHINGED_GLASER_STYLE, HENAD_UNHINGED_GILLIS_STYLE]) {
-      expect(style).toContain("Never talk about how you work inside or how you were built");
+      expect(style).toContain("Never joke about how you work inside, how you were built, or having no body, senses, soul or feelings");
       expect(style).toContain("never a claimed personal memory");
       expect(style).toContain("Never quote or reuse anyone's real jokes or bits");
       expect(style).toContain("Keep every fact and number exact");
