@@ -17,7 +17,8 @@ def test_one_wordmark_black_hole_and_no_second_hole() -> None:
     assert "nous-o-core" not in html
     assert 'class="duo-lockup"' not in html
     assert "/assets/brand/hn-monogram.webp" in html
-    assert "/assets/brand/nous-symbol-256.webp" in html
+    # Host symbols are now the letters H and N (host-symbols.css).
+    assert '<span class="host-glyph">N</span>' in html
     assert "henad-a-legs" not in html
 
 
@@ -52,19 +53,20 @@ def test_compact_header_reserves_space_after_trademark() -> None:
     assert "padding-right: 0.65em" in css[idx : idx + 220]
 
 
-def test_nous_uses_old_logo_black_hole_for_small_icons() -> None:
-    """Nous's name avatar uses the old-logo black hole, not a CSS blob."""
+def test_host_symbols_are_letters_and_old_icons_still_ship() -> None:
+    """Host avatars are the letters H (Henad, fire) and N (Nous, plasma).
+    The old icon files stay in the image for anything that still links them."""
     client = TestClient(app)
     html = client.get("/assets/index.html").text
-    assert "/assets/brand/nous-symbol-256.webp" in html
+    assert '<span class="host-glyph">N</span>' in html
+    assert '<span class="host-glyph">H</span>' in html
     assert "nebula-core" not in html
     # Henad's coil / wordmark logo is not part of this change.
     assert "/assets/brand/henad-symbol-256.webp" not in html
     assert "henad-wordmark" not in html
     app_js = client.get("/assets/app.js").text
-    assert "/assets/brand/nous-symbol-256.webp" in app_js
+    assert 'glyph.textContent = id === "cohost" ? "N" : "H"' in app_js
     assert "nebula-core" not in app_js
-    assert "/assets/brand/henad-o.webp" in app_js
     assert "/assets/brand/henad-symbol-256.webp" not in app_js
     for size in (256, 512):
         png = client.get(f"/assets/brand/nous-symbol-{size}.png")

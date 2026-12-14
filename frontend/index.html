@@ -33,8 +33,6 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" as="image" href="/assets/brand/hn-monogram.webp" />
     <link rel="preload" as="image" href="/assets/brand/hn-monogram-header.webp" />
-    <link rel="preload" as="image" href="/assets/brand/henad-o.webp" />
-    <link rel="preload" as="image" href="/assets/brand/nous-symbol-256.webp" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -47,7 +45,7 @@
     <link rel="stylesheet" href="/assets/black-hole.css?v=header-icon-1" />
     <link rel="stylesheet" href="/assets/duo.css?v=shapes-1" />
     <link rel="stylesheet" href="/assets/dual.css?v=modes-4" />
-    <link rel="stylesheet" href="/assets/compare-export.css?v=compare-1" />
+    <link rel="stylesheet" href="/assets/compare-export.css?v=ux-1" />
     <link rel="stylesheet" href="/assets/landing-home.css?v=home-6" />
     <link rel="stylesheet" href="/assets/mode-demo.css?v=demo-1" />
     <link rel="stylesheet" href="/assets/native.css?v=native-1" />
@@ -55,6 +53,8 @@
     <link rel="stylesheet" href="/assets/features.css?v=features-3" />
     <link rel="stylesheet" href="/assets/dual-lab.css?v=grok-1" />
     <link rel="stylesheet" href="/assets/layout-grok.css?v=grok-1" />
+    <link rel="stylesheet" href="/assets/host-symbols.css?v=hn-1" />
+    <link rel="stylesheet" href="/assets/ux-polish.css?v=ux-1" />
   </head>
   <body class="auth-pending">
     <a class="skip-link" href="#chat-input">Skip to the chat box</a>
@@ -173,7 +173,7 @@
           <p class="home-lead">Two distinct approaches, not two copies of the same mind. Their disagreements are part of the product. You will never see the name of the engine behind either host.</p>
           <div class="home-hosts">
             <article class="home-host home-host-henad">
-              <img src="/assets/brand/henad-o.webp" width="256" height="256" alt="Henad™ mark, a Flower of Life ring" />
+              <span class="host-symbol host-symbol-xl host-avatar-henad host-symbol-henad" aria-hidden="true"><span class="host-glyph">H</span></span>
               <h3>Henad™</h3>
               <p>He starts from the obvious answer and pressure-tests it. Asked whether to pay off a loan or invest, he looks for the hidden assumption — that you will actually invest what you free up — and follows what happens if you don’t.</p>
               <ul>
@@ -183,7 +183,7 @@
               </ul>
             </article>
             <article class="home-host home-host-nous">
-              <img src="/assets/brand/nous-symbol-256.webp" width="256" height="256" alt="Nous mark, a black-hole icon" />
+              <span class="host-symbol host-symbol-xl host-avatar-cohost host-symbol-cohost" aria-hidden="true"><span class="host-glyph">N</span></span>
               <h3>Nous</h3>
               <p>She starts from the evidence and the constraints. On the same loan question, she sorts the rate, the time horizon, and the cash-flow, then says which choice actually follows and how sure that is.</p>
               <ul>
@@ -239,41 +239,45 @@
         <section class="home-section" id="home-pricing" aria-labelledby="home-pricing-heading">
           <h2 id="home-pricing-heading">Free, Henad Plus, and Henad Pro</h2>
           <p class="home-lead">Prices and limits below are the ones in the product today. Start as a guest, then keep text free with a free account.</p>
-          <div class="price-grid">
+          <p class="price-voice-rule"><strong>Text is free on every plan.</strong> Voice is the paid part: Plus and Pro include a monthly voice allowance; a free account gets a one-time 5,000-character sample.</p>
+          <div class="price-grid price-grid-scan">
             <article class="price-card">
               <h3>Free</h3>
               <p class="price-amount">$0</p>
-              <ul>
-                <li>No account needed to start: 3 free text messages in the app, from both hosts. Voice is account-only.</li>
-                <li>A free account keeps text free, within a daily chat allowance. After that, answers continue in shorter text and voice rests until the daily reset.</li>
-                <li>Members can run Dual Thinking five times a day.</li>
-                <li>“Compare both answers” is free: see where Henad™ and Nous agree and where they diverge, side by side. No winner is declared.</li>
-                <li>Sample models and some live-data API endpoints can be called without signing in.</li>
-                <li>Training on your CSV needs a free account and stays under published caps.</li>
-                <li>A free account starts with 5,000 characters of voice, one time.</li>
+              <p class="price-for">Try both hosts in text.</p>
+              <ul class="price-lines">
+                <li><span class="price-k">Start</span> 3 free text messages, no account</li>
+                <li><span class="price-k">Text</span> Free with an account, within a daily allowance</li>
+                <li><span class="price-k">Thinking</span> Dual Thinking 5 times a day (members)</li>
+                <li><span class="price-k">Compare</span> “Compare both answers” with a free account</li>
+                <li class="price-voice price-voice-off"><span class="price-k">Voice</span> No monthly voice · one-time 5,000-character sample</li>
               </ul>
             </article>
             <article class="price-card featured">
               <h3>Henad Plus</h3>
               <p class="price-amount">$9 a month</p>
-              <ul>
-                <li>Includes Henad's voice: 60,000 characters every month, about 65 minutes of listening.</li>
-                <li>Henad™ speaks in Henad's voice; Nous speaks in her own voice. Both share that character allowance.</li>
-                <li>Export a Debate or Synthesis as a polished, shareable report (PDF or Markdown, plus a copyable link) with the question, both hosts’ positions, where they agree and diverge, and the date.</li>
-                <li>No packs or add-ons. Subscribe on this site and cancel any time.</li>
-                <li>Text chat stays free on Plus, the same as on a free account.</li>
+              <p class="price-for">Hear both hosts.</p>
+              <ul class="price-lines">
+                <li class="price-voice"><span class="price-k">Voice</span> 60,000 characters a month (about 65 minutes)</li>
+                <li><span class="price-k">Hosts</span> Henad™ in Henad's voice, Nous in her own; one shared allowance</li>
+                <li><span class="price-k">Reports</span> Export a Debate or Synthesis (PDF, Markdown, share link)</li>
+                <li><span class="price-k">Text</span> Still free, same as a free account</li>
+                <li><span class="price-k">Billing</span> Subscribe on this site, cancel any time</li>
               </ul>
             </article>
             <article class="price-card">
               <h3>Henad Pro</h3>
               <p class="price-amount">$19 a month</p>
-              <ul>
-                <li>Includes Henad's voice: 150,000 characters every month, about 2.7 hours of listening.</li>
-                <li>Everything in Plus, with more voice for Talk, debates, and long runs.</li>
-                <li>No packs or add-ons. Subscribe on this site and cancel any time.</li>
+              <p class="price-for">More voice for Talk and long runs.</p>
+              <ul class="price-lines">
+                <li class="price-voice"><span class="price-k">Voice</span> 150,000 characters a month (about 2.7 hours)</li>
+                <li><span class="price-k">Includes</span> Everything in Plus</li>
+                <li><span class="price-k">Text</span> Still free, same as a free account</li>
+                <li><span class="price-k">Billing</span> Subscribe on this site, cancel any time</li>
               </ul>
             </article>
           </div>
+          <p class="price-fineprint">After the daily chat allowance, answers continue in shorter text and voice rests until the daily reset. No packs or add-ons. Sample models and some live-data API endpoints can be called without signing in; training on your CSV needs a free account and stays under published caps. No winner is ever declared in a comparison.</p>
         </section>
 
         <section class="home-section home-api" id="developers" aria-labelledby="dev-heading">
@@ -489,9 +493,9 @@
               <p class="hn-names"><span class="hn-names-henad">Henad™</span> <span class="hn-names-amp">&amp;</span> <span class="hn-names-nous">Nous</span></p>
               <p class="greeting-line" id="greeting-line">What do you want to understand?</p>
               <p class="duo-intro" id="duo-intro">
-                <span class="duo-intro-host duo-intro-henad"><span class="host-avatar host-avatar-henad" aria-hidden="true"><img src="/assets/brand/henad-o.webp" alt="" /></span>Henad™</span>
+                <span class="duo-intro-host duo-intro-henad"><span class="host-avatar host-avatar-henad host-symbol host-symbol-henad" aria-hidden="true"><span class="host-glyph">H</span></span>Henad™</span>
                 <span class="duo-intro-amp" aria-hidden="true">&amp;</span>
-                <span class="duo-intro-host duo-intro-cohost"><span class="host-avatar host-avatar-cohost" aria-hidden="true"><img src="/assets/brand/nous-symbol-256.webp" alt="" /></span><span data-cohost-name></span></span>
+                <span class="duo-intro-host duo-intro-cohost"><span class="host-avatar host-avatar-cohost host-symbol host-symbol-cohost" aria-hidden="true"><span class="host-glyph">N</span></span><span data-cohost-name></span></span>
                 <span class="duo-intro-line">Two hosts, two takes on every question.</span>
               </p>
             </div>
@@ -1788,16 +1792,20 @@
     <script src="/assets/native-bridge.js?v=native-1"></script>
     <script src="/assets/chat-history-store.js?v=signout-1"></script>
     <script src="/assets/bark-voice.js?v=bark-1"></script>
-    <script src="/assets/app.js?v=guest-1-barks"></script>
+    <script src="/assets/host-turn.js?v=ux-1"></script>
+    <script src="/assets/sample-error.js?v=ux-1"></script>
+    <script src="/assets/app.js?v=ux-1"></script>
     <script src="/assets/mode-demo.js?v=demo-1"></script>
-    <script src="/assets/dual.js?v=guest-1"></script>
-    <script src="/assets/compare-export.js?v=dt3-1"></script>
+    <script src="/assets/dual.js?v=ux-1"></script>
+    <script src="/assets/compare-diff.js?v=ux-1"></script>
+    <script src="/assets/compare-export.js?v=ux-1"></script>
     <script src="/assets/world-encoder.js?v=header-icon-1"></script>
     <script src="/assets/account-extras.js?v=header-icon-1"></script>
     <script src="/assets/training.js?v=header-icon-1"></script>
     <script src="/assets/features.js?v=features-3"></script>
     <script src="/assets/studio.js?v=features-3"></script>
     <script src="/assets/canvas.js?v=features-3"></script>
-    <script src="/assets/dual-lab.js?v=grok-1"></script>
+    <script src="/assets/dual-lab.js?v=ux-1"></script>
+    <script src="/assets/mobile-polish.js?v=ux-1"></script>
   </body>
 </html>

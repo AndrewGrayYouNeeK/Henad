@@ -287,15 +287,21 @@
       landed.append(el("span", "dt-landed-label", "Which landed?"));
       const buttons = [];
       const choices = [
-        ["henad", "Henad™", "/assets/brand/henad-o.webp"],
-        ["cohost", coName(), "/assets/brand/nous-symbol-256.webp"],
+        ["henad", "Henad™", "glyph:H"],
+        ["cohost", coName(), "glyph:N"],
         ["synthesis", "Synthesis", HN_MARK],
         ["neither", "Neither", ""],
       ];
       for (const [key, label, icon] of choices) {
         const b = el("button", "dt-vote");
         b.type = "button";
-        if (icon) {
+        if (icon && icon.startsWith("glyph:")) {
+          const symbolId = key === "cohost" ? "cohost" : "henad";
+          const symbol = el("span", "host-symbol host-symbol-inline host-avatar-" + symbolId + " host-symbol-" + symbolId);
+          symbol.setAttribute("aria-hidden", "true");
+          symbol.append(el("span", "host-glyph", icon.slice(6)));
+          b.append(symbol);
+        } else if (icon) {
           const img = el("img");
           img.src = icon;
           img.alt = "";
@@ -367,7 +373,11 @@
       return entry;
     };
 
-    const addInitial = (m) => {
+    const ownText = (hostId, text) =>
+      window.HenadHostTurn ? window.HenadHostTurn.ownTurnOnly(String(text || ""), hostId) : String(text || "");
+
+    const addInitial = (raw) => {
+      const m = { ...raw, text: ownText(raw.speaker === "cohost" ? "cohost" : "henad", raw.text) };
       const box = ensureTakes();
       const hostId = m.speaker === "cohost" ? "cohost" : "henad";
       const card = typeof buildHostCard === "function" ? buildHostCard(hostId, "") : el("article", `host-card host-${hostId}`);
@@ -398,7 +408,8 @@
       messageNodes.set(m.message_id, card);
     };
 
-    const addRoundMessage = (m) => {
+    const addRoundMessage = (raw) => {
+      const m = { ...raw, text: ownText(raw.speaker === "cohost" ? "cohost" : "henad", raw.text) };
       const hostId = m.speaker === "cohost" ? "cohost" : "henad";
       if (m.type === "FINAL_POSITION") {
         const parent = messageNodes.get(m.reply_to);

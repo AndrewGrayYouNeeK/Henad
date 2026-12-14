@@ -11,6 +11,7 @@
  * challenge, or a budget runs out. A neutral synthesis closes it out.
  */
 
+import { ownTurnOnly } from "../agent/hostTurn";
 import type { AgentTurnResult } from "../agent/loop";
 import type { HostId } from "../agent/hosts";
 import { sanitizeAgentAnswer } from "../agent/protocol";
@@ -199,7 +200,7 @@ export function trimDangling(text: string): string {
 }
 
 function cleanProse(text: string, host: HostId, question: string): string {
-  return trimDangling(scrubTrainingTalk(question, scrubModelNames(sanitizeAgentAnswer(text, host), question)));
+  return trimDangling(scrubTrainingTalk(question, scrubModelNames(sanitizeAgentAnswer(ownTurnOnly(text, host), host), question)));
 }
 
 type Turn = { host: HostId; message: DualMessage; tail: Tail };

@@ -136,7 +136,7 @@ def test_talking_shapes_always_visible_on_every_host_reply():
         and "animation: none !important" in reduced
     )
     # Cache-bust bumped for changed assets.
-    assert "app.js?v=guest-1" in html and "styles.css?v=shapes-1" in html
+    assert "app.js?v=ux-1" in html and "styles.css?v=shapes-1" in html
 
 
 def test_train_area_is_calm_and_type_is_smaller():
