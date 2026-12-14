@@ -305,6 +305,10 @@ async function fetchJson(url, options = {}) {
     if (response.status === 401 && data && data.auth_required && typeof onSessionLost === "function") {
       onSessionLost();
     }
+    // The server refuses accounts that have not confirmed their email yet.
+    if (response.status === 403 && data && data.email_unverified && window.henadVerify) {
+      window.henadVerify.show(state.account, () => window.location.reload());
+    }
     throw error;
   }
   return data;
@@ -8131,6 +8135,14 @@ function afterSignIn(account) {
       showGatePanel("gate-mfa");
       syncPasskeyButtons();
     }
+    return;
+  }
+  if (account.verify_required && window.henadVerify) {
+    // Email not confirmed yet: the app waits until it is (server enforces too).
+    window.henadVerify.show(account, () => {
+      account.verify_required = false;
+      enterApp();
+    });
     return;
   }
   enterApp();

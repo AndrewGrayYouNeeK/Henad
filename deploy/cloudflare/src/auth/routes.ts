@@ -9,7 +9,8 @@ import { EMAIL_LIMIT, IP_LIMIT, MFA_LIMIT, clearFailures, lockedFor, lockedRespo
 import { resolveSession, type SessionInfo } from "./session";
 import { base32Encode, otpauthUrl, verifyTotp } from "./totp";
 import { SESSION_COOKIE, clientIp, json, nowIso, randomBytes, sessionToken, sha256Hex, b64urlEncode, bytesToHex } from "./util";
-import { afterSignup, handleRecoveryRoute, type RecoveryEnv, type WaitUntil } from "./recovery";
+import { afterLogin, afterSignup, handleRecoveryRoute, type RecoveryEnv, type WaitUntil } from "./recovery";
+import { withVerification } from "./verify";
 import { expectedOrigin, rpIdFor, verifyAssertion, verifyRegistration, type StoredCredential } from "./webauthn";
 
 export type AuthEnv = RecoveryEnv;
@@ -61,11 +62,16 @@ async function passwordRoute(
     } else if (response.ok && keys[1]) {
       await clearFailures(db, keys[1]);
     }
+    if (response.ok) {
+      await afterLogin(response, env, db, waitUntil);
+      return withVerification(response, db);
+    }
   } else if (!response.ok) {
     // Failed signups (taken email, bad input) count against the IP only.
     await recordFailure(db, keys[0], IP_LIMIT);
   } else {
     await afterSignup(response, env, db, waitUntil);
+    return withVerification(response, db);
   }
   return response;
 }
@@ -215,7 +221,9 @@ export async function handleAuthRoute(
   const db = env.WORKSPACES_DB;
   if (!db) return null;
   if (request.method === "POST" && path === "/auth/logout") return logoutRoute(request, db);
-  if (request.method === "POST" && path === "/auth/login") return passwordRoute(request, db, forward, "login", env);
+  if (request.method === "POST" && path === "/auth/login") return passwordRoute(request, db, forward, "login", env, waitUntil);
+  // Who am I, plus whether this account still has to confirm its email.
+  if (request.method === "GET" && path === "/auth/me") return withVerification(await forward(request), db);
   if (request.method === "POST" && path === "/auth/signup") return passwordRoute(request, db, forward, "signup", env, waitUntil);
   if (path.startsWith("/auth/password/") || path.startsWith("/auth/email/")) {
     return (await handleRecoveryRoute(request, env, db, waitUntil)) ?? json({ detail: "Not found." }, 404);
