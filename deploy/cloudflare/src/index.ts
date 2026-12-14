@@ -3,6 +3,7 @@ import { authRequired, isPublicPath, legacyRedirect } from "./auth/gate";
 import { handleHandoff, legacyHandoffPage } from "./auth/handoff";
 import { handleAuthRoute } from "./auth/routes";
 import { resolveSession, type SessionInfo } from "./auth/session";
+import { isPublicSamplePath, sampleKind, sampleLimitResponse } from "./auth/samples";
 import { allowedWhileUnverified, unverifiedBlock } from "./auth/verify";
 import { sessionToken } from "./auth/util";
 import type { EmailBinding } from "./auth/email";
@@ -449,6 +450,15 @@ export default {
     if (!isPublicPath(request.method, url.pathname)) {
       session = await resolveSession(request, env.WORKSPACES_DB);
       if (!session) return authRequired();
+    }
+    // Signed-out visitors get a small per-IP daily allowance on the public sample demos.
+    if (isPublicSamplePath(request.method, url.pathname)) {
+      const kind = sampleKind(request.method, url.pathname)!;
+      if (!session && sessionToken(request)) session = await resolveSession(request, env.WORKSPACES_DB);
+      if (!session) {
+        const limited = await sampleLimitResponse(env.WORKSPACES_DB, request.headers.get("CF-Connecting-IP"), kind);
+        if (limited) return limited;
+      }
     }
     // Every account except the owner must confirm its email first (server-side).
     if (!allowedWhileUnverified(request.method, url.pathname)) {
