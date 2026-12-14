@@ -66,7 +66,7 @@ describe("page wiring", () => {
   it("pricing shows the three plans with real amounts and says voice is the paid part", () => {
     const pricing = html.slice(html.indexOf('id="home-pricing"'), html.indexOf('id="developers"'));
     expect(pricing.match(/class="price-card/g)?.length).toBe(3);
-    for (const price of ["$0", "$9 a month", "$19 a month", "60,000 characters a month", "150,000 characters a month", "5,000-character"]) {
+    for (const price of ["$0", "$9 a month", "$19 a month", "60,000 characters a month", "150,000 characters a month", "5,000 characters of voice, one time"]) {
       expect(pricing).toContain(price);
     }
     expect(pricing).toContain("Text is free on every plan.");

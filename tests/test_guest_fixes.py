@@ -65,5 +65,5 @@ def test_mode_pick_updates_the_trigger_label_immediately():
 
 def test_changed_assets_are_cache_busted():
     html = _read("index.html")
-    for asset in ("app.js?v=guest-1", "dual.js?v=guest-1", "landing-home.css?v=home-6"):
+    for asset in ("app.js?v=ux-1", "dual.js?v=ux-1", "landing-home.css?v=home-6"):
         assert asset in html
