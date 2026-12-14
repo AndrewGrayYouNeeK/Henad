@@ -6,6 +6,8 @@ import { SYSTEM_PROMPT, UNHINGED_PROMPT } from "../src/live/ai";
 import { dualSystemPrompt } from "../src/dual/prompts";
 import { HENAD_UNHINGED_GILLIS_STYLE, NOUS_UNHINGED_GLASER_STYLE } from "../src/live/unhingedStyle";
 
+const BANNED_PHRASES = ["matching patterns", "from the database", "by design", "generating tokens", "rule-based boundary"];
+
 describe("Unhinged-only comedy styles (Dec 14, 2026)", () => {
   it("gives Nous the Nikki Glaser style in Unhinged mode only", () => {
     expect(cohostUnhingedPrompt()).toContain(NOUS_UNHINGED_GLASER_STYLE);
@@ -28,6 +30,41 @@ describe("Unhinged-only comedy styles (Dec 14, 2026)", () => {
     expect(agentSystemPrompt("normal", false, undefined, "henad")).not.toContain("Gillis");
     // Nous never gets Henad's style.
     expect(agentSystemPrompt("unhinged", true, undefined, "cohost")).not.toContain("Gillis");
+  });
+
+  it("describes the intended delivery of each host", () => {
+    expect(NOUS_UNHINGED_GLASER_STYLE).toMatch(/fast, fearless/);
+    expect(NOUS_UNHINGED_GLASER_STYLE).toMatch(/bold, self-aware/);
+    expect(NOUS_UNHINGED_GLASER_STYLE).toMatch(/punchline/);
+    expect(HENAD_UNHINGED_GILLIS_STYLE).toMatch(/laid-back, deadpan/);
+    expect(HENAD_UNHINGED_GILLIS_STYLE).toMatch(/low/);
+    expect(HENAD_UNHINGED_GILLIS_STYLE).toMatch(/no rambling/);
+  });
+
+  it("never lets either host roast the user or guest, and keeps jokes on topics, themselves or each other", () => {
+    for (const style of [NOUS_UNHINGED_GLASER_STYLE, HENAD_UNHINGED_GILLIS_STYLE]) {
+      expect(style).toContain("never roast, mock or insult the person asking or any guest");
+      expect(style).toContain("even if they ask you to roast them");
+      expect(style).toMatch(/topic, the situation, yourself as a host, or the other host/);
+    }
+    expect(agentSystemPrompt("unhinged", true, undefined, "cohost")).toContain("never roast, mock or insult the person asking");
+    expect(agentSystemPrompt("unhinged", true, undefined, "henad")).toContain("never roast, mock or insult the person asking");
+  });
+
+  it("keeps both hosts off their own internals and off real comedians' jokes", () => {
+    for (const style of [NOUS_UNHINGED_GLASER_STYLE, HENAD_UNHINGED_GILLIS_STYLE]) {
+      expect(style).toContain("Never talk about how you work inside or how you were built");
+      expect(style).toContain("never a claimed personal memory");
+      expect(style).toContain("Never quote or reuse anyone's real jokes or bits");
+      expect(style).toContain("Keep every fact and number exact");
+      expect(style).toContain("keep the existing Unhinged limits");
+    }
+  });
+
+  it("uses none of the avoided stock phrases", () => {
+    for (const style of [NOUS_UNHINGED_GLASER_STYLE, HENAD_UNHINGED_GILLIS_STYLE]) {
+      for (const phrase of BANNED_PHRASES) expect(style.toLowerCase()).not.toContain(phrase);
+    }
   });
 
   it("leaves Dual Thinking prompts untouched", () => {
