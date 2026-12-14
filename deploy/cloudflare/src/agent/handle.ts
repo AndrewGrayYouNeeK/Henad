@@ -844,7 +844,12 @@ async function answerAgentChat(
   };
 
   let dualNoticeText: string | null = null;
-  if (hostChoice === "both" && dualMode && !fastMode) {
+  // A Dual Thinking mode the user picked (Challenge, Synthesis, a preset...) runs
+  // whatever the Fast/Expert pace says: Fast only shortens the plain Both answer.
+  // The Dual Thinking allowance below (5 member runs a day, the guest trial and the
+  // AI usage caps) still decides whether it runs; if not, the plain answer comes
+  // back with a notice and is labelled Independent.
+  if (hostChoice === "both" && dualMode) {
     const allowance = await reserveDualRun({
       db: env.WORKSPACES_DB,
       owner: identity.owner || identity.ownerAccount,

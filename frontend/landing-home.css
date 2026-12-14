@@ -75,6 +75,10 @@
   flex-direction: column;
   gap: 72px;
 }
+/* The sticky top bar covers an anchor target's heading; leave room for it. */
+.home-section[id] {
+  scroll-margin-top: 84px;
+}
 .home-section h2 {
   margin: 0 0 10px;
   font-family: var(--display);

@@ -126,6 +126,46 @@ describe("/agent/chat dual", () => {
     expect(events.some((e) => e.stage === "main" || e.stage === "opener")).toBe(true);
   });
 
+  it("runs the picked Dual Thinking mode even while Fast is selected", async () => {
+    member();
+    const db = new SqliteD1();
+    const ai = fakeAi();
+    const env = { AI: ai, WORKSPACES_DB: db, NEURAL_FORGE: {} } as unknown as AgentEnv;
+    const response = await ask(env, { dual: "debate", reply_mode: "fast", stream: true });
+    const events = await lines(response);
+    const stages = events.map((e) => e.stage);
+    expect(stages[0]).toBe("start");
+    expect(events[0]?.dual).toBe("debate");
+    expect(stages.filter((s) => s === "dual_message").length).toBeGreaterThanOrEqual(4);
+    expect(stages).toContain("dual_synthesis");
+    expect(stages).not.toContain("opener");
+    // Non-streaming callers get the same labelled Challenge run.
+    const plain = (await (await ask(env, { dual: "synthesis", reply_mode: "fast" })).json()) as { dual?: { mode: string } };
+    expect(plain.dual?.mode).toBe("synthesis");
+  });
+
+  it("keeps the 5-a-day limit on Dual Thinking in Fast, then falls back to the plain Fast answer", async () => {
+    member();
+    const db = new SqliteD1();
+    const env = { AI: fakeAi(), WORKSPACES_DB: db, NEURAL_FORGE: {} } as unknown as AgentEnv;
+    for (let i = 0; i < 5; i += 1) {
+      const body = (await (await ask(env, { dual: "collaborative", reply_mode: "fast" })).json()) as { dual?: unknown };
+      expect(body.dual).toBeTruthy();
+    }
+    const events = await lines(await ask(env, { dual: "debate", reply_mode: "fast", stream: true }));
+    expect(String(events.find((e) => e.stage === "dual_notice")?.notice)).toContain("5 Dual Thinking runs");
+    expect(events.some((e) => e.stage === "dual_message")).toBe(false);
+    expect(events.some((e) => e.stage === "main" || e.stage === "opener")).toBe(true);
+  });
+
+  it("without a Dual Thinking mode, Fast still gives the plain two-host answer", async () => {
+    member();
+    const env = { AI: fakeAi(), WORKSPACES_DB: new SqliteD1(), NEURAL_FORGE: {} } as unknown as AgentEnv;
+    const events = await lines(await ask(env, { reply_mode: "fast", stream: true }));
+    expect(events.some((e) => String(e.stage).startsWith("dual_"))).toBe(false);
+    expect(events.some((e) => e.stage === "main")).toBe(true);
+  });
+
   it("shows model metadata to the owner only", async () => {
     member("owner");
     const env = { AI: fakeAi(), WORKSPACES_DB: new SqliteD1(), NEURAL_FORGE: {} } as unknown as AgentEnv;

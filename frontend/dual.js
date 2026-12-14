@@ -129,6 +129,8 @@
     }
     const hint = document.getElementById("dual-picker-hint");
     if (hint) hint.textContent = (MODES.find((m) => m.key === current) || presetFor(current) || MODES[0]).hint;
+    // Update the "Both · Challenge" trigger label right now, not only via the menu observer.
+    if (typeof updateComposerModeChip === "function") updateComposerModeChip();
   }
 
   function linked(node, text) {

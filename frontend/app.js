@@ -88,6 +88,8 @@ const VOICE_RESTING_MESSAGE = "Voice is resting for today, text still works.";
  * this state only mirrors the count for the banner and the friendly prompt.
  * Voice stays account-only, so guests never trigger a voice call. */
 const guest = { active: false, remaining: null, limit: 3 };
+/** Counts guest messages sent from this page; a status read that began before one went out is stale. */
+let guestSendCount = 0;
 
 function isGuest() {
   return guest.active && !state.account;
@@ -160,11 +162,17 @@ function hideGuestPrompt() {
 }
 
 async function refreshGuestStatus() {
+  // Owner preview fakes the guest view; the real count must not overwrite it.
+  if (state.preview) return;
+  const sentBefore = guestSendCount;
   try {
     const data = await fetchJson("/agent/guest/status");
     if (data && data.signed_in) {
       guest.active = false;
-    } else if (data && data.guest) {
+    } else if (data && data.guest && guestSendCount === sentBefore) {
+      // A read that started before a guest message went out can predate that
+      // message's count (homepage box: status and question leave together), so
+      // it is dropped; the refresh after the reply brings the right number.
       guest.remaining = Number(data.guest.remaining);
       guest.limit = Number(data.guest.limit) || guest.limit;
     }
@@ -174,10 +182,22 @@ async function refreshGuestStatus() {
   updateGuestBanner();
 }
 
+/** The server sends the count left with every guest reply: show it right away. */
+function applyGuestRemainingHeader(response) {
+  if (!isGuest() || state.preview) return;
+  const raw = response && response.headers ? response.headers.get("X-Henad-Guest-Remaining") : null;
+  const left = raw == null || raw === "" ? NaN : Number(raw);
+  if (!Number.isFinite(left)) return;
+  guest.remaining = Math.max(0, left);
+  updateGuestBanner();
+}
+
 function enterGuestApp() {
   guest.active = true;
   hideGuestPrompt();
   setAuthView("in");
+  // Fill Talk & voice for guests too: the voice choices plus a plain note that voice needs a free account.
+  refreshVoiceStatus().catch(() => {});
   document.body.classList.add("guest-in");
   if (window.location.pathname !== "/app") window.history.pushState({}, "", "/app");
   refreshGuestStatus().then(() => {
@@ -1701,6 +1721,7 @@ async function askLive(question, options) {
         body: JSON.stringify(payload),
       });
       const type = response.headers.get("Content-Type") || "";
+      applyGuestRemainingHeader(response);
       if (!response.ok && isGuest() && (response.status === 429 || response.status === 403)) {
         // A guest refusal must not fall through to a second, counted request.
         const data = await response.json().catch(() => null);
@@ -2646,6 +2667,7 @@ async function handleQuestion(question) {
     }
     // Optimistic mirror of the server count; the server is authoritative
     // and will answer 429 if this device/IP or the daily pool is spent.
+    guestSendCount += 1;
     if (guest.remaining != null) {
       guest.remaining = Math.max(0, guest.remaining - 1);
       updateGuestBanner();
@@ -2712,6 +2734,8 @@ async function handleQuestion(question) {
   } finally {
     henadQuestionBusy = false;
     if (talk.state !== "speaking" && talk.state !== "thinking") setHenadMotion("idle");
+    // After each guest reply, re-read the server count so the banner decrements right away.
+    if (isGuest() && !state.preview) refreshGuestStatus().catch(() => {});
   }
 }
 
