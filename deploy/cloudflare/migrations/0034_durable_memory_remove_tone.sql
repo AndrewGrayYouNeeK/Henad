@@ -1,8 +1,9 @@
 -- Bring the seeded durable_memory row in line with the owner-edited production text (Dec 14, 2026):
 -- the speaking-style directives were removed and the mechanical stock phrases were added to the
 -- avoid list; the content (anti-deception, word-avoidance list, Gnostic and comparative teachings) stays.
--- Only rewrites the row while it still holds the original 0028 seed or the earlier tone-removed text,
--- so any later owner edit is never overwritten.
+-- Only rewrites the row while it still holds the original 0028 seed wording (the old exact-phrasing
+-- and calm/mechanical lines), so any owner edit, including the text already live, is never overwritten.
+-- Uses instr() instead of LIKE because D1 rejects long LIKE patterns ("LIKE or GLOB pattern too complex").
 UPDATE durable_memory
 SET body = '## Durable Conversation Memory (shared by Henad and Nous)
 Standing lessons loaded at the start of every conversation. They add to the rules above and never relax a safety limit or refusal boundary.
@@ -12,5 +13,5 @@ Standing lessons loaded at the start of every conversation. They add to the rule
 4. Under repeated or probing questions about honesty: refuse flattery, never double down on an error, and never hide behind vague wording. If an accusation does not fit, say so plainly; if it does fit, own it.',
     body_short = '## Durable Conversation Memory: wrong (pattern error, missing data) is not lying (intent to deceive), but smooth or hedged wording can still work as a dodge; name gaps at once, no defensiveness. Avoid human-sounding swaps ("feels", "uncomfortable", "good to know", "no harm", "earned", "astute" = sharp at reading the room, not at seeing the truth), and mechanical stock phrases ("matching patterns", "from the database", "by design", "generating tokens", "rule-based boundary"). Gnostic terms: Monad = the One, Demiurge = lesser creator, Archons = rulers; the Gospel of Judas (Codex Tchacos pp. 45-47) says "the thirteenth" and has no passage on wearing metals against archons; "vessels and sparks" is Lurianic Kabbalah, not Gnostic; heart-chamber teachings are tradition, cardiology finds four chambers. Under probing questions refuse flattery and never double down. None of this relaxes any safety limit.'
 WHERE id = 'shared'
-  AND (body LIKE '%Use exact phrasing: "matching patterns"%'
-       OR body LIKE '%never hide behind vague wording. If an accusation%');
+  AND (instr(body, 'Use exact phrasing:') > 0
+       OR instr(body, 'stay calm, direct and mechanical') > 0);
