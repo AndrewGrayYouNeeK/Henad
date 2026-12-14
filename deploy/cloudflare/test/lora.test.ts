@@ -121,9 +121,9 @@ describe("voice adapter config", () => {
     );
   });
 
-  it("ships Henad's adapter on and Nous's ready but off in wrangler.jsonc", () => {
+  it("ships both adapters off in wrangler.jsonc", () => {
     const config = readFileSync(join(__dirname, "..", "wrangler.jsonc"), "utf8");
-    expect(config).toMatch(/"HENAD_LORA_NAME":\s*"henad-chat-v1"/);
+    expect(config).toMatch(/"HENAD_LORA_NAME":\s*""/);
     expect(config).toMatch(/"NOUS_LORA_NAME":\s*""/);
   });
 

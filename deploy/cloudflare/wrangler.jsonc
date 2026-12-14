@@ -126,9 +126,11 @@
     // Voice adapters for plain chat (src/live/lora.ts, training/README.md).
     // Empty = that host stays on its normal models. Any adapter error, timeout
     // or broken reply falls back to the normal path automatically.
+    // Henad's adapter henad-chat-v1 is OFF (Dec 14, 2026): it was trained from main after the
+    // Dec 12 call examples (#292-#295, #308) landed, and Andrew has not approved that data.
     // Nous stays off: her adapter still answered "who made you" in the second
     // person ("You are Nous...") in Dec 13, 2026 probes. Set "nous-chat-v1" to try it.
-    "HENAD_LORA_NAME": "henad-chat-v1",
+    "HENAD_LORA_NAME": "",
     "NOUS_LORA_NAME": "",
     "NEURAL_FORGE_AI_DAILY_NEURONS": "25000",
     "NEURAL_FORGE_AI_FREE_DAILY_NEURONS": "10000",
