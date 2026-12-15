@@ -136,3 +136,25 @@
    and the card edges are unchanged. */
 .host-avatar.host-symbol { overflow: visible; }
 .host-glyph { padding: 0 0.12em; }
+
+/* WebGL flame (H) / plasma (N) edges (host-shader-letters.js). Only when the
+   script attached a canvas: no WebGL or reduced motion keeps the CSS edges
+   above. The letter stays crisp text on top; the canvas sits behind it with
+   extra room above for the flames. */
+.host-symbol.has-shader-edges > .host-shader-canvas {
+  position: absolute;
+  left: -45%;
+  top: -70%;
+  width: 190%;
+  height: 210%;
+  z-index: 0;
+  pointer-events: none;
+}
+.host-symbol.has-shader-edges > .host-glyph {
+  z-index: 1;
+  filter: none;
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .host-shader-canvas { display: none; }
+}

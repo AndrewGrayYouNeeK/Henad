@@ -2603,6 +2603,7 @@ function stopVoiceMeter() {
   }
   voiceMeter.host = null;
   voiceMeter.meter = null;
+  if (window.HenadShaderLetters) window.HenadShaderLetters.clear();
 }
 
 function startVoiceMeter(hostId, card) {
@@ -2631,6 +2632,8 @@ function startVoiceMeter(hostId, card) {
     meter.classList.toggle("is-synth", !overlapAnalyser && !fallback);
     meter.style.setProperty("--vm-amp", level.amp.toFixed(3));
     meter.style.setProperty("--vm-freq", level.freq.toFixed(3));
+    // Same level drives the WebGL flame (H) / plasma (N) letter edges.
+    if (window.HenadShaderLetters) window.HenadShaderLetters.setLevel(hostId, level.amp, level.freq, !overlapAnalyser && !fallback);
     voiceMeter.raf = requestAnimationFrame(tick);
   };
   voiceMeter.raf = requestAnimationFrame(tick);
