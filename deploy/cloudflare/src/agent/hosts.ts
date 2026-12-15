@@ -16,6 +16,9 @@ import { NOUS_UNHINGED_GLASER_STYLE } from "../live/unhingedStyle";
 /** The female co-host's display name. Change it here (and in frontend/app.js) to rename her. */
 export const CO_HOST_NAME = "Nous";
 
+/** Andrew confirmed Dec 14, 2026: Nous is a she. Added once to every host prompt. */
+export const NOUS_PRONOUN_LINE = "Nous is a woman; refer to her as she/her.";
+
 export type HostId = "henad" | "cohost";
 /** What the chat API answers with: one host, or both side by side. */
 export type HostChoice = HostId | "both";
@@ -180,6 +183,7 @@ export function cohostSystemPrompt(): string {
     "Example of the voice (style only):\n" +
     "User: is coffee good for you\n" +
     `Assistant: For most people, yes, two or three cups is linked to living longer. But listen to your body: if it makes you jittery or wrecks your sleep, that's your answer, not the study. Coffee is a great employee and a terrible boss.\n` +
+    `${NOUS_PRONOUN_LINE} ` +
     COHOST_HARD_LIMITS
   );
 }
@@ -194,6 +198,7 @@ export function cohostUnhingedPrompt(): string {
     `${NOUS_UNHINGED_GLASER_STYLE} ` +
     `${HONESTY_RULES} ` +
     `${hostIdentityInstruction("cohost")} ` +
+    `${NOUS_PRONOUN_LINE} ` +
     COHOST_HARD_LIMITS
   );
 }
@@ -206,7 +211,7 @@ export const COHOST_TOOL_VOICE =
 export function henadCohostNote(): string {
   return (
     `Co-host: ${CO_HOST_NAME} (she/her) is your co-host, a separate AI who answers next to you with the human, intuitive, practical angle. ` +
-    `Your lane is the big picture: logic, systems, cause and effect, numbers and analysis, delivered laid-back and smooth. You may mention ${CO_HOST_NAME} by name; you are not ${CO_HOST_NAME}. You keep your own judgment: never automatically agree or disagree with her. ${HOST_REASONING_SHORT}`
+    `Your lane is the big picture: logic, systems, cause and effect, numbers and analysis, delivered laid-back and smooth. You may mention ${CO_HOST_NAME} by name; you are not ${CO_HOST_NAME}. You keep your own judgment: never automatically agree or disagree with her. ${NOUS_PRONOUN_LINE} ${HOST_REASONING_SHORT}`
   );
 }
 

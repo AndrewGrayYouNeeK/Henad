@@ -3018,6 +3018,9 @@ const VOICE_PLAYFUL_BARK_NOTE =
   " Before voice goes quiet, you get two playful replies instead. This first one is Henad and Nous barking.";
 const VOICE_PLAYFUL_SKIT_NOTE =
   " This is the second and last playful reply: Henad and Nous argue over who is who. After this, voice stays off until your allowance returns or you upgrade.";
+// While the dog barks are on hold, the skit is the only playful reply.
+const VOICE_PLAYFUL_ONLY_SKIT_NOTE =
+  " Before voice goes quiet, you get one playful reply: Henad and Nous argue over who is who. After this, voice stays off until your allowance returns or you upgrade.";
 const VOICE_GLOBAL_BUDGET_MESSAGE =
   "Henad's voice has reached this month's site-wide budget, so voice is pausing for now. Text stays free, and voice returns at the next monthly reset.";
 const TALK_VOICE_CAPPED =
@@ -3455,7 +3458,8 @@ async function claimDegradedReply(unit) {
   const entry = { mode: data.mode, skit: Number(data.skit) || 1, skitPlayed: false };
   degradedUnits.set(unit.id, entry);
   const why = typeof data.detail === "string" && data.detail.trim() ? data.detail.trim() : VOICE_OUT_FALLBACK;
-  const reply = addReply(why + (entry.mode === "skit" ? VOICE_PLAYFUL_SKIT_NOTE : VOICE_PLAYFUL_BARK_NOTE));
+  const skitNote = data.barks === false ? VOICE_PLAYFUL_ONLY_SKIT_NOTE : VOICE_PLAYFUL_SKIT_NOTE;
+  const reply = addReply(why + (entry.mode === "skit" ? skitNote : VOICE_PLAYFUL_BARK_NOTE));
   const actions = reply.querySelector(".message-actions");
   if (actions) actions.append(makeButton("Subscribe", startSubscribe));
   return entry;

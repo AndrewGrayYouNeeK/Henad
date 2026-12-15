@@ -15,6 +15,7 @@ import base64
 import hashlib
 import json
 import logging
+import os
 import re
 import secrets
 import urllib.error
@@ -616,14 +617,41 @@ def _out_of_voice(
     )
 
 
-# After the voice allowance runs out, the next two voice replies are playful
+# After the voice allowance runs out, the next voice replies are playful
 # instead of silent: first dog barks, then a short two-host skit (one of the
 # bundled clips in frontend/skits). Then voice stays locked. Tracked per account
 # per allowance period in voice_degraded_units; none of it calls the voice
 # service or spends allowance.
+#
+# Dog barks are on hold (Andrew, Dec 14, 2026: they don't sound right). With the
+# barks off, the first playful reply is the skit and the next one locks voice.
+# The bark clips and code stay in the repo. Turn the barks back on with
+# voice.degraded_barks: true in config/config.yaml, or the environment variable
+# NEURAL_FORGE_VOICE_DEGRADED_BARKS=on (the env var wins when set).
 DEGRADED_REPLIES = 2
 DEGRADED_SKIT_COUNT = 4
 DEGRADED_MODES = ("bark", "skit")
+DEGRADED_BARKS_DEFAULT = False
+DEGRADED_BARKS_ENV = "NEURAL_FORGE_VOICE_DEGRADED_BARKS"
+# With barks off, a step-0 row that played the skit stores skit 10 + clip (11-14),
+# so it can be told apart from a step-0 row that played the barks (skit 1-4).
+DEGRADED_SKIT_MARK = 10
+
+
+def degraded_barks_enabled(config: dict[str, Any] | None) -> bool:
+    """Whether the dog-bark step is on. Off unless config or env turns it on."""
+    raw = os.environ.get(DEGRADED_BARKS_ENV, "").strip().lower()
+    if raw in {"1", "true", "on", "yes"}:
+        return True
+    if raw in {"0", "false", "off", "no"}:
+        return False
+    section = config.get("voice") if isinstance(config, dict) else None
+    value = section.get("degraded_barks") if isinstance(section, dict) else None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip():
+        return value.strip().lower() in {"1", "true", "on", "yes"}
+    return DEGRADED_BARKS_DEFAULT
 
 
 def _degraded_period_key(sub: dict[str, Any] | None) -> str:
@@ -676,9 +704,34 @@ def claim_degraded_reply(
     if claimed is None:
         return {"mode": "locked", "detail": detail, "remaining": 0}
     step = int(claimed["step"])
+    skit = int(claimed["skit"])
+    if not degraded_barks_enabled(config):
+        if step == 0 and skit <= DEGRADED_SKIT_MARK:
+            # A fresh first reply, or a repeat of a bark reply from before the
+            # barks were held: it becomes the skit and is marked as one.
+            skit = (skit - 1) % DEGRADED_SKIT_COUNT + 1
+            store.mark_degraded_skit(actor.user_id, unit_id, skit + DEGRADED_SKIT_MARK)
+            skit += DEGRADED_SKIT_MARK
+        if step >= 1:
+            # The skit already played as the first playful reply: lock now.
+            try:
+                first = store.degraded_first_skit(
+                    actor.user_id, _degraded_period_key(sub if subscribed else None)
+                )
+            except (SqlError, StorageError) as exc:
+                raise _unavailable_voice() from exc
+            if first is not None and first > DEGRADED_SKIT_MARK:
+                return {"mode": "locked", "detail": detail, "remaining": 0}
+        return {
+            "mode": "skit",
+            "skit": skit - DEGRADED_SKIT_MARK if skit > DEGRADED_SKIT_MARK else skit,
+            "barks": False,
+            "detail": detail,
+            "remaining": 0 if step >= 1 else 1,
+        }
     return {
         "mode": DEGRADED_MODES[min(step, len(DEGRADED_MODES) - 1)],
-        "skit": int(claimed["skit"]) if step == 1 else None,
+        "skit": skit if step == 1 else None,
         "detail": detail,
         "remaining": max(0, DEGRADED_REPLIES - 1 - step),
     }

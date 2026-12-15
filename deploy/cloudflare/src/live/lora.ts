@@ -18,7 +18,7 @@
  * sanitizing, creator-answer and safety checks in agent/loop.ts.
  */
 
-import type { HostId } from "../agent/hosts";
+import { NOUS_PRONOUN_LINE, type HostId } from "../agent/hosts";
 import { TRAINING_SYSTEM_PROMPT } from "../owner/trainingPrompt";
 import { extractModelText, tokensFromText, usageNeurons, type AiLike } from "./ai";
 
@@ -135,7 +135,8 @@ export function buildLoraPrompt(options: {
 /** The system block the adapter sees: training persona first, then this turn's context. */
 export function loraSystemPrompt(host: HostId, context: string[] = []): string {
   const extra = context.map((part) => (part || "").trim()).filter(Boolean);
-  return [loraPersonaPrompt(host), ...extra].join("\n\n");
+  // Henad's training persona never names Nous's pronouns; the adapter path gets the same line as the main prompts.
+  return [loraPersonaPrompt(host), NOUS_PRONOUN_LINE, ...extra].join("\n\n");
 }
 
 /**

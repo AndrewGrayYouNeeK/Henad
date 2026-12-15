@@ -38,6 +38,12 @@ def client(tmp_path_factory: pytest.TempPathFactory):
 
 
 @pytest.fixture
+def barks_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The original order (barks, then skit). Barks are on hold by default."""
+    monkeypatch.setenv("NEURAL_FORGE_VOICE_DEGRADED_BARKS", "on")
+
+
+@pytest.fixture
 def fake_speech(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     calls: list[str] = []
 
@@ -74,7 +80,7 @@ def _exhaust(client: TestClient, tag: str = "a") -> None:
     assert client.get("/voice/status").json()["balance"]["free"] == 0
 
 
-def test_two_playful_replies_then_locked(client, fake_speech):
+def test_two_playful_replies_then_locked(client, fake_speech, barks_on):
     _signup(client, "degraded-a@example.com")
     _exhaust(client, "a")
     spoken = len(fake_speech)
@@ -103,7 +109,7 @@ def test_two_playful_replies_then_locked(client, fake_speech):
     assert _speak(client, "d" * 10, unit_id="r5").status_code == 402
 
 
-def test_steps_are_per_account(client, fake_speech):
+def test_steps_are_per_account(client, fake_speech, barks_on):
     _signup(client, "degraded-b@example.com")
     _exhaust(client, "b")
     assert _claim(client, "x1").json()["mode"] == "bark"
@@ -113,7 +119,7 @@ def test_steps_are_per_account(client, fake_speech):
     assert _claim(client, "x2").json()["mode"] == "skit"
 
 
-def test_a_new_period_starts_over(client, fake_speech):
+def test_a_new_period_starts_over(client, fake_speech, barks_on):
     user_id = _signup(client, "degraded-d@example.com")
     store = voice_service.voice_store()
     steps = [
@@ -125,7 +131,7 @@ def test_a_new_period_starts_over(client, fake_speech):
     assert renewed is not None and renewed["step"] == 0
 
 
-def test_not_out_of_voice_means_no_playful_reply(client, fake_speech):
+def test_not_out_of_voice_means_no_playful_reply(client, fake_speech, barks_on):
     _signup(client, "degraded-e@example.com")
     assert _claim(client, "u1").json()["mode"] == "none"
     # Guests have no voice at all: still account-only.
@@ -137,7 +143,7 @@ def test_not_out_of_voice_means_no_playful_reply(client, fake_speech):
     assert owner.json()["mode"] == "none"
 
 
-def test_a_started_reply_finishes_in_full_past_zero(client, fake_speech):
+def test_a_started_reply_finishes_in_full_past_zero(client, fake_speech, barks_on):
     _signup(client, "degraded-f@example.com")
     assert _speak(client, "f" * 70, unit_id="w").status_code == 200
     assert client.get("/voice/status").json()["balance"]["free"] == 30
@@ -152,3 +158,61 @@ def test_a_started_reply_finishes_in_full_past_zero(client, fake_speech):
     assert _claim(client, "big").json()["mode"] == "none"
     assert _speak(client, "n" * 10, unit_id="next").status_code == 402
     assert _claim(client, "next").json()["mode"] == "bark"
+
+
+# Barks on hold (Andrew, Dec 14, 2026): normal reply, then the skit, then lock.
+
+
+def test_barks_are_off_by_default():
+    import yaml
+
+    cfg = yaml.safe_load(open("config/config.yaml", encoding="utf-8"))
+    assert cfg["voice"]["degraded_barks"] is False
+    assert voice_service.degraded_barks_enabled(cfg) is False
+
+
+def test_barks_off_goes_straight_to_the_skit_then_locks(
+    client, fake_speech, monkeypatch
+):
+    monkeypatch.delenv("NEURAL_FORGE_VOICE_DEGRADED_BARKS", raising=False)
+    _signup(client, "degraded-nobark@example.com")
+    _exhaust(client, "nb")
+    spoken = len(fake_speech)
+    assert _speak(client, "b" * 10, unit_id="n1").status_code == 402
+    first = _claim(client, "n1").json()
+    assert first["mode"] == "skit"
+    assert first["skit"] in (1, 2, 3, 4)
+    assert first["barks"] is False
+    # Asking again for the same reply gives the same skit.
+    again = _claim(client, "n1").json()
+    assert again["mode"] == "skit" and again["skit"] == first["skit"]
+    second = _claim(client, "n2").json()
+    assert second["mode"] == "locked"
+    assert _claim(client, "n3").json()["mode"] == "locked"
+    # A reload of the skit reply still gets the skit.
+    assert _claim(client, "n1").json()["mode"] == "skit"
+    assert len(fake_speech) == spoken
+
+
+def test_barks_off_user_who_already_heard_barks_gets_the_skit_next(
+    client, fake_speech, monkeypatch
+):
+    monkeypatch.setenv("NEURAL_FORGE_VOICE_DEGRADED_BARKS", "on")
+    _signup(client, "degraded-midbark@example.com")
+    _exhaust(client, "mb")
+    assert _claim(client, "m1").json()["mode"] == "bark"
+    # The barks are held before this account's next reply.
+    monkeypatch.delenv("NEURAL_FORGE_VOICE_DEGRADED_BARKS", raising=False)
+    nxt = _claim(client, "m2").json()
+    assert nxt["mode"] == "skit"
+    assert nxt["skit"] in (1, 2, 3, 4)
+    assert _claim(client, "m3").json()["mode"] == "locked"
+
+
+def test_env_can_turn_the_barks_back_on(client, fake_speech, monkeypatch):
+    monkeypatch.setenv("NEURAL_FORGE_VOICE_DEGRADED_BARKS", "on")
+    _signup(client, "degraded-backon@example.com")
+    _exhaust(client, "bo")
+    assert _claim(client, "b1").json()["mode"] == "bark"
+    assert _claim(client, "b2").json()["mode"] == "skit"
+    assert _claim(client, "b3").json()["mode"] == "locked"
