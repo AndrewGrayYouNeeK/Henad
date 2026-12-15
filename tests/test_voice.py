@@ -247,7 +247,7 @@ def test_the_second_voice_shares_the_quota_and_henad_stays_the_default(
     nous = client.post("/voice/speak", json={"text": text, "voice": "female"})
     assert nous.status_code == 200
     assert nous.headers["x-neural-forge-voice-cache"] == "miss"
-    assert used == ["QMnwdN2oOwNXPcl9oXIl", "tswv3e1T0Q5nMJmQ2MPW"]
+    assert used == ["QMnwdN2oOwNXPcl9oXIl", "0zA1BzlspMnbYnY0uY0n"]
     assert nous.content != default.content
     assert _balance(client)["spent"] == 2 * len(text)
     bad = client.post("/voice/speak", json={"text": text, "voice": "nope"})
