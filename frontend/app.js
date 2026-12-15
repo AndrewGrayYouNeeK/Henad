@@ -2648,6 +2648,7 @@ let speechGen = 0;
 
 function beginReplySpeech() {
   speechGen += 1;
+  if (ambient) ambient.reset();
   // Retry voice each question; 401 / 402 / 429 will turn it off again if needed.
   talk.voiceOff = false;
   talk.voiceFailStreak = 0;
@@ -3438,6 +3439,35 @@ const barkVoice =
     : null;
 const degradedUnits = new Map();
 
+/* Ambient room sounds (ambient-sounds.js): now and then a very quiet door, page turn or chair creak fills the
+   gap between one host's voice and the next. Settings live in the AMBIENT_CONFIG block of that file. The sound
+   runs inside the one audio queue (so the mic stays muted) and only ever between two real voice clips. */
+const ambientPlayer =
+  window.HenadAmbient && typeof window.HenadAmbient.createWebPlayer === "function"
+    ? window.HenadAmbient.createWebPlayer({ window })
+    : null;
+const ambient =
+  ambientPlayer && typeof window.HenadAmbient.createAmbient === "function"
+    ? window.HenadAmbient.createAmbient({
+        storage: window.localStorage,
+        playSound: (sound, gain) => ambientPlayer.play(sound, gain),
+        wrap: (fn) => talkAudioQueue.play(fn),
+      })
+    : null;
+
+/** Between two turns, with the next voice clip ready: maybe let a room sound play first. Never throws. */
+async function ambientBeforeTurn(unit, mine) {
+  if (!ambient) return;
+  try {
+    await ambient.beforeTurn({
+      voiceActive: () =>
+        speechIsLive(mine) && !isGuest() && !talk.voiceOff && !voiceLimitedNow() && !(unit && degradedUnits.has(unit.id)),
+    });
+  } catch {
+    // A room sound must never hold up or break a host's voice.
+  }
+}
+
 /** Ask the server whether this out-of-voice reply is a playful one. Null means locked (or unsure). */
 async function claimDegradedReply(unit) {
   if (!barkVoice || !unit) return null;
@@ -3608,6 +3638,8 @@ async function speakConversationTurn(segments, mine, unit) {
     soundBlobCache.set(key, got.blob);
     return got.blob;
   };
+  await ambientBeforeTurn(unit, mine);
+  if (!speechIsLive(mine)) return "stale";
   let played;
   try {
     played = await talkAudioQueue.play(() =>
@@ -3633,6 +3665,7 @@ async function speakConversationTurn(segments, mine, unit) {
   markSpeakingHost(null);
   if (!speechIsLive(mine)) return "stale";
   if (played !== "ended") return "fallback";
+  if (ambient) ambient.noteTurnEnd();
   talk.voiceFailStreak = 0;
   return "conversation";
 }
@@ -3705,6 +3738,7 @@ function onAudioGesture(event) {
   if (!talk.audioUnlocked) unlockTalkAudio();
   // The overlapping-playback context gets its one unlock on the same tap.
   if (conversationPlayer) conversationPlayer.unlock();
+  if (ambientPlayer && ambientPlayer.unlock()) ambientPlayer.preload(window.HenadAmbient.effectiveConfig(null, window.localStorage).sounds);
   const ctx = talk.mic && talk.mic.ctx;
   if (ctx && ctx.state === "suspended") {
     try {
@@ -3733,6 +3767,7 @@ function stopTalkAudio() {
   stopVoiceMeter();
   if (conversationPlayer) conversationPlayer.stop();
   if (barkVoice) barkVoice.stop();
+  if (ambient) ambient.stop();
   talk.audio = null;
   if (!audio) {
     clearTalkObjectUrl();
@@ -4264,7 +4299,7 @@ async function speakTalkSegmentNow(text, voice, last, element, unit) {
   const chunks = splitVoiceText(speechPlainText(text));
   if (chunks.length <= 1) return speakVoiceChunkNow(text, voice, last, element, unit);
   for (let index = 0; index < chunks.length; index += 1) {
-    const outcome = await speakVoiceChunkNow(chunks[index], voice, last && index === chunks.length - 1, element, unit);
+    const outcome = await speakVoiceChunkNow(chunks[index], voice, last && index === chunks.length - 1, element, unit, index === 0);
     if (outcome !== "ended" && outcome !== "skipped") return outcome;
     if (!speechIsLive(talk.active ? talk.turn : speechGen)) return "stale";
   }
@@ -4300,7 +4335,7 @@ async function playDegradedChunk(entry, spoken, voice, last, mine) {
   return finishVoiceChunk(played === "error" ? "ended" : played, mine, last);
 }
 
-async function speakVoiceChunkNow(text, voice, last, element, unit) {
+async function speakVoiceChunkNow(text, voice, last, element, unit, turnStart = true) {
   if (isGuest()) return "skipped";
   const mine = talk.active ? talk.turn : speechGen;
   const spoken = speechPlainText(text);
@@ -4414,6 +4449,11 @@ async function speakVoiceChunkNow(text, voice, last, element, unit) {
     }
   }
   if (!speechIsLive(mine)) return "stale";
+  // The clip is ready and the previous host has finished: this is the gap where a room sound may play.
+  if (turnStart) {
+    await ambientBeforeTurn(unit, mine);
+    if (!speechIsLive(mine)) return "stale";
+  }
   const objectUrl = URL.createObjectURL(blob);
   const audio = ensureTalkPlayer();
   clearTalkObjectUrl();
@@ -4431,6 +4471,7 @@ async function speakVoiceChunkNow(text, voice, last, element, unit) {
   } finally {
     clearVoiceHighlight();
   }
+  if (played === "ended" && ambient) ambient.noteTurnEnd();
   if (talk.audio === audio) talk.audio = null;
   // Revoke only after playback finished or was interrupted — never while waiting.
   if (talk.objectUrl === objectUrl) clearTalkObjectUrl();
