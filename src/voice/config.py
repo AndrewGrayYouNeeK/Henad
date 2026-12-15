@@ -12,7 +12,7 @@ DEFAULT_VOICE_ID = "QMnwdN2oOwNXPcl9oXIl"
 
 # The second choice: Andrew's ElevenLabs voice "Nous", used for the co-host.
 # Both voices share the same character quota.
-DEFAULT_ALT_VOICE_ID = "tswv3e1T0Q5nMJmQ2MPW"
+DEFAULT_ALT_VOICE_ID = "0zA1BzlspMnbYnY0uY0n"
 DEFAULT_ALT_VOICE_NAME = "Nous"
 GQ_KEY = "gq"
 ALT_KEY = "female"
