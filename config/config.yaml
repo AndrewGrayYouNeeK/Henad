@@ -90,6 +90,9 @@ voice:
   # Second choice in the picker: Andrew's ElevenLabs voice "Nous", for the co-host.
   alt_voice_id: tswv3e1T0Q5nMJmQ2MPW
   alt_voice_name: Nous
+  # Out-of-allowance dog barks. On hold (Andrew, Dec 14, 2026): with false the first
+  # playful reply is the skit, then voice locks. true brings back barks, then skit, then lock.
+  degraded_barks: false
   model_id: eleven_flash_v2_5
   # Crisp and quick, still Andrew: high stability + similarity, no style
   # exaggeration, speaker boost on, 15% faster, and the player adds 8% more.

@@ -320,6 +320,21 @@ class VoiceStore:
         )
         return self.degraded_unit(user_id, unit_id)
 
+    def mark_degraded_skit(self, user_id: str, unit_id: str, skit: int) -> None:
+        """Record that this step-0 reply played the skit (barks on hold)."""
+        self.sql.query(
+            "UPDATE voice_degraded_units SET skit = ? WHERE user_id = ? AND unit_id = ? AND step = 0",
+            (skit, user_id, unit_id),
+        )
+
+    def degraded_first_skit(self, user_id: str, period_key: str) -> int | None:
+        """The skit column of the period's step-0 playful reply, if there is one."""
+        rows = self.sql.query(
+            "SELECT skit FROM voice_degraded_units WHERE user_id = ? AND period_key = ? AND step = 0",
+            (user_id, period_key),
+        )
+        return int(rows[0]["skit"]) if rows else None
+
     def plan(self, user_id: str) -> dict[str, Any] | None:
         """The subscriber row, with ``active`` worked out from status and period."""
         rows = self.sql.query(

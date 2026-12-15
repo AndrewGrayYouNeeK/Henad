@@ -50,6 +50,7 @@ import {
   cohostSystemPrompt,
   cohostUnhingedPrompt,
   henadCohostNote,
+  NOUS_PRONOUN_LINE,
   type HostId,
 } from "./hosts";
 import { KNOWLEDGE_NOTE, collectSources, isKnowledgeTool, needsFactLookup, wantsRecent } from "./knowledge";
@@ -275,7 +276,9 @@ export function agentSystemPrompt(
   const honesty = mode === "unhinged" && host === "henad" ? "\n\n" + HONESTY_RULES : "";
   // Unhinged-only comedy styles ride after the hash-locked prompt too (Dec 14, 2026).
   const comedian = mode === "unhinged" && host === "henad" ? "\n\n" + HENAD_UNHINGED_GILLIS_STYLE : "";
-  const base = hostBasePrompt(mode, host) + honesty + comedian;
+  // Henad's Unhinged prompt does not carry the co-host note, so the pronoun line rides after it.
+  const nousPronoun = mode === "unhinged" && host === "henad" ? "\n\n" + NOUS_PRONOUN_LINE : "";
+  const base = hostBasePrompt(mode, host) + honesty + comedian + nousPronoun;
   const style = understandingStyleFor(host);
   const memory =
     typeof memoryPrompt === "string" && memoryPrompt.trim()
