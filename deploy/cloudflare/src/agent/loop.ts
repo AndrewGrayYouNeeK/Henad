@@ -9,6 +9,7 @@
  * chat-completions fallback.
  */
 
+import { ownTurnOnly } from "./hostTurn";
 import {
   NORMAL_TEMPERATURE,
   addExtraNeurons,
@@ -1590,6 +1591,8 @@ export async function runAgentTurn(
   answer = answer ? sanitize(answer) : answer;
   if (answer) answer = trimDanglingFragment(answer, lastStepTruncated);
   if (answer && host === "cohost") answer = stripSpeakerLabel(answer);
+  // Drop any lines the model wrote under the other host's label (see hostTurn.ts).
+  if (answer) answer = ownTurnOnly(answer, host);
   if (isDegenerateAnswer(answer) && !(deps.noTools && !answer)) {
     const fromTools = factualFallback(toolResults);
     answer = fromTools || "I could not produce an answer right now.";

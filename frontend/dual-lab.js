@@ -266,12 +266,10 @@
   function column(hostId, profile, text, sources) {
     const col = el("section", "dl-col dl-col-" + (hostId === "cohost" ? "nous" : "henad"));
     const head = el("header", "dl-col-head");
-    const avatar = el("span", "host-avatar host-avatar-" + hostId);
+    const symbolId = hostId === "cohost" ? "cohost" : "henad";
+    const avatar = el("span", "host-avatar host-avatar-" + symbolId + " host-symbol host-symbol-" + symbolId);
     avatar.setAttribute("aria-hidden", "true");
-    const img = el("img");
-    img.alt = "";
-    img.src = hostId === "cohost" ? "/assets/brand/nous-symbol-256.webp" : "/assets/brand/henad-o.webp";
-    avatar.append(img);
+    avatar.append(el("span", "host-glyph", symbolId === "cohost" ? "N" : "H"));
     const names = el("div", "dl-col-names");
     names.append(el("h3", "", profile.name), el("span", "dl-col-tag", profile.tagline + " · " + profile.role));
     head.append(avatar, names);

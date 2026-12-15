@@ -107,7 +107,35 @@
     return agree.length || diverge.length ? { agree, diverge } : null;
   }
 
-  function renderCompare(panel, compare, note) {
+  /* Both answers side by side; sentences with no close match in the other answer are highlighted. */
+  function sideBySide(answers) {
+    if (!answers || !answers.henad || !answers.nous || !window.HenadCompareDiff) return null;
+    const marked = window.HenadCompareDiff.markSentences(answers.henad, answers.nous);
+    const box = el("div", "cmp-box cmp-sbs");
+    box.append(el("h4", "", "Side by side"));
+    box.append(el("p", "cmp-legend", "Highlighted sentences have no close match in the other answer. Matching is done on this device by shared key words, so treat it as a reading aid."));
+    const grid = el("div", "cmp-sbs-grid");
+    for (const [hostId, label, rows] of [["henad", "Henad™", marked.henad], ["cohost", "Nous", marked.nous]]) {
+      const col = el("section", "cmp-sbs-col cmp-sbs-" + hostId);
+      const head = el("div", "cmp-sbs-head");
+      if (typeof hostAvatar === "function") head.append(hostAvatar(hostId));
+      head.append(el("b", "", label));
+      const differing = rows.filter((row) => row.differs).length;
+      head.append(el("span", "cmp-sbs-count", differing ? differing + " differ" : "no differing sentences"));
+      col.append(head);
+      const body = el("p", "cmp-sbs-text");
+      rows.forEach((row, index) => {
+        if (index) body.append(document.createTextNode(" "));
+        body.append(el("span", row.differs ? "cmp-hl cmp-hl-" + hostId : "cmp-same", row.text));
+      });
+      col.append(body);
+      grid.append(col);
+    }
+    box.append(grid);
+    return box;
+  }
+
+  function renderCompare(panel, compare, note, answers) {
     panel.replaceChildren();
     panel.append(el("p", "cmp-note", note || "No winner here — just where they line up, and where they genuinely differ."));
     if (compare.agree && compare.agree.length) {
@@ -136,6 +164,8 @@
     if (!compare.agree?.length && !compare.diverge?.length) {
       panel.append(el("p", "cmp-note", "They do not appear to disagree on anything material here."));
     }
+    const sbs = sideBySide(answers);
+    if (sbs) panel.append(sbs);
   }
 
   function download(filename, blob) {
@@ -327,7 +357,7 @@
       const fromSynthesis = synthesisCompare(root);
       if (fromSynthesis) {
         state.compare = fromSynthesis;
-        renderCompare(panel, fromSynthesis, "From the synthesis above — no extra call was needed. No winner: just where they line up, and where they differ.");
+        renderCompare(panel, fromSynthesis, "From the synthesis above — no extra call was needed. No winner: just where they line up, and where they differ.", collect(root));
         return;
       }
       panel.replaceChildren(el("p", "cmp-note", "Comparing both answers…"));
@@ -339,9 +369,15 @@
           body: JSON.stringify({ question: fresh.question, henad: fresh.henad, nous: fresh.nous, mode: fresh.mode }),
         });
         state.compare = result.compare;
-        renderCompare(panel, result.compare, result.cached ? "Saved comparison — no new call was needed. No winner: just where they line up, and where they differ." : undefined);
+        renderCompare(panel, result.compare, result.cached ? "Saved comparison — no new call was needed. No winner: just where they line up, and where they differ." : undefined, fresh);
       } catch (error) {
         panel.replaceChildren(el("p", "cmp-note", error.message || "Compare is unavailable right now. Both answers above still stand on their own."));
+        // The side-by-side view needs no server call, so it still shows when the
+        // summary call fails. Compare stays account-only: never for signed-out visitors.
+        if (error.status !== 401 && error.status !== 403) {
+          const sbs = sideBySide(collect(root));
+          if (sbs) panel.append(sbs);
+        }
       }
     });
 
