@@ -542,8 +542,21 @@ function storageSet(key, value) {
 let limitUntil = 0;
 
 function voiceLimitedNow() {
+  // The owner account is unlimited. A leftover daily-chat stamp from an
+  // earlier visit must not mute Henad or Nous, and must not skip /voice/speak.
+  if (typeof isVerifiedOwner === "function" && isVerifiedOwner()) return false;
   const until = Math.max(limitUntil, Number(storageGet(LIMIT_UNTIL_KEY) || 0));
   return until > Date.now();
+}
+
+function clearOwnerChatLimit() {
+  if (!(typeof isVerifiedOwner === "function" && isVerifiedOwner())) return;
+  limitUntil = 0;
+  try {
+    window.localStorage.removeItem(LIMIT_UNTIL_KEY);
+  } catch {
+    // Storage can be blocked; the owner skip above still lets speech start.
+  }
 }
 
 function rememberChatLimit(result) {
@@ -1667,6 +1680,41 @@ function chatHistoryPayload() {
   return history;
 }
 
+/** Dual JSON or a Both `hosts` array. Null when this body is a single-host reply. */
+async function duoOrDualFromJson(data) {
+  if (!data || typeof data !== "object") return null;
+  if (data.dual && window.henadDual) {
+    if (removePendingReply) removePendingReply();
+    const view = await window.henadDual.renderAll(data.dual);
+    clearNotice();
+    const synth = data.dual.synthesis;
+    return {
+      streamed: true,
+      text: (synth && synth.answer) || String(data.text || ""),
+      spoken: (view && view.spoken) || null,
+    };
+  }
+  if (Array.isArray(data.hosts) && data.hosts.length) {
+    // Both mode: Henad's answer, plus the co-host's addition or own take when
+    // she had one (she skips when there is nothing useful to add).
+    const duo = data.hosts
+      .map((entry) => {
+        const one = normalizeAskResult(entry, "");
+        if (!one || !one.text) return null;
+        return {
+          ...one,
+          hostId: entry.host_id === "cohost" ? "cohost" : "henad",
+          modelId: entry.capped ? "" : String(entry.model_id || ""),
+          capped: Boolean(entry.capped),
+          mode: entry.mode === "add" || entry.mode === "take" ? entry.mode : "",
+        };
+      })
+      .filter(Boolean);
+    if (duo.length) return { ...duo[0], duo };
+  }
+  return null;
+}
+
 function normalizeAskResult(result, facts) {
   rememberVoiceBudget(result);
   const text = result && typeof result.text === "string" ? result.text.trim() : "";
@@ -1736,6 +1784,10 @@ async function askLive(question, options) {
         // Reminders, images and similar asks still come back as plain JSON.
         const data = await response.json();
         if (data && typeof data.thread_id === "string" && data.thread_id.trim()) currentThreadId = data.thread_id.trim();
+        // Dual / Both JSON still has a lead `text`. Handle those shapes before
+        // treating the body as a single-host reply, or Nous never gets spoken.
+        const duoOrDual = await duoOrDualFromJson(data);
+        if (duoOrDual) return duoOrDual;
         const normalized = normalizeAskResult(data, facts);
         if (normalized) return normalized;
       }
@@ -1754,33 +1806,10 @@ async function askLive(question, options) {
       currentThreadId = agentResult.thread_id.trim();
       void refreshRemoteChatHistory();
     }
-    if (agentResult && agentResult.dual && window.henadDual) {
-      if (removePendingReply) removePendingReply();
-      await window.henadDual.renderAll(agentResult.dual);
-      clearNotice();
-      const synth = agentResult.dual.synthesis;
-      return { streamed: true, text: (synth && synth.answer) || String(agentResult.text || ""), spoken: null };
-    }
+    const duoOrDual = await duoOrDualFromJson(agentResult);
+    if (duoOrDual) return duoOrDual;
     if (agentResult && agentResult.dual_notice && window.henadDual) {
       window.henadDual.createView().handle({ stage: "dual_notice", notice: agentResult.dual_notice });
-    }
-    if (agentResult && Array.isArray(agentResult.hosts) && agentResult.hosts.length) {
-      // Both mode: Henad's answer, plus the co-host's addition or own take when
-      // she had one (she skips when there is nothing useful to add).
-      const duo = agentResult.hosts
-        .map((entry) => {
-          const one = normalizeAskResult(entry, "");
-          if (!one || !one.text) return null;
-          return {
-            ...one,
-            hostId: entry.host_id === "cohost" ? "cohost" : "henad",
-            modelId: entry.capped ? "" : String(entry.model_id || ""),
-            capped: Boolean(entry.capped),
-            mode: entry.mode === "add" || entry.mode === "take" ? entry.mode : "",
-          };
-        })
-        .filter(Boolean);
-      if (duo.length) return { ...duo[0], duo };
     }
     const normalized = normalizeAskResult(agentResult, facts);
     if (normalized) {
@@ -8286,6 +8315,7 @@ function afterSignIn(account) {
   updateGuestBanner();
   state.account = account;
   localStorage.setItem(HAS_ACCOUNT_KEY, "1");
+  clearOwnerChatLimit();
   refreshAuthModal();
   if (account.role === "owner" && account.auth !== "local" && account.mfa !== "ok") {
     setAuthView("gate");

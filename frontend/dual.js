@@ -549,7 +549,7 @@
       if (answer && ((chosen && chosen.voice) || String(answer).length <= 400)) {
         lines.push({ host: "henad", text: answer });
       }
-      if (lines.length) window.henadSpeakHosts(lines);
+      if (lines.length) view.spoken = window.henadSpeakHosts(lines);
     }
     return view;
   }
