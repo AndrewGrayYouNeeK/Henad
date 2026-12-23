@@ -94,13 +94,13 @@ voice:
   # playful reply is the skit, then voice locks. true brings back barks, then skit, then lock.
   degraded_barks: false
   model_id: eleven_flash_v2_5
-  # Crisp and quick, still Andrew: high stability + similarity, no style
-  # exaggeration, speaker boost on, 15% faster, and the player adds 8% more.
+  # Clear and relaxed for Henad and Nous: high stability + similarity, no style
+  # exaggeration, speaker boost on, synthesis at 0.95, and the player stays at 1.0.
   stability: 0.75
   similarity_boost: 0.9
   style: 0
   use_speaker_boost: true
-  speed: 1.15
+  speed: 0.95
   apply_text_normalization: "on"
   free_chars: 5000
   global_base_pool: 1250000

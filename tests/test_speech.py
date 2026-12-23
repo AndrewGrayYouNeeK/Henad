@@ -78,6 +78,9 @@ def test_cache_key_changes_when_settings_or_model_change() -> None:
     original = _cache_digest(cfg, "Hello.")
     other = load_voice_config({"voice": {"stability": 0.2}})
     assert _cache_digest(other, "Hello.") != original
+    slower = load_voice_config({"voice": {"speed": 0.95}})
+    faster = load_voice_config({"voice": {"speed": 1.15}})
+    assert _cache_digest(slower, "Hello.") != _cache_digest(faster, "Hello.")
     renamed = load_voice_config({"voice": {"model_id": "eleven_turbo_v2"}})
     assert _cache_digest(renamed, "Hello.") != original
 
@@ -90,7 +93,7 @@ def test_config_yaml_uses_the_stable_voice_settings() -> None:
     assert cfg.settings.similarity_boost == 0.9
     assert cfg.settings.style == 0.0
     assert cfg.settings.use_speaker_boost is True
-    assert cfg.settings.speed == 1.15
+    assert cfg.settings.speed == 0.95
 
 
 def test_synthesis_sends_settings_and_joins_chunks(
@@ -158,7 +161,7 @@ def test_synthesis_sends_settings_and_joins_chunks(
         "similarity_boost": 0.9,
         "style": 0.0,
         "use_speaker_boost": True,
-        "speed": 1.15,
+        "speed": 0.95,
     }
     assert "previous_request_ids" not in first
     assert len(captured) > 1

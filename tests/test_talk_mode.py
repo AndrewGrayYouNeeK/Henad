@@ -18,6 +18,14 @@ def _talk_section(source: str) -> str:
     return source[start:end]
 
 
+def test_talk_playback_rate_stays_at_natural_speed() -> None:
+    source = APP_JS.read_text(encoding="utf-8")
+    assert "const TALK_PLAYBACK_RATE = 1.0;" in source
+    assert "playbackRate: TALK_PLAYBACK_RATE" in source
+    assert "audio.playbackRate = TALK_PLAYBACK_RATE;" in source
+    assert "audio.defaultPlaybackRate = TALK_PLAYBACK_RATE;" in source
+
+
 def test_talk_mode_keeps_playback_from_hanging() -> None:
     section = _talk_section(APP_JS.read_text(encoding="utf-8"))
     assert "function waitForTalkPlayback" in section

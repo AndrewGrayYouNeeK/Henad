@@ -68,7 +68,7 @@ def test_changed_assets_are_cache_busted():
     for asset in ("app.js?v=guest-1", "dual.js?v=guest-1", "landing-home.css?v=home-6"):
         assert asset in html
     assert "duo.css?v=order-1" in html
-    assert "app.js?v=guest-1-voice" in html
+    assert "app.js?v=guest-1-slow" in html
     assert "dual.js?v=guest-1-voice" in html
 
 

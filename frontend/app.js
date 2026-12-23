@@ -3439,8 +3439,8 @@ function armTalkForPhone() {
   showTalkStartOverlay();
 }
 
-// Henad talks a touch faster than the raw clip; pitch stays put.
-const TALK_PLAYBACK_RATE = 1.08;
+// Play host clips at the synthesized pace; pitch stays put.
+const TALK_PLAYBACK_RATE = 1.0;
 
 /* One audio queue for both hosts: one clip at a time, and the mic plus speech
    recognition are muted for as long as any host is playing (talk-queue.js). */
