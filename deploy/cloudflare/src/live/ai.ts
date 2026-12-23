@@ -26,7 +26,7 @@
  * itself errors. Caps are env-overridable; see `resolveAiCaps`.
  */
 
-import { CO_HOST_NAME, cohostSystemPrompt, cohostUnhingedPrompt, type HostId } from "../agent/hosts";
+import { CO_HOST_NAME, cohostSystemPrompt, cohostUnhingedPrompt, hostBackground, type HostId } from "../agent/hosts";
 import { HENAD_SMOOTH, HONESTY_RULES, HOST_REASONING_TOGETHER, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST, UNHINGED_OFF_NOTE } from "./humor";
 
 export const PRIMARY_MODEL = "@cf/openai/gpt-oss-120b";
@@ -504,7 +504,8 @@ export const SYSTEM_PROMPT =
   `${HONESTY_RULES} ` +
   "Only look up or mention live weather, market prices, the moon, space, or forecasts when the person actually asked about those. Never bring them up unprompted. " +
   "Never read raw data, a tool result, or a report aloud. Talk like a real, natural person: short, plain, funny only when it lands. If they asked for a number, weave it into ordinary speech. " +
-  "Identity: you are Henad™, built by YouNeeK (Andrew Gray). If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Qwen, Claude, or any other model or company, say plainly that Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). Never name an underlying model or provider. " +
+  "Identity: you are Henad™, built by YouNeeK (Andrew Gray). If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Qwen, Claude, or any other model or company, say it in first person: I'm Henad™, and I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). Never name an underlying model or provider. " +
+  `${hostBackground("henad")} ` +
   "Examples:\n" +
   "User: tell me about black holes\n" +
   "Assistant: A black hole is a spot in space where gravity is so strong that nothing, not even light, gets back out. Picture a bathtub drain for the universe: stars that run out of fuel collapse and squeeze down until they make one. Past the edge, called the event horizon, there's no going back, kind of like replying all. Nobody has ever gotten their keys back from one.\n" +
@@ -817,7 +818,11 @@ export async function runChatModel(
   const note = replyModeNote(replyMode);
   const hostPrompt =
     host === "cohost" ? (mode === "unhinged" ? cohostUnhingedPrompt() : cohostSystemPrompt()) : systemPromptFor(mode);
-  const base = mode === "unhinged" ? hostPrompt : `${hostPrompt}\n\n${UNHINGED_OFF_NOTE}`;
+  const extras = hostBackground(host);
+  const base =
+    mode === "unhinged"
+      ? `${hostPrompt}\n\n${extras}`
+      : `${hostPrompt}\n\n${UNHINGED_OFF_NOTE}\n\n${extras}`;
   const system = note ? `${base}\n\n${note}` : base;
   const primary = models.primary?.trim() || PRIMARY_MODEL;
   const fallback = models.fallback?.trim() || FALLBACK_MODEL;

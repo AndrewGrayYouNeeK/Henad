@@ -18,7 +18,7 @@
  * sanitizing, creator-answer and safety checks in agent/loop.ts.
  */
 
-import { NOUS_PRONOUN_LINE, type HostId } from "../agent/hosts";
+import { NOUS_PRONOUN_LINE, hostBackground, type HostId } from "../agent/hosts";
 import { NOUS_TRAINING_SYSTEM_PROMPT, TRAINING_SYSTEM_PROMPT } from "../owner/trainingPrompt";
 import { extractModelText, tokensFromText, usageNeurons, type AiLike } from "./ai";
 import { UNHINGED_OFF_NOTE } from "./humor";
@@ -137,7 +137,7 @@ export function loraSystemPrompt(host: HostId, context: string[] = []): string {
   const extra = context.map((part) => (part || "").trim()).filter(Boolean);
   // Henad's training persona never names Nous's pronouns; the adapter path gets the same line as the main prompts.
   // LoRA only runs in normal mode. History can still hold unhinged turns.
-  return [loraPersonaPrompt(host), NOUS_PRONOUN_LINE, UNHINGED_OFF_NOTE, ...extra].join("\n\n");
+  return [loraPersonaPrompt(host), NOUS_PRONOUN_LINE, UNHINGED_OFF_NOTE, hostBackground(host), ...extra].join("\n\n");
 }
 
 /**

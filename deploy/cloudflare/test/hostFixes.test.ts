@@ -193,7 +193,7 @@ describe("persona, grammar, bakery copy, fallbacks, and identity", () => {
   });
 
   it("keeps Nous herself after Unhinged is off", async () => {
-    expect(UNHINGED_OFF_NOTE).toContain("Stay yourself: Henad is Henad, Nous is Nous");
+    expect(UNHINGED_OFF_NOTE).toContain("Stay yourself and speak in first person");
     expect(sanitizeAgentAnswer("I'm Henad, and the loan can wait.", "cohost")).toBe("I'm Nous, and the loan can wait.");
     const systems: string[] = [];
     const ai = {

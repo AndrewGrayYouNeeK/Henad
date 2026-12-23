@@ -4,7 +4,7 @@
  * work. Neither is the smart one. No model names, no random jokes.
  */
 
-import { CO_HOST_NAME, NOUS_PRONOUN_LINE, hostIdentityInstruction, type HostId } from "../agent/hosts";
+import { CO_HOST_NAME, NOUS_PRONOUN_LINE, hostBackground, hostIdentityInstruction, type HostId } from "../agent/hosts";
 import { HENAD_SMOOTH_SHORT, HONESTY_RULES_SHORT, HOST_REASONING_SHORT, HOST_REASONING_TOGETHER, NOUS_DARK_HUMOR, NOUS_DARK_HUMOR_SHORT, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST, UNHINGED_OFF_NOTE } from "../live/humor";
 import type { ChatMode } from "../live/ai";
 import type { DualMode, Target } from "./protocol";
@@ -78,6 +78,7 @@ export function dualSystemPrompt(
     nousHumor +
     together +
     `${hostIdentityInstruction(host)} ` +
+    `${hostBackground(host)} ` +
     HARD_LIMITS +
     ` ${NOUS_PRONOUN_LINE}` +
     unhinged +

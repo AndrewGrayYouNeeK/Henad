@@ -18,6 +18,7 @@ import {
   type AiLike,
   type D1Like,
 } from "../live/ai";
+import { hostBackground } from "../agent/hosts";
 import { UNHINGED_OFF_NOTE } from "../live/humor";
 import { todayNote } from "../agent/loop";
 
@@ -47,7 +48,7 @@ export type ModelLabEnv = {
 
 export function labSystemPrompt(now = new Date()): string {
   return (
-    `${systemPromptFor("normal")}\n\n${UNHINGED_OFF_NOTE}\n\n${todayNote(now)}\n\n` +
+    `${systemPromptFor("normal")}\n\n${UNHINGED_OFF_NOTE}\n\n${hostBackground("henad")}\n\n${todayNote(now)}\n\n` +
     "This is a side-by-side model test. Answer as Henad in your usual voice. " +
     "Do not call tools, and do not emit tool JSON. " +
     "Only mention weather, prices, the moon, or space if the person asked about those."

@@ -261,7 +261,7 @@ export function enforceCreatorAnswer(
     .replace(/[\u201c\u201d]/g, '"')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u00a0\u202f]/g, " ");
-  // "is owned by" (third person) or "am owned by" (the co-host speaking for herself).
+  // "is owned by" or first-person "am owned by" both count as the canonical creator line.
   const canonical = ["is", "am"].some((verb) =>
     folded.includes(`created by and ${verb} owned by ${CREATOR_TITLE} (pronounced "unique")`),
   );

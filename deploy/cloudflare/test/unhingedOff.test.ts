@@ -30,7 +30,8 @@ describe("turning Unhinged off", () => {
     await runChatModel(ai, "hi", "unhinged");
     expect(seen[0]).toContain(SYSTEM_PROMPT);
     expect(seen[0]).toContain(UNHINGED_OFF_NOTE);
-    expect(seen[1]).toBe(UNHINGED_PROMPT);
+    expect(seen[1]?.startsWith(UNHINGED_PROMPT)).toBe(true);
+    expect(seen[1]).toContain("Skip In The Record YNK");
     expect(loraSystemPrompt("henad")).toContain(UNHINGED_OFF_NOTE);
     expect(loraSystemPrompt("cohost")).toContain(UNHINGED_OFF_NOTE);
   });

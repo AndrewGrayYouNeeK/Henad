@@ -105,7 +105,7 @@ describe("two hosts", () => {
     expect(fixed).toContain(
       `I'm ${CO_HOST_NAME}, Henad's co-host. I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique")`,
     );
-    expect(enforceCreatorAnswer("who made you?", "OpenAI made me.")).toContain("Henad™ was created by");
+    expect(enforceCreatorAnswer("who made you?", "OpenAI made me.")).toContain("I was created by and am owned by");
   });
 
   it("runs the co-host turn on her model with chat-completions inputs", async () => {
@@ -271,7 +271,7 @@ describe("creator line never names the underlying model", () => {
     const { henadCreatorAnswer, cohostCreatorAnswer } = await import("../src/agent/hosts");
     const { CREATOR_ANSWER } = await import("../src/agent/safety");
     expect(CREATOR_ANSWER).toBe(
-      'Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique").',
+      'I\'m Henad™. I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique").',
     );
     expect(henadCreatorAnswer("@cf/meta/llama-3.1-8b-instruct-fp8-fast")).toBe(CREATOR_ANSWER);
     expect(henadCreatorAnswer("@cf/openai/gpt-oss-120b")).toBe(CREATOR_ANSWER);

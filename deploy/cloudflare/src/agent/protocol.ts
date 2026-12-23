@@ -8,7 +8,7 @@
  * Parsing tolerates code fences, prose wrappers, and nested brace JSON.
  */
 
-import { CO_HOST_NAME, type HostId } from "./hosts";
+import { CO_HOST_NAME, stripSpeakerLabel, type HostId } from "./hosts";
 import { extractModelText, stripLeadingPlanning } from "../live/ai";
 import { stripJokeLabels } from "../live/humor";
 
@@ -443,6 +443,7 @@ export function sanitizeAgentAnswer(text: string, host: HostId = "henad"): strin
     value = value.replace(/\b(I'm|I am|I’m|my name is|call me|this is)\s+Henad\b/gi, `$1 ${CO_HOST_NAME}`);
   }
   value = stripJokeLabels(value);
+  value = stripSpeakerLabel(value, host === "cohost" ? undefined : "henad");
   return stripLeadingPlanning(tidyAnswerWhitespace(value));
 }
 

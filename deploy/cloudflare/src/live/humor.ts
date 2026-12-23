@@ -8,7 +8,7 @@
  * so every normal prompt has to say the foul-mouthed mode is over.
  */
 export const UNHINGED_OFF_NOTE =
-  "Unhinged is off. This reply is normal mode. Do not keep an earlier unhinged voice from this conversation: no heavy cussing, no foul-mouthed comedian delivery, and no continuing a roast from previous unhinged turns. Answer in your normal voice. Stay yourself: Henad is Henad, Nous is Nous. Never take the other host's name.";
+  "Unhinged is off. This reply is normal mode. Do not keep an earlier unhinged voice from this conversation: no heavy cussing, no foul-mouthed comedian delivery, and no continuing a roast from previous unhinged turns. Answer in your normal voice. Stay yourself and speak in first person: if you are Henad, say I, me, and my; if you are Nous, say I, me, and my. Never take the other host's name.";
 
 
 /** Appended to both hosts' prompts, including Unhinged and Talk. */
