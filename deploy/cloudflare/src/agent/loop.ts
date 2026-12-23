@@ -55,7 +55,7 @@ import {
 } from "./hosts";
 import { KNOWLEDGE_NOTE, collectSources, isKnowledgeTool, needsFactLookup, wantsRecent } from "./knowledge";
 import { checkInput, checkOutput, enforceCreatorAnswer } from "./safety";
-import { HONESTY_RULES, scrubTrainingTalk } from "../live/humor";
+import { HONESTY_RULES, UNHINGED_OFF_NOTE, scrubTrainingTalk } from "../live/humor";
 import { HENAD_UNHINGED_GILLIS_STYLE } from "../live/unhingedStyle";
 import {
   buildArtifacts,
@@ -278,7 +278,8 @@ export function agentSystemPrompt(
   const comedian = mode === "unhinged" && host === "henad" ? "\n\n" + HENAD_UNHINGED_GILLIS_STYLE : "";
   // Henad's Unhinged prompt does not carry the co-host note, so the pronoun line rides after it.
   const nousPronoun = mode === "unhinged" && host === "henad" ? "\n\n" + NOUS_PRONOUN_LINE : "";
-  const base = hostBasePrompt(mode, host) + honesty + comedian + nousPronoun;
+  const unhingedOff = mode === "unhinged" ? "" : "\n\n" + UNHINGED_OFF_NOTE;
+  const base = hostBasePrompt(mode, host) + honesty + comedian + nousPronoun + unhingedOff;
   const style = understandingStyleFor(host);
   const memory =
     typeof memoryPrompt === "string" && memoryPrompt.trim()

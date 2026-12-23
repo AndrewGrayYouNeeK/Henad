@@ -204,7 +204,9 @@ describe("AI quota", () => {
     };
     await runChatModel(ai, "hi");
     await runChatModel(ai, "hi", "unhinged");
-    expect(seen).toEqual([SYSTEM_PROMPT, UNHINGED_PROMPT]);
+    expect(seen[0]).toContain(SYSTEM_PROMPT);
+    expect(seen[0]).toContain("Unhinged is off");
+    expect(seen[1]).toBe(UNHINGED_PROMPT);
     const prompts: string[] = [];
     const temperatures: unknown[] = [];
     const rewriting = {

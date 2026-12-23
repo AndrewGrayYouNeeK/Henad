@@ -1,25 +1,26 @@
 /**
- * Owner-only training-example collector for the Henad LoRA.
+ * Owner-only training-example collector for the Henad and Nous LoRAs.
  *
  * Every route needs a D1 session with role=owner AND a fresh second factor
  * (session.owner), except the export, which also accepts a read-only bearer
  * token (HENAD_TRAINING_EXPORT_TOKEN) for the weekly GitHub backup.
  *
  *   GET    /owner/training/status           {owner: true, counts}
- *   GET    /owner/training/examples?label=good|rejected|all
- *   POST   /owner/training/examples         {messages, source, tags?, label?, pair_id?}
+ *   GET    /owner/training/examples?label=good|rejected|all&host=henad|nous|all
+ *   POST   /owner/training/examples         {messages, source, tags?, label?, pair_id?, host?}
  *   PUT    /owner/training/examples/:id     {messages?, tags?}
  *   DELETE /owner/training/examples/:id
- *   GET    /owner/training/export?label=good|rejected   (JSONL download)
+ *   GET    /owner/training/export?label=good|rejected&host=henad|nous   (JSONL download)
  *
- * Good examples export in the same chat format as training/henad_chat.jsonl.
+ * Good examples export in the same chat format as training/henad_chat.jsonl
+ * or training/nous_chat.jsonl, each with that host's system prompt.
  * Rejected ("That was bad") examples export separately and are never mixed in.
  */
 
 import type { D1Like } from "../live/ai";
 import { resolveSession } from "../auth/session";
 import { json } from "../auth/util";
-import { TRAINING_SYSTEM_PROMPT } from "./trainingPrompt";
+import { trainingHostFrom, trainingPromptFor, type TrainingHost } from "./trainingPrompt";
 
 export type TrainingEnv = {
   WORKSPACES_DB?: D1Like;
@@ -39,6 +40,7 @@ export type TrainingExample = {
   label: Label;
   tags: string[];
   pair_id: string | null;
+  host: TrainingHost;
   created_at: string;
   updated_at: string;
 };
@@ -112,6 +114,7 @@ function parseRow(row: Record<string, unknown>): TrainingExample | null {
       label: row.label === "rejected" ? "rejected" : "good",
       tags: Array.isArray(tags) ? tags : [],
       pair_id: typeof row.pair_id === "string" && row.pair_id ? row.pair_id : null,
+      host: trainingHostFrom(row.host),
       created_at: String(row.created_at || ""),
       updated_at: String(row.updated_at || ""),
     };
@@ -124,12 +127,23 @@ function labelFilter(value: string | null): Label | "all" {
   return value === "good" || value === "rejected" ? value : "all";
 }
 
-export async function listExamples(db: D1Like, label: Label | "all"): Promise<TrainingExample[]> {
-  const sql =
-    label === "all"
-      ? "SELECT * FROM training_examples ORDER BY created_at DESC LIMIT ?"
-      : "SELECT * FROM training_examples WHERE label = ? ORDER BY created_at DESC LIMIT ?";
-  const result = label === "all" ? await db.prepare(sql).bind(MAX_EXAMPLES).all() : await db.prepare(sql).bind(label, MAX_EXAMPLES).all();
+function hostFilter(value: string | null): TrainingHost | "all" {
+  return value === "henad" || value === "nous" ? value : "all";
+}
+
+export async function listExamples(db: D1Like, label: Label | "all", host: TrainingHost | "all" = "all"): Promise<TrainingExample[]> {
+  const clauses: string[] = [];
+  const binds: unknown[] = [];
+  if (label !== "all") {
+    clauses.push("label = ?");
+    binds.push(label);
+  }
+  if (host !== "all") {
+    clauses.push("host = ?");
+    binds.push(host);
+  }
+  const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
+  const result = await db.prepare(`SELECT * FROM training_examples${where} ORDER BY created_at DESC LIMIT ?`).bind(...binds, MAX_EXAMPLES).all();
   return (result.results || []).map(parseRow).filter((row): row is TrainingExample => row !== null);
 }
 
@@ -151,7 +165,7 @@ async function getExample(db: D1Like, id: string): Promise<TrainingExample | nul
 
 export async function createExample(
   db: D1Like,
-  body: { messages?: unknown; source?: unknown; tags?: unknown; label?: unknown; pair_id?: unknown },
+  body: { messages?: unknown; source?: unknown; tags?: unknown; label?: unknown; pair_id?: unknown; host?: unknown },
   now = new Date(),
 ): Promise<{ ok: true; example: TrainingExample } | { ok: false; detail: string; status: number }> {
   const checked = validateMessages(body.messages);
@@ -160,6 +174,7 @@ export async function createExample(
   // A thumbs-down is always rejected; everything else is good unless asked.
   const label: Label = source === "bad" || body.label === "rejected" ? "rejected" : "good";
   const tags = normalizeTags(body.tags);
+  const host = trainingHostFrom(body.host);
   const { total } = await countExamples(db);
   if (total >= MAX_EXAMPLES) return { ok: false, detail: "The example list is full. Export and delete some first.", status: 409 };
   const id = crypto.randomUUID();
@@ -171,9 +186,9 @@ export async function createExample(
   }
   await db
     .prepare(
-      "INSERT INTO training_examples (id, messages, source, label, tags, pair_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO training_examples (id, messages, source, label, tags, pair_id, host, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(id, JSON.stringify(checked.messages), source, label, JSON.stringify(tags), pairId, stamp, stamp)
+    .bind(id, JSON.stringify(checked.messages), source, label, JSON.stringify(tags), pairId, host, stamp, stamp)
     .run();
   // Link a fix and the bad answer it replaces both ways.
   if (pairId) {
@@ -212,14 +227,14 @@ export async function deleteExample(db: D1Like, id: string): Promise<boolean> {
   return Number(result.meta?.changes || 0) > 0;
 }
 
-/** One JSON object per line, oldest first, same chat format as training/henad_chat.jsonl. */
-export function toJsonl(examples: TrainingExample[], label: Label): string {
+/** One JSON object per line, oldest first, same chat format as the host's jsonl file. */
+export function toJsonl(examples: TrainingExample[], label: Label, host: TrainingHost | "all" = "all"): string {
   const rows = examples
-    .filter((example) => example.label === label)
+    .filter((example) => example.label === label && (host === "all" || example.host === host))
     .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
     .map((example) => {
-      const messages = [{ role: "system", content: TRAINING_SYSTEM_PROMPT }, ...example.messages];
-      const line: Record<string, unknown> = { messages };
+      const messages = [{ role: "system", content: trainingPromptFor(example.host) }, ...example.messages];
+      const line: Record<string, unknown> = { messages, host: example.host };
       if (label === "rejected") line.label = "rejected";
       line.id = example.id;
       if (example.tags.length) line.tags = example.tags;
@@ -281,8 +296,10 @@ export async function handleTrainingRoute(request: Request, env: TrainingEnv): P
 
   if (isExport) {
     const label: Label = url.searchParams.get("label") === "rejected" ? "rejected" : "good";
-    const body = toJsonl(await listExamples(db, label), label);
-    const name = label === "rejected" ? "rejected.jsonl" : "examples.jsonl";
+    const host = hostFilter(url.searchParams.get("host"));
+    const body = toJsonl(await listExamples(db, label, host), label, host);
+    const hostBit = host === "all" ? "" : `-${host}`;
+    const name = label === "rejected" ? `rejected${hostBit}.jsonl` : `examples${hostBit}.jsonl`;
     return new Response(body, {
       headers: {
         "Content-Type": "application/x-ndjson; charset=utf-8",
@@ -299,7 +316,8 @@ export async function handleTrainingRoute(request: Request, env: TrainingEnv): P
   if (path === "examples") {
     if (request.method === "GET") {
       const label = labelFilter(url.searchParams.get("label"));
-      const [examples, counts] = await Promise.all([listExamples(db, label), countExamples(db)]);
+      const host = hostFilter(url.searchParams.get("host"));
+      const [examples, counts] = await Promise.all([listExamples(db, label, host), countExamples(db)]);
       return json({ examples, counts });
     }
     if (request.method === "POST") {

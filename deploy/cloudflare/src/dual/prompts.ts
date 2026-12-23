@@ -5,7 +5,7 @@
  */
 
 import { CO_HOST_NAME, NOUS_PRONOUN_LINE, hostIdentityInstruction, type HostId } from "../agent/hosts";
-import { HENAD_SMOOTH_SHORT, HONESTY_RULES_SHORT, HOST_REASONING_SHORT, HOST_REASONING_TOGETHER, NOUS_DARK_HUMOR, NOUS_DARK_HUMOR_SHORT, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST } from "../live/humor";
+import { HENAD_SMOOTH_SHORT, HONESTY_RULES_SHORT, HOST_REASONING_SHORT, HOST_REASONING_TOGETHER, NOUS_DARK_HUMOR, NOUS_DARK_HUMOR_SHORT, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST, UNHINGED_OFF_NOTE } from "../live/humor";
 import type { ChatMode } from "../live/ai";
 import type { DualMode, Target } from "./protocol";
 import type { DualPreset } from "./presets";
@@ -64,7 +64,9 @@ export function dualSystemPrompt(
   const name = host === "cohost" ? `${CO_HOST_NAME} (she/her)` : "Henad™ (he/him)";
   const other = hostLabel(otherHost(host));
   const unhinged =
-    chatMode === "unhinged" ? ` Unhinged is on: cuss freely. ${UNHINGED_HOST_ROAST} Stay correct.` : "";
+    chatMode === "unhinged"
+      ? ` Unhinged is on: cuss freely. ${UNHINGED_HOST_ROAST} Stay correct.`
+      : ` ${UNHINGED_OFF_NOTE}`;
   const nousHumor = host === "cohost" ? ` ${NOUS_DARK_HUMOR} ` : "";
   const together = ` ${HOST_REASONING_TOGETHER} `;
   return (

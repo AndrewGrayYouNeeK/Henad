@@ -2191,8 +2191,8 @@ function finishHostCard(card, reply) {
     for (const [label, action] of reply.actions) actions.append(makeButton(label, action));
   }
   if (window.henadAbilities) window.henadAbilities.decorateReply(card, text);
-  // Owner training buttons only collect Henad's answers.
-  if (card.dataset.host === "henad" && window.henadTraining) window.henadTraining.decorateReply(card, text);
+  // Owner training buttons collect each host's own answers.
+  if (window.henadTraining) window.henadTraining.decorateReply(card, text);
 }
 
 function duoRow() {

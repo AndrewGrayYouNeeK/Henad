@@ -27,7 +27,7 @@
  */
 
 import { CO_HOST_NAME } from "../agent/hosts";
-import { HENAD_SMOOTH, HONESTY_RULES, HOST_REASONING_TOGETHER, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST } from "./humor";
+import { HENAD_SMOOTH, HONESTY_RULES, HOST_REASONING_TOGETHER, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST, UNHINGED_OFF_NOTE } from "./humor";
 
 export const PRIMARY_MODEL = "@cf/openai/gpt-oss-120b";
 export const FALLBACK_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
@@ -792,7 +792,8 @@ export async function runChatModel(
   const clean = sanitizeQuestion(question);
   const content = userContent(clean, facts, mode);
   const note = replyModeNote(replyMode);
-  const system = note ? `${systemPromptFor(mode)}\n\n${note}` : systemPromptFor(mode);
+  const base = mode === "unhinged" ? systemPromptFor(mode) : `${systemPromptFor(mode)}\n\n${UNHINGED_OFF_NOTE}`;
+  const system = note ? `${base}\n\n${note}` : base;
   const primary = models.primary?.trim() || PRIMARY_MODEL;
   const fallback = models.fallback?.trim() || FALLBACK_MODEL;
   try {
