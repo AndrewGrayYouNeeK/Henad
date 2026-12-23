@@ -193,8 +193,8 @@ def test_unhinged_is_off_by_default_and_never_restored() -> None:
     assert 'aria-checked="false"' in toggle
     # Turning the switch off must send normal mode on the next typed, Talk, and Both turn.
     assert 'unhingedOn = mode === "unhinged";' in source
-    assert 'mode: chatMode()' in source
-    assert 'payload.talk = true;' in source
+    assert "mode: chatMode()" in source
+    assert "payload.talk = true;" in source
 
 
 def test_owner_training_collects_nous_as_well_as_henad() -> None:
