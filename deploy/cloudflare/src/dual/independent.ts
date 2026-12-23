@@ -16,7 +16,7 @@
  * those answers side by side, so they are part of the visible conversation,
  * not a leak. Current-turn answers are never added to the snapshot. They
  * are persisted (by the caller's `persist`) only after BOTH hosts have
- * finished, in fixed host order, so they become history only from the
+ * finished, in the order they finished, so they become history only from the
  * next turn onwards.
  *
  * Both calls are started before either is awaited (parallel). Answers are
@@ -58,7 +58,7 @@ export type IndependentDeps<T> = {
   emit(host: HostId, value: T): Promise<void>;
   /**
    * Saved to the thread/store. Called only after both hosts have settled,
-   * in `INDEPENDENT_HOSTS` order, so current-turn text enters the shared
+   * in the order they finished, so current-turn text enters the shared
    * history only for the next turn.
    */
   persist?(host: HostId, value: T): Promise<void>;
@@ -66,11 +66,12 @@ export type IndependentDeps<T> = {
 
 /**
  * Run both hosts in parallel with no shared current-turn state.
- * Returns the answers in fixed host order (henad, then cohost), omitting
- * hosts that failed or returned null.
+ * Returns the answers in the order they finished, omitting hosts that
+ * failed or returned null.
  */
 export async function runIndependentTurn<T>(deps: IndependentDeps<T>): Promise<Array<{ host: HostId; value: T }>> {
   const finished = new Map<HostId, T>();
+  const arrived: HostId[] = [];
   // `map` invokes `answer` for both hosts synchronously, before any
   // `await` can let the first finisher's output reach the second call.
   await Promise.all(
@@ -84,10 +85,11 @@ export async function runIndependentTurn<T>(deps: IndependentDeps<T>): Promise<A
       if (value == null) return;
       finished.set(host, value);
       await deps.emit(host, value);
+      arrived.push(host);
     }),
   );
   const out: Array<{ host: HostId; value: T }> = [];
-  for (const host of INDEPENDENT_HOSTS) {
+  for (const host of arrived) {
     const value = finished.get(host);
     if (value === undefined) continue;
     out.push({ host, value });

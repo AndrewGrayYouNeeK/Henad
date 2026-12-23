@@ -385,16 +385,14 @@
         );
       }
       const entry = { host: hostId, text: m.text, cue: m.cue || null };
-      if (hostId === "henad") spoken.unshift(entry);
-      else spoken.push(entry);
+      spoken.push(entry);
       if (m.message_id) spokenById.set(m.message_id, entry);
       const lock = el("div", "dt-lock-row");
       lock.append(el("div", "dt-lock", "Locked once written"), playControl(hostId, m.text, `Play ${hostName(hostId)}'s first take`));
       card.append(lock);
       speakNow(hostId, m.text, card);
-      // Henad on the left, Nous on the right, whichever lands first.
-      if (hostId === "henad") box.prepend(card);
-      else box.append(card);
+      // First takes stay in the order they arrive.
+      box.append(card);
       messageNodes.set(m.message_id, card);
     };
 

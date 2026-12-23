@@ -175,7 +175,7 @@ body.talk-cohost .host-avatar-cohost {
   box-shadow: 0 0 0 1px var(--cohost-accent), 0 0 18px rgba(255, 122, 192, 0.25);
 }
 
-/* iPhone and narrow windows: the two answers stack, Henad on top. */
+/* iPhone and narrow windows: the two answers stack in arrival order. */
 @media (max-width: 720px) {
   .duo-row {
     grid-template-columns: minmax(0, 1fr);

@@ -202,10 +202,47 @@ describe("runDual", () => {
     expect(run.synthesis?.disagree[0]?.henad).toBe("All-in on loan");
     expect(run.synthesis?.disagree[0]?.nous).toBe("$350/$50");
     // Metadata records the real model, only in meta.
-    expect(run.messages[0]!.meta.model_id).toMatch(/qwen|glm/);
+    expect(run.messages.find((m) => m.type === "INITIAL_ANALYSIS")!.meta.model_id).toMatch(/qwen|glm/);
     const pub = publicMessage(run.messages[0]!, false);
     expect(JSON.stringify(pub)).not.toMatch(MODEL_NAME);
     expect(publicMessage(run.messages[0]!, true).meta).toBeDefined();
+  });
+
+  it("emits first takes and later rounds in the order each host finishes", async () => {
+    const h = harness(
+      "debate",
+      {
+        divergences: [0.3, 0.2, 0.1],
+        rounds: { 1: { henad: CHALLENGE_H, cohost: CHALLENGE_N }, 2: { henad: REBUT_H, cohost: REBUT_N } },
+        synthesis: GOOD_SYNTH,
+      },
+      {
+        initial: async (host) => {
+          if (host === "henad") await new Promise((resolve) => setTimeout(resolve, 30));
+          return host === "henad" ? turn(HENAD_FIRST, "@cf/qwen/qwen3.8-27b") : turn(NOUS_FIRST, "@cf/zai-org/glm-4.7-flash");
+        },
+        call: async (who, system, content) => {
+          h.prompts.push({ who, content, system });
+          if (who === "synthesis") return call(GOOD_SYNTH, "@cf/zai-org/glm-4.7-flash");
+          if (who === "henad") await new Promise((resolve) => setTimeout(resolve, 30));
+          const round = content.includes("Cross-examine") || content.includes("stress-test") ? 1 : 2;
+          const text = (round === 1 ? { henad: CHALLENGE_H, cohost: CHALLENGE_N } : { henad: REBUT_H, cohost: REBUT_N })[who]!;
+          return call(text, who === "henad" ? "@cf/qwen/qwen3.8-27b" : "@cf/zai-org/glm-4.7-flash");
+        },
+      },
+    );
+    const run = await runDual(h.deps);
+    const spoken = h.events
+      .filter((event): event is Extract<typeof event, { stage: "message" }> => event.stage === "message")
+      .map((event) => `${event.message.round}:${event.message.speaker}:${event.message.type}`);
+    expect(spoken.filter((line) => line.startsWith("0:"))).toEqual(["0:cohost:INITIAL_ANALYSIS", "0:henad:INITIAL_ANALYSIS"]);
+    expect(spoken.filter((line) => line.startsWith("1:") && line.endsWith(":CHALLENGE"))).toEqual(["1:cohost:CHALLENGE", "1:henad:CHALLENGE"]);
+    expect(run.messages.filter((m) => m.type === "INITIAL_ANALYSIS").map((m) => m.speaker)).toEqual(["cohost", "henad"]);
+    // Later-round prompt transcript stays in host order so the next brief is unchanged.
+    const rebuttal = h.prompts.find((p) => p.who === "henad" && p.content.includes("Now answer"));
+    const discussion = rebuttal?.content.split("The discussion so far:\n")[1] ?? "";
+    expect(discussion.indexOf("Henad™ (challenge)")).toBeGreaterThanOrEqual(0);
+    expect(discussion.indexOf("Henad™ (challenge)")).toBeLessThan(discussion.indexOf("Nous (challenge)"));
   });
 
   it("stops a debate after round 1 when nobody has a major challenge", async () => {

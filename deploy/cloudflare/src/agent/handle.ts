@@ -810,11 +810,13 @@ async function answerAgentChat(
     // Reopened chats show the two first takes and the synthesis.
     if (activeThreadId) {
       try {
-        const first = (host: HostId) => run.messages.find((m) => m.type === "INITIAL_ANALYSIS" && m.speaker === host)?.text;
-        const henadFirst = first("henad");
-        const nousFirst = first("cohost");
-        if (henadFirst) await appendMessage(db, activeThreadId, "assistant", henadFirst);
-        if (nousFirst) await appendMessage(db, activeThreadId, "assistant", `[${CO_HOST_NAME}] ${nousFirst}`);
+        const takes = run.messages.filter((m) => m.type === "INITIAL_ANALYSIS");
+        for (const take of takes) {
+          const text = String(take.text || "").trim();
+          if (!text) continue;
+          const stored = take.speaker === "cohost" ? `[${CO_HOST_NAME}] ${text}` : text;
+          await appendMessage(db, activeThreadId, "assistant", stored);
+        }
         if (run.synthesis) await appendMessage(db, activeThreadId, "assistant", `[Synthesis] ${run.synthesis.answer}`);
       } catch {
         // Ignore persistence failures after a successful answer.
