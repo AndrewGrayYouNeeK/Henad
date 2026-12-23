@@ -10,6 +10,7 @@ import {
   resolveAiCaps,
   resolveChatModels,
   resolveLiteModels,
+  resolveLiteModelsFor,
   type AiLike,
   type AiQuotaEnv,
   type ChatMode,
@@ -426,7 +427,7 @@ async function answerAgentChat(
   }
   // Guests always take the cheapest existing text path (the lite lane);
   // signed-in callers keep their normal models.
-  const models = isGuest && !identity.signedIn ? resolveLiteModels(env) : resolveChatModels(env);
+  const models = isGuest && !identity.signedIn ? resolveLiteModelsFor("henad", env) : resolveChatModels(env);
   const caps = resolveAiCaps(env);
   // Daily caps are per account once signed in (IP only for anonymous calls).
   const ip = capKey(identity, clientIp(request));
@@ -527,18 +528,18 @@ async function answerAgentChat(
   const cohostModels = resolveCohostModels(env);
   const modelsFor = (host: HostId, chat?: { primary: string; fallback: string }): { primary: string; fallback: string } => {
     // Guests stay on the lite lane for every host, whatever the caller picked.
-    const base = isGuest && !identity.signedIn ? resolveLiteModels(env) : (chat ?? (host === "cohost" ? cohostModels : models));
+    const base = isGuest && !identity.signedIn ? resolveLiteModelsFor(host, env) : (chat ?? (host === "cohost" ? cohostModels : models));
     // Fast Talk-mode model per host (set in wrangler.jsonc vars). The host's
     // own chat model is the fallback, or its backup when it is the same model.
     const talkModel = talkTurn ? talkModelFor(host, env) : null;
     return withTalkModel(base, talkModel);
   };
-  // Fast / Expert pace. Both give two-host answers (Henad first in Fast);
-  // a missing pace keeps the caller's host choice exactly as before.
-  // Labs always run as Independent (no Fast relay where Nous reads Henad).
+  // Fast / Expert pace shortens or lengthens the reply. The host picker still
+  // decides who answers. Labs always run as Independent (no Fast relay where
+  // Nous reads Henad).
   const fastMode = !dualLab && replyMode === "fast" && !talkTurn;
   const expertMode = !dualLab && replyMode === "expert" && !talkTurn;
-  const effectiveHostChoice: HostChoice = fastMode || expertMode ? "both" : hostChoice;
+  const effectiveHostChoice: HostChoice = hostChoice;
   const runFor = (
     host: HostId,
     extraSystem?: string,
@@ -580,7 +581,7 @@ async function answerAgentChat(
       owner: identity.owner || identity.ownerAccount,
       caps,
       models: modelsFor(host, chat),
-      liteModels: resolveLiteModels(env),
+      liteModels: resolveLiteModelsFor(host, env),
       memoryPrompt: memoryPromptFor(host),
       host,
       extraSystem,

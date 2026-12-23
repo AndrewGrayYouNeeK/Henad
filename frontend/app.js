@@ -1508,10 +1508,10 @@ function chatMode() {
 
 /* ------------------------------------------------------------ reply pace */
 
-/* Grok-style Fast / Expert switch. Fast: Henad answers first, short, then
- * Nous adds a one-line agreement or her own short answer. Expert: the fuller
- * dual-host path with longer answers. Sent as `reply_mode` on every chat
- * call; the server treats a missing pace as legacy behaviour. */
+/* Grok-style Fast / Expert switch. Fast shortens the selected host's answer;
+ * Both still has Henad first, then Nous. Expert gives the fuller answer for
+ * the selected host. Sent as `reply_mode` on every chat call; the server
+ * treats a missing pace as legacy behaviour. */
 const REPLY_MODE_KEY = "henadReplyMode";
 let replyModeState = "fast";
 try {
@@ -1661,7 +1661,8 @@ function chatHistoryPayload() {
     const bubble = message.querySelector(".bubble");
     const text = bubble ? String(message.dataset.speech || bubble.textContent).trim() : "";
     if (!text || text === "One moment — checking…") continue;
-    history.push({ role, content: text.slice(0, 500) });
+    const tag = role === "assistant" && message.dataset.host === "cohost" ? `[${CO_HOST_NAME}] ` : "";
+    history.push({ role, content: `${tag}${text}`.slice(0, 500) });
   }
   return history;
 }
@@ -1690,8 +1691,7 @@ async function askLive(question, options) {
   const facts = options && typeof options.facts === "string" ? options.facts : "";
   const payload = { question, mode: chatMode(), reply_mode: selectedReplyMode() };
   if (facts) payload.facts = facts;
-  // Rewrites of a local factual reply (Unhinged) stay with Henad alone.
-  if (!facts) payload.host = selectedHost();
+  payload.host = selectedHost();
   if (talkAskPending) {
     // Lets the server use a per-host Talk model when one is configured.
     payload.talk = true;
@@ -1798,7 +1798,7 @@ async function askLive(question, options) {
     // Fall back to the unchanged /live/ask path when the agent route fails.
   }
   try {
-    const livePayload = { question, mode: chatMode(), reply_mode: selectedReplyMode() };
+    const livePayload = { question, mode: chatMode(), reply_mode: selectedReplyMode(), host: selectedHost() };
     if (facts) livePayload.facts = facts;
     const result = await fetchJson("/live/ask", {
       method: "POST",

@@ -132,7 +132,7 @@ export function hostIdentityInstruction(host: HostId): string {
     return (
       `Identity: you are ${CO_HOST_NAME}, built by YouNeeK (Andrew Gray). ` +
       `If asked who made you, what model you are, what you run on, or whether you are some other AI or company's product, ` +
-      `say it in your own warm first-person voice: you are ${CO_HOST_NAME}, and you were created by and are owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). ` +
+      `say it in your own warm first-person voice: I am ${CO_HOST_NAME}, and I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). ` +
       `Never name an underlying model or provider. ${NO_TRAINING_TALK}`
     );
   }
@@ -388,6 +388,8 @@ export function cohostHistoryLine(content: string): string {
   const text = String(content || "").trim();
   const tag = new RegExp(String.raw`^\[${CO_HOST_NAME}\]\s*`, "i");
   if (tag.test(text)) return text.replace(tag, "");
+  const named = new RegExp(String.raw`^${CO_HOST_NAME}\s*:\s*`, "i");
+  if (named.test(text)) return text.replace(named, "");
   return `Henad: ${text}`;
 }
 

@@ -20,6 +20,7 @@ import {
   type D1Like,
   type ReplyMode,
 } from "./ai";
+import { hostChoiceFrom, resolveCohostModels, type HostId } from "../agent/hosts";
 import { enforceCreatorAnswer } from "../agent/safety";
 import { scrubTrainingTalk } from "./humor";
 
@@ -29,6 +30,8 @@ export type LiveEnv = AiQuotaEnv & {
   NEURAL_FORGE_API_TOKEN?: string;
   NEURAL_FORGE_AI_MODEL?: string;
   NEURAL_FORGE_AI_FALLBACK_MODEL?: string;
+  NEURAL_FORGE_COHOST_MODEL?: string;
+  NEURAL_FORGE_COHOST_FALLBACK_MODEL?: string;
 };
 
 
@@ -57,6 +60,11 @@ function replyModeFrom(url: URL, body: Record<string, unknown> | null): ReplyMod
 function factsFrom(url: URL, body: Record<string, unknown> | null): string {
   if (typeof body?.facts === "string") return body.facts;
   return url.searchParams.get("facts") || "";
+}
+
+function hostFrom(url: URL, body: Record<string, unknown> | null): HostId {
+  const choice = hostChoiceFrom(body?.host ?? url.searchParams.get("host"));
+  return choice === "cohost" ? "cohost" : "henad";
 }
 
 async function isOwnerRequest(request: Request, env: LiveEnv): Promise<boolean> {
@@ -91,6 +99,7 @@ async function answerAsk(
   mode: ChatMode = "normal",
   facts = "",
   replyMode: ReplyMode | null = null,
+  host: HostId = "henad",
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -104,7 +113,7 @@ async function answerAsk(
   }
   const session = await resolveSession(request, env.WORKSPACES_DB);
   const owner = session?.owner === true;
-  const models = resolveChatModels(env);
+  const models = host === "cohost" ? resolveCohostModels(env) : resolveChatModels(env);
   const caps = resolveAiCaps(env);
   const ip = capKey(session, clientIp(request));
   const reserved = await tryReserve({
@@ -117,7 +126,7 @@ async function answerAsk(
     return json({ text: reserved.message, capped: true, reason: reserved.reason });
   }
   try {
-    const result = await runChatModel(env.AI, clean, mode, facts, models, replyMode);
+    const result = await runChatModel(env.AI, clean, mode, facts, models, replyMode, host);
     if (result.neurons > caps.reserve) {
       const extra = result.neurons - caps.reserve;
       await addExtraNeurons(env.WORKSPACES_DB, "global", extra);
@@ -132,7 +141,7 @@ async function answerAsk(
     } catch {
       // The reserve already recorded the spend. Keep that voice flag.
     }
-    const text = scrubTrainingTalk(clean, enforceCreatorAnswer(clean, result.text, "henad") || result.text);
+    const text = scrubTrainingTalk(clean, enforceCreatorAnswer(clean, result.text, host) || result.text);
     return json({
       text,
       ...(replyMode ? { reply_mode: replyMode } : {}),
@@ -182,7 +191,7 @@ export async function handleLive(request: Request, env: LiveEnv): Promise<Respon
   }
   if (path === "/live/ask") {
     if (request.method !== "POST" && request.method !== "GET") return json({ error: "Method not allowed." }, 405);
-    return answerAsk(request, env, question, modeFrom(url, body), factsFrom(url, body), replyModeFrom(url, body));
+    return answerAsk(request, env, question, modeFrom(url, body), factsFrom(url, body), replyModeFrom(url, body), hostFrom(url, body));
   }
   return json({ error: "Not found." }, 404);
 }

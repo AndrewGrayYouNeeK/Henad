@@ -22,7 +22,7 @@ import {
   LITE_RESERVE_NEURONS,
   replyModeNote,
   resolveAiCaps,
-  resolveLiteModels,
+  resolveLiteModelsFor,
   resolveChatModels,
   sanitizeQuestion,
   systemPromptFor,
@@ -137,7 +137,7 @@ export type AgentLoopDeps = {
   owner: boolean;
   caps?: AiCaps;
   models?: { primary?: string; fallback?: string };
-  /** Models for the lite lane after the daily allowance (default resolveLiteModels({})). */
+  /** Models for the lite lane after the daily allowance (default resolveLiteModelsFor(host)). */
   liteModels?: { primary?: string; fallback?: string };
   /** Set false to refuse instead of answering on the lite lane after the allowance. */
   allowLite?: boolean;
@@ -1101,7 +1101,7 @@ export async function runAgentTurn(
     const reserved = await reserveOrFail(deps, caps);
     if (reserved.ok && reserved.lite) {
       if (!lite) {
-        const liteModels = resolveLiteModels({});
+        const liteModels = resolveLiteModelsFor(host, {});
         models.primary = deps.liteModels?.primary?.trim() || liteModels.primary;
         models.fallback = deps.liteModels?.fallback?.trim() || liteModels.fallback;
         modelId = models.primary;
@@ -1384,10 +1384,7 @@ export async function runAgentTurn(
         break;
       }
       if (!answer || isDegenerateAnswer(answer) || collectToolCalls(null, answer).length) {
-        answer =
-          mode === "unhinged"
-            ? "Hey. What the hell do you want?"
-            : "Hey. What are we gonna forge today: forecasts, chaos, or both?";
+        answer = "I could not produce an answer right now.";
       }
       break;
     }

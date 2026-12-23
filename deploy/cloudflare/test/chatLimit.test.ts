@@ -7,7 +7,7 @@ vi.mock("../src/auth/session", async () => {
 
 import {
   LIMIT_NOTICE,
-  LITE_MODEL,
+  FALLBACK_MODEL,
   LITE_PER_ACCOUNT_DAILY_REQUESTS,
   PER_IP_DAILY_REQUESTS,
   limitResetsAt,
@@ -193,7 +193,7 @@ describe("daily chat limit", () => {
     expect(first.limitNotice).toBe(LIMIT_NOTICE);
     expect(first.limitResetsAt).toBe("2026-12-01T00:00:00.000Z");
     expect(first.voiceResting).toBe(true);
-    expect(seen.every((model) => model === LITE_MODEL)).toBe(true);
+    expect(seen.every((model) => model === FALLBACK_MODEL)).toBe(true);
 
     const second = await runAgentTurn("what about you", "normal", [], deps);
     expect(second.text).toContain("doing fine");

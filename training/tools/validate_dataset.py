@@ -47,7 +47,7 @@ def resolve_target(arg: str | None) -> tuple[Path, Path, str, str]:
     name = data.name.lower()
     if "nous" in name:
         system = HERE / "system_prompt_nous.txt"
-        creator = 'created by and are owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique")'
+        creator = 'created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique")'
         label = "Nous"
     else:
         system = HERE / "system_prompt.txt"

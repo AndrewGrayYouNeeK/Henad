@@ -132,7 +132,7 @@ describe("/agent/chat reply_mode", () => {
     member();
     const ai = fakeAi();
     const env = { AI: ai, WORKSPACES_DB: new SqliteD1(), NEURAL_FORGE: {} } as unknown as AgentEnv;
-    const body = await ask(env, { reply_mode: "fast" });
+    const body = await ask(env, { reply_mode: "fast", host: "both" });
     expect(body.reply_mode).toBe("fast");
     const hosts = body.hosts as Array<{ host_id: string; mode?: string; text: string }>;
     expect(hosts.map((h) => h.host_id)).toEqual(["henad", "cohost"]);
@@ -144,7 +144,7 @@ describe("/agent/chat reply_mode", () => {
     member();
     const ai = fakeAi();
     const env = { AI: ai, WORKSPACES_DB: new SqliteD1(), NEURAL_FORGE: {} } as unknown as AgentEnv;
-    const body = await ask(env, { reply_mode: "fast", question: "DISAGREE_PLEASE Should I pay off my car loan early?" });
+    const body = await ask(env, { reply_mode: "fast", host: "both", question: "DISAGREE_PLEASE Should I pay off my car loan early?" });
     const hosts = body.hosts as Array<{ host_id: string; mode?: string; text: string }>;
     expect(hosts.map((h) => h.host_id)).toEqual(["henad", "cohost"]);
     expect(hosts[1]).toMatchObject({ mode: "take" });
@@ -155,7 +155,7 @@ describe("/agent/chat reply_mode", () => {
     member();
     const ai = fakeAi();
     const env = { AI: ai, WORKSPACES_DB: new SqliteD1(), NEURAL_FORGE: {} } as unknown as AgentEnv;
-    const expert = await ask(env, { reply_mode: "expert" });
+    const expert = await ask(env, { reply_mode: "expert", host: "both" });
     expect(expert.reply_mode).toBe("expert");
     expect(Array.isArray(expert.hosts)).toBe(true);
     const legacyEnv = { AI: fakeAi(), WORKSPACES_DB: new SqliteD1(), NEURAL_FORGE: {} } as unknown as AgentEnv;
