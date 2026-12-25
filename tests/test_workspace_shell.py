@@ -155,3 +155,45 @@ def test_grok_style_shell_fits_one_screen_with_tools_in_a_drawer() -> None:
     # The Dual Thinking demo card goes to the Tools drawer, not the empty chat.
     assert 'getElementById("panel-right-labs")' in lab
     assert 'id="panel-right-labs"' in panel
+
+
+def test_clean_two_host_layout_contracts() -> None:
+    html = (FRONTEND / "index.html").read_text(encoding="utf-8")
+    duo = (FRONTEND / "duo.css").read_text(encoding="utf-8")
+    dual_css = (FRONTEND / "dual.css").read_text(encoding="utf-8")
+    dual_js = (FRONTEND / "dual.js").read_text(encoding="utf-8")
+    app_js = (FRONTEND / "app.js").read_text(encoding="utf-8")
+    layout_css = (FRONTEND / "layout-grok.css").read_text(encoding="utf-8")
+
+    # Thin top bar: Logo/Home left, Tools / History / Account right.
+    assert 'id="app-topbar"' in html
+    assert 'id="topbar-history-btn"' in html
+    assert 'id="topbar-account-btn"' in html
+    assert ".app-topbar" in layout_css
+
+    # Elevated color-coded current-mode banner above the conversation area.
+    assert 'id="mode-banner"' in html
+    assert "function updateModeBanner" in app_js
+    assert '.mode-banner[data-mode="debate"]' in layout_css
+
+    # Prominent 3-mode segmented pill + tucked Presets popover in the composer.
+    assert 'id="primary-mode-bar"' in html
+    assert 'data-dual-mode="independent"' in html
+    assert 'data-dual-mode="debate"' in html
+    assert 'data-dual-mode="synthesis"' in html
+    assert 'id="presets-menu-btn"' in html
+    assert 'id="presets-popover"' in html
+
+    # Strict two-column desktop grid + center divider; mobile arrival-order stack.
+    assert ".message.duo:not(.solo) .duo-row::before" in duo
+    assert ".message.duo:not(.solo) .duo-row > .host-card.host-henad" in duo
+    assert ".message.duo:not(.solo) .duo-row > .host-card.host-cohost" in duo
+    assert "box.append(card);" in dual_js
+    assert "box.prepend(card);" not in dual_js
+
+    # Challenge progression stepper: First takes -> Challenge rounds -> Final positions.
+    assert "dt-progression" in dual_js
+    assert "dt-progression" in dual_css
+    assert "First takes" in dual_js
+    assert "Challenge rounds" in dual_js
+    assert "Final positions" in dual_js
