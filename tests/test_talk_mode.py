@@ -18,6 +18,14 @@ def _talk_section(source: str) -> str:
     return source[start:end]
 
 
+def test_talk_playback_rate_stays_at_natural_speed() -> None:
+    source = APP_JS.read_text(encoding="utf-8")
+    assert "const TALK_PLAYBACK_RATE = 1.0;" in source
+    assert "playbackRate: TALK_PLAYBACK_RATE" in source
+    assert "audio.playbackRate = TALK_PLAYBACK_RATE;" in source
+    assert "audio.defaultPlaybackRate = TALK_PLAYBACK_RATE;" in source
+
+
 def test_talk_mode_keeps_playback_from_hanging() -> None:
     section = _talk_section(APP_JS.read_text(encoding="utf-8"))
     assert "function waitForTalkPlayback" in section
@@ -252,6 +260,40 @@ def test_daily_limit_notice_shows_once_and_mutes_voice() -> None:
     # Voice stays off for a limited account until the daily reset.
     section = _talk_section(source)
     assert "talk.voiceOff || voiceLimitedNow()" in section
+    # A leftover daily-chat stamp must not mute the unlimited owner, or Talk
+    # and Both/Dual never request /voice/speak after he signs in.
+    limited = source[
+        source.index("function voiceLimitedNow") : source.index(
+            "function rememberChatLimit"
+        )
+    ]
+    assert "isVerifiedOwner()" in limited
+    assert "return false" in limited
+    assert "function clearOwnerChatLimit" in source
+    assert "clearOwnerChatLimit();" in source
+
+
+def test_both_and_dual_json_speak_every_host() -> None:
+    source = APP_JS.read_text(encoding="utf-8")
+    ask = source[
+        source.index("async function askLive") : source.index("function isMultiStepAsk")
+    ]
+    # Streamed Both can still fall back to JSON. Dual/hosts bodies carry a lead
+    # `text`, so they must be handled before the single-host normalize path.
+    assert ask.index("duoOrDualFromJson(data)") < ask.index(
+        "normalizeAskResult(data, facts)"
+    )
+    assert "duoOrDualFromJson(agentResult)" in ask
+    helper = source[
+        source.index("async function duoOrDualFromJson") : source.index(
+            "function normalizeAskResult"
+        )
+    ]
+    assert "data.dual && window.henadDual" in helper
+    assert "Array.isArray(data.hosts)" in helper
+    assert "view.spoken" in helper
+    dual = (APP_JS.parent / "dual.js").read_text(encoding="utf-8")
+    assert "view.spoken = window.henadSpeakHosts(lines);" in dual
 
 
 def test_one_failed_clip_does_not_silence_the_rest_of_a_run() -> None:

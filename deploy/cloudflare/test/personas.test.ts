@@ -63,6 +63,10 @@ describe("Henad smooth persona", () => {
     expect(HENAD_SMOOTH).toContain("never name a model or provider");
     expect(HENAD_SMOOTH).toMatch(/universe and how everything works/i);
     expect(HENAD_SMOOTH).toMatch(/black holes/i);
+    expect(HENAD_SMOOTH).toContain("Everyday life from Henad's side");
+    expect(NOUS_DARK_HUMOR).toContain("everyday life from Nous's side");
+    expect(HENAD_SMOOTH).not.toContain("Everyday life is your home turf");
+    expect(NOUS_DARK_HUMOR).not.toContain("Everyday life is your home turf");
     expect(SYSTEM_PROMPT.toLowerCase()).toContain("only look up or mention live weather");
   });
 });

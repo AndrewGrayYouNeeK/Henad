@@ -8,7 +8,7 @@
  * Parsing tolerates code fences, prose wrappers, and nested brace JSON.
  */
 
-import type { HostId } from "./hosts";
+import { CO_HOST_NAME, stripSpeakerLabel, type HostId } from "./hosts";
 import { extractModelText, stripLeadingPlanning } from "../live/ai";
 import { stripJokeLabels } from "../live/humor";
 
@@ -438,7 +438,12 @@ export function sanitizeAgentAnswer(text: string, host: HostId = "henad"): strin
   value = value.replace(/\bforecast\s+failed\s*:\s*[^\n]*/gi, "");
   // The co-host keeps her own name; only Henad's answers get the old-name rewrite.
   value = host === "cohost" ? value.replace(/\b(?:Real\s+)?Neural\s+Forge\b/gi, "Henad") : sayHenad(value);
+  // After Unhinged, a host must not keep the other host's name.
+  if (host === "cohost") {
+    value = value.replace(/\b(I'm|I am|I’m|my name is|call me|this is)\s+Henad\b/gi, `$1 ${CO_HOST_NAME}`);
+  }
   value = stripJokeLabels(value);
+  value = stripSpeakerLabel(value, host === "cohost" ? undefined : "henad");
   return stripLeadingPlanning(tidyAnswerWhitespace(value));
 }
 

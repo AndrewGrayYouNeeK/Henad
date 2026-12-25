@@ -368,6 +368,7 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
       type === "CHALLENGE" ? "Cross-examination" : type === "REVISION" ? "Working it out" : round >= deps.maxRounds ? "Rebuttal and final positions" : "Rebuttal";
     await deps.emit({ stage: "round", round, label });
 
+    const arrived: Turn[] = [];
     const turns = await Promise.all(
       HOSTS.map(async (host): Promise<Turn | null> => {
         const opp = other(host);
@@ -417,21 +418,23 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
           ...(tail.targets?.length ? { targets: tail.targets } : {}),
           ...(tail.confidence ? { confidence: tail.confidence } : {}),
         });
-        return { host, message, tail };
+        const turn = { host, message, tail };
+        arrived.push(turn);
+        return turn;
       }),
     );
 
     const ok = turns.filter((t): t is Turn => Boolean(t));
     if (ok.length < 2) {
-      for (const turn of ok) await push(turn.message);
+      for (const turn of arrived) await push(turn.message);
       stop = "host_unavailable";
       result.rounds = round;
       break;
     }
-    for (const turn of ok) {
+    // Show later-round replies in the order they finished. Keep the next
+    // round's prompt transcript in host order so how they talk stays the same.
+    for (const turn of arrived) {
       await push(turn.message);
-      latest[turn.host] = turn;
-      exchange.push(`${hostLabel(turn.host)} (${turn.message.type.toLowerCase()}): ${turn.message.text}`);
       if (turn.tail.final) {
         finals[turn.host] = turn.tail.final;
         const finalMessage = makeMessage(turn.host, "FINAL_POSITION", round, cleanProse(turn.tail.final, turn.host, deps.question), turn.message.meta, {
@@ -442,6 +445,12 @@ export async function runDual(deps: DualDeps): Promise<DualRunResult> {
         });
         await push(finalMessage);
       }
+    }
+    for (const host of HOSTS) {
+      const turn = arrived.find((item) => item.host === host);
+      if (!turn) continue;
+      latest[turn.host] = turn;
+      exchange.push(`${hostLabel(turn.host)} (${turn.message.type.toLowerCase()}): ${turn.message.text}`);
     }
     result.rounds = round;
 

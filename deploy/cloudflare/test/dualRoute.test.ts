@@ -166,6 +166,55 @@ describe("/agent/chat dual", () => {
     expect(events.some((e) => e.stage === "main")).toBe(true);
   });
 
+  it("saves Dual Thinking first takes in the order they arrived", async () => {
+    member();
+    const db = new SqliteD1();
+    const ai = {
+      async run(model: string, inputs: Record<string, unknown>) {
+        if (model.includes("bge")) return { data: [[1, 0], [0.8, 0.6]] };
+        if (model.includes("guard")) return { response: "safe" };
+        if (!model.includes("glm") && !model.includes("gemma")) {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+        }
+        const msgs = (inputs.messages ?? inputs.input) as Array<{ role: string; content: string }>;
+        const all = msgs.map((m) => m.content).join("\n");
+        let text = model.includes("glm") || model.includes("gemma")
+          ? "Nous first take: keep a cash cushion, then split the rest."
+          : "Henad later take: pay the loan first, it's a guaranteed 6.9%.";
+        if (all.includes("final synthesis")) {
+          text = JSON.stringify({
+            outcome: "partial",
+            answer: "Get the match, then mostly the loan.",
+            agree: ["Match first"],
+            disagree: [{ point: "Habit money", a: "none", b: "a little" }],
+            evidence: [{ claim: "Debt payoff is risk-free", side: "both", support: "strong" }],
+            confidence: "medium",
+            confidence_why: "Depends on the match",
+            open_questions: [],
+          });
+        } else if (all.includes("Cross-examine") || all.includes("stress-test")) {
+          text = 'You skipped the match. @@{"severity":"major","targets":[{"quote":"loan first","why":"match beats it"}]}';
+        } else if (all.includes("Now answer")) {
+          text = 'Fair, match first. @@{"stance":"revised","final":"Match, then the loan.","change_mind":"no match"}';
+        }
+        return { response: text, usage: { prompt_tokens: 200, completion_tokens: 40 } };
+      },
+    };
+    const env = { AI: ai, WORKSPACES_DB: db, NEURAL_FORGE: {} } as unknown as AgentEnv;
+    const events = await lines(await ask(env, { dual: "synthesis", stream: true }));
+    const firstTakes = events
+      .filter((event) => event.stage === "dual_message")
+      .map((event) => event.message as { type?: string; speaker?: string })
+      .filter((message) => message?.type === "INITIAL_ANALYSIS")
+      .map((message) => message.speaker);
+    expect(firstTakes).toEqual(["cohost", "henad"]);
+    const saved = db.rows("SELECT content FROM chat_messages WHERE role = 'assistant' ORDER BY rowid").map((row) => String(row.content));
+    expect(saved[0]?.startsWith("[Nous] ")).toBe(true);
+    expect(saved[0]).toContain("Nous first take");
+    expect(saved[1]).toContain("Henad later take");
+    expect(saved[1]?.startsWith("[Nous] ")).toBe(false);
+  });
+
   it("shows model metadata to the owner only", async () => {
     member("owner");
     const env = { AI: fakeAi(), WORKSPACES_DB: new SqliteD1(), NEURAL_FORGE: {} } as unknown as AgentEnv;

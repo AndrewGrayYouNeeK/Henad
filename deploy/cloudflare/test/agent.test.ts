@@ -1268,7 +1268,8 @@ describe("agent turn caps and fallback", () => {
     expect(fetched).toBe(false);
     expect(result.toolsUsed).toEqual([]);
     expect(result.text.toLowerCase()).not.toContain("sign in");
-    expect(result.text.toLowerCase()).toContain("forge");
+    expect(result.text).toBe("I could not produce an answer right now.");
+    expect(result.text.toLowerCase()).not.toContain("forge");
   });
 
   it("answers without tools when the model returns plain text for a non-tool question", async () => {

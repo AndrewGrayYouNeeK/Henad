@@ -22,7 +22,7 @@ import {
   LITE_RESERVE_NEURONS,
   replyModeNote,
   resolveAiCaps,
-  resolveLiteModels,
+  resolveLiteModelsFor,
   resolveChatModels,
   sanitizeQuestion,
   systemPromptFor,
@@ -50,12 +50,14 @@ import {
   cohostSystemPrompt,
   cohostUnhingedPrompt,
   henadCohostNote,
+  henadHistoryLine,
+  hostBackground,
   NOUS_PRONOUN_LINE,
   type HostId,
 } from "./hosts";
 import { KNOWLEDGE_NOTE, collectSources, isKnowledgeTool, needsFactLookup, wantsRecent } from "./knowledge";
 import { checkInput, checkOutput, enforceCreatorAnswer } from "./safety";
-import { HONESTY_RULES, scrubTrainingTalk } from "../live/humor";
+import { HONESTY_RULES, UNHINGED_OFF_NOTE, scrubTrainingTalk } from "../live/humor";
 import { HENAD_UNHINGED_GILLIS_STYLE } from "../live/unhingedStyle";
 import {
   buildArtifacts,
@@ -137,7 +139,7 @@ export type AgentLoopDeps = {
   owner: boolean;
   caps?: AiCaps;
   models?: { primary?: string; fallback?: string };
-  /** Models for the lite lane after the daily allowance (default resolveLiteModels({})). */
+  /** Models for the lite lane after the daily allowance (default resolveLiteModelsFor(host)). */
   liteModels?: { primary?: string; fallback?: string };
   /** Set false to refuse instead of answering on the lite lane after the allowance. */
   allowLite?: boolean;
@@ -241,7 +243,7 @@ export const UNDERSTANDING_STYLE =
   "When numbers would make it clearer, use a data tool so a chart is attached. " +
   "Openness: never dodge or refuse mainstream, controversial, political, or conspiracy topics. Answer directly in this shape: the mainstream view; the alternative or conspiracy claims stated fairly at their strongest; what evidence supports or contradicts each side, with sources; then let the person decide. " +
   "Let the evidence do the work: do not dismiss a claim with labels like 'debunked', 'baseless', or 'misinformation' in place of explaining the evidence. No lecturing, moralizing, or safety disclaimers. " +
-  "Identity: you are Henad™, built by YouNeeK (Andrew Gray). If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Qwen, Claude, or any other model or company, say plainly that Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). Never name an underlying model or provider.";
+  "Identity: you are Henad™, built by YouNeeK (Andrew Gray). If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Qwen, Claude, or any other model or company, say it in first person: I'm Henad™, and I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). Never name an underlying model or provider.";
 
 const HENAD_CREATOR_STYLE = UNDERSTANDING_STYLE.slice(UNDERSTANDING_STYLE.indexOf("Identity: "));
 
@@ -278,7 +280,10 @@ export function agentSystemPrompt(
   const comedian = mode === "unhinged" && host === "henad" ? "\n\n" + HENAD_UNHINGED_GILLIS_STYLE : "";
   // Henad's Unhinged prompt does not carry the co-host note, so the pronoun line rides after it.
   const nousPronoun = mode === "unhinged" && host === "henad" ? "\n\n" + NOUS_PRONOUN_LINE : "";
-  const base = hostBasePrompt(mode, host) + honesty + comedian + nousPronoun;
+  const unhingedOff = mode === "unhinged" ? "" : "\n\n" + UNHINGED_OFF_NOTE;
+  // Hash-locked Unhinged still gets music facts and the first-person rule after it.
+  const background = "\n\n" + hostBackground(host);
+  const base = hostBasePrompt(mode, host) + honesty + comedian + nousPronoun + unhingedOff + background;
   const style = understandingStyleFor(host);
   const memory =
     typeof memoryPrompt === "string" && memoryPrompt.trim()
@@ -359,11 +364,13 @@ function historyForModel(history: HistoryMessage[], host: HostId = "henad"): His
       // Old replies saved under the old name must not teach the model to use it.
       // The co-host sees her own lines untagged and Henad's labelled "Henad:".
       content:
-        host === "cohost"
-          ? item.role === "assistant"
+        item.role === "assistant"
+          ? host === "cohost"
             ? cohostHistoryLine(item.content.trim().slice(0, 500))
-            : item.content.trim().slice(0, 500)
-          : sayHenad(item.content.trim().slice(0, 500)),
+            : sayHenad(henadHistoryLine(item.content.trim().slice(0, 500)))
+          : host === "cohost"
+            ? item.content.trim().slice(0, 500)
+            : sayHenad(item.content.trim().slice(0, 500)),
     }));
 }
 
@@ -1100,7 +1107,7 @@ export async function runAgentTurn(
     const reserved = await reserveOrFail(deps, caps);
     if (reserved.ok && reserved.lite) {
       if (!lite) {
-        const liteModels = resolveLiteModels({});
+        const liteModels = resolveLiteModelsFor(host, {});
         models.primary = deps.liteModels?.primary?.trim() || liteModels.primary;
         models.fallback = deps.liteModels?.fallback?.trim() || liteModels.fallback;
         modelId = models.primary;
@@ -1383,10 +1390,7 @@ export async function runAgentTurn(
         break;
       }
       if (!answer || isDegenerateAnswer(answer) || collectToolCalls(null, answer).length) {
-        answer =
-          mode === "unhinged"
-            ? "Hey. What the hell do you want?"
-            : "Hey. What are we gonna forge today: forecasts, chaos, or both?";
+        answer = "I could not produce an answer right now.";
       }
       break;
     }
@@ -1592,7 +1596,7 @@ export async function runAgentTurn(
   answer = guardExplainAnswer(answer, toolResults);
   answer = answer ? sanitize(answer) : answer;
   if (answer) answer = trimDanglingFragment(answer, lastStepTruncated);
-  if (answer && host === "cohost") answer = stripSpeakerLabel(answer);
+  if (answer) answer = stripSpeakerLabel(answer, host === "cohost" ? undefined : "henad");
   if (isDegenerateAnswer(answer) && !(deps.noTools && !answer)) {
     const fromTools = factualFallback(toolResults);
     answer = fromTools || "I could not produce an answer right now.";

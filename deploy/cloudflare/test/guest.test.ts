@@ -7,7 +7,7 @@ vi.mock("../src/auth/session", async () => {
 });
 
 import { handleAgent, type AgentEnv } from "../src/agent/handle";
-import { LITE_MODEL } from "../src/live/ai";
+import { FALLBACK_MODEL } from "../src/live/ai";
 import {
   GUEST_FREE_MESSAGES,
   guestCookieFrom,
@@ -86,8 +86,9 @@ describe("/agent/chat as a guest", () => {
       expect(body.text).toContain("doing fine");
     }
     // Cheapest existing text path only: no full-size host models for guests.
+    // Default host is Henad, so the guest lite lane uses his cheap Talk model.
     expect(calls.length).toBeGreaterThan(0);
-    expect(calls.every((model) => model === LITE_MODEL || model.includes("gemma"))).toBe(true);
+    expect(calls.every((model) => model === FALLBACK_MODEL || model.includes("gemma"))).toBe(true);
 
     const fourth = await post({ question: "hey how are you" }, cookie);
     expect(fourth.status).toBe(429);

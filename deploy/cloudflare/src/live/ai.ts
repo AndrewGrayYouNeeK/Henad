@@ -26,8 +26,8 @@
  * itself errors. Caps are env-overridable; see `resolveAiCaps`.
  */
 
-import { CO_HOST_NAME } from "../agent/hosts";
-import { HENAD_SMOOTH, HONESTY_RULES, HOST_REASONING_TOGETHER, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST } from "./humor";
+import { CO_HOST_NAME, cohostSystemPrompt, cohostUnhingedPrompt, hostBackground, type HostId } from "../agent/hosts";
+import { HENAD_SMOOTH, HONESTY_RULES, HOST_REASONING_TOGETHER, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST, UNHINGED_OFF_NOTE } from "./humor";
 
 export const PRIMARY_MODEL = "@cf/openai/gpt-oss-120b";
 export const FALLBACK_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
@@ -109,7 +109,7 @@ export const LITE_RESERVE_NEURONS = 20;
 
 /** Shown once per day as a UI notice (never as a host's reply). No model names. */
 export const LIMIT_NOTICE =
-  "You've used today's full chat allowance. Henad will keep answering in text with shorter, quicker replies, and voice is off until the daily reset.";
+  "You've used today's full chat allowance. The hosts will keep answering in text with shorter, quicker replies, and voice is off until the daily reset.";
 
 const CAP_MESSAGE =
   "Daily limit reached, back tomorrow. I can still help with live weather, market prices, the moon, near-Earth space, and training.";
@@ -165,6 +165,26 @@ export function resolveLiteModels(env: {
 }): { primary: string; fallback: string } {
   return {
     primary: env.NEURAL_FORGE_LITE_MODEL?.trim() || LITE_MODEL,
+    fallback: env.NEURAL_FORGE_LITE_FALLBACK_MODEL?.trim() || LITE_FALLBACK_MODEL,
+  };
+}
+
+/**
+ * Guest chat and the post-allowance lite lane stay on cheap models, but each
+ * host keeps a distinct cheap model. Nous already uses GLM-4.7 Flash as her
+ * signed-in model, so her lite lane stays GLM / Gemma. Henad's cheap Talk
+ * model is Llama 3.1 8B, which is not more expensive than GLM.
+ */
+export function resolveLiteModelsFor(
+  host: HostId,
+  env: {
+    NEURAL_FORGE_LITE_MODEL?: string;
+    NEURAL_FORGE_LITE_FALLBACK_MODEL?: string;
+  } = {},
+): { primary: string; fallback: string } {
+  if (host === "cohost") return resolveLiteModels(env);
+  return {
+    primary: FALLBACK_MODEL,
     fallback: env.NEURAL_FORGE_LITE_FALLBACK_MODEL?.trim() || LITE_FALLBACK_MODEL,
   };
 }
@@ -445,13 +465,15 @@ export function sanitizeFacts(value: unknown): string {
   return value.replace(/\s+/g, " ").trim().slice(0, FACTS_LIMIT);
 }
 
-export function userContent(question: string, facts = "", mode: ChatMode = "normal"): string {
+export function userContent(question: string, facts = "", mode: ChatMode = "normal", host: HostId = "henad"): string {
   const cleanFacts = sanitizeFacts(facts);
   if (!cleanFacts) return question;
   const voice =
     mode === "unhinged"
       ? "Rewrite the factual reply in Unhinged voice. Every rewrite must cuss heavily and naturally, using words such as fuck, shit, damn, ass, and hell. Do not swap in mild words. Aim trash talk at the other host when they are part of the conversation, otherwise at the situation, the forecast or the universe; never roast the person who asked. No slurs, no hate toward protected groups, and no threats. Humor only if it lands naturally inside the answer; never a random joke or a joke label. "
-      : "Rewrite the factual reply below in your voice: laid-back, smooth and plain-spoken, relaxed and unhurried, facts first, short. Humor only if it lands naturally inside the answer; never a random joke or a joke label. ";
+      : host === "cohost"
+        ? "Rewrite the factual reply below in your voice: warm, quick, sharp and deadpan, facts first, then what it means for a real person, short. Humor only if it lands naturally inside the answer; never a random joke or a joke label. "
+        : "Rewrite the factual reply below in your voice: laid-back, smooth and plain-spoken, relaxed and unhurried, facts first, short. Humor only if it lands naturally inside the answer; never a random joke or a joke label. ";
   return (
     voice +
     "Keep every number, unit, and confidence or accuracy figure exactly as written. Do not add, drop, or round any figure. Do not invent live weather or prices.\n\n" +
@@ -482,7 +504,8 @@ export const SYSTEM_PROMPT =
   `${HONESTY_RULES} ` +
   "Only look up or mention live weather, market prices, the moon, space, or forecasts when the person actually asked about those. Never bring them up unprompted. " +
   "Never read raw data, a tool result, or a report aloud. Talk like a real, natural person: short, plain, funny only when it lands. If they asked for a number, weave it into ordinary speech. " +
-  "Identity: you are Henad™, built by YouNeeK (Andrew Gray). If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Qwen, Claude, or any other model or company, say plainly that Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). Never name an underlying model or provider. " +
+  "Identity: you are Henad™, built by YouNeeK (Andrew Gray). If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Qwen, Claude, or any other model or company, say it in first person: I'm Henad™, and I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). Never name an underlying model or provider. " +
+  `${hostBackground("henad")} ` +
   "Examples:\n" +
   "User: tell me about black holes\n" +
   "Assistant: A black hole is a spot in space where gravity is so strong that nothing, not even light, gets back out. Picture a bathtub drain for the universe: stars that run out of fuel collapse and squeeze down until they make one. Past the edge, called the event horizon, there's no going back, kind of like replying all. Nobody has ever gotten their keys back from one.\n" +
@@ -788,11 +811,19 @@ export async function runChatModel(
   facts = "",
   models: { primary?: string; fallback?: string } = {},
   replyMode: ReplyMode | null = null,
+  host: HostId = "henad",
 ): Promise<{ text: string; neurons: number; modelId: string }> {
   const clean = sanitizeQuestion(question);
-  const content = userContent(clean, facts, mode);
+  const content = userContent(clean, facts, mode, host);
   const note = replyModeNote(replyMode);
-  const system = note ? `${systemPromptFor(mode)}\n\n${note}` : systemPromptFor(mode);
+  const hostPrompt =
+    host === "cohost" ? (mode === "unhinged" ? cohostUnhingedPrompt() : cohostSystemPrompt()) : systemPromptFor(mode);
+  const extras = hostBackground(host);
+  const base =
+    mode === "unhinged"
+      ? `${hostPrompt}\n\n${extras}`
+      : `${hostPrompt}\n\n${UNHINGED_OFF_NOTE}\n\n${extras}`;
+  const system = note ? `${base}\n\n${note}` : base;
   const primary = models.primary?.trim() || PRIMARY_MODEL;
   const fallback = models.fallback?.trim() || FALLBACK_MODEL;
   try {

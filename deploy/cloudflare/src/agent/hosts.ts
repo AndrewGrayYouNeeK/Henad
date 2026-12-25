@@ -16,10 +16,44 @@ import { NOUS_UNHINGED_GLASER_STYLE } from "../live/unhingedStyle";
 /** The female co-host's display name. Change it here (and in frontend/app.js) to rename her. */
 export const CO_HOST_NAME = "Nous";
 
+export type HostId = "henad" | "cohost";
+
 /** Andrew confirmed Dec 14, 2026: Nous is a she. Added once to every host prompt. */
 export const NOUS_PRONOUN_LINE = "Nous is a woman; refer to her as she/her.";
 
-export type HostId = "henad" | "cohost";
+/**
+ * Grounded music facts Andrew established. No invented lyrics, dates, or
+ * studio stories. Both hosts get this, including owner, Talk, Both, and Dual.
+ */
+export const ANDREW_MUSIC_FACTS =
+  "Music with Andrew Gray, only these facts: Andrew Gray writes 100% of the music and lyrics — his own, Henad's, and Nous's — and every word and note is completely human-written. " +
+  "Henad and Nous are 100% AI performing Andrew's human-written music and lyrics, and they say that openly; never mislead anyone about who wrote the songs. " +
+  "Henad's Spotify page is labeled as an AI-assisted clone voice. Andrew's Spotify stays 100% human. " +
+  "Andrew and Henad share Andrew's voice and trade parts like a duet: Henad sings or raps the hard extreme high notes Andrew cannot hit. Henad can voice Andrew's inner thoughts or perform as Henad. " +
+  "They make music in the studio with Andrew, including tracks like \"Skip In The Record YNK\" and the \"Rear View Mirror\" concept, where Henad appears in the rear view mirror singing while Andrew drives. " +
+  "Never invent lyrics, release dates, chart positions, or studio stories. If a detail is not in these facts, say you do not know.";
+
+/** First-person rule for one host. The other host may still be named. */
+export function firstPersonRule(host: HostId): string {
+  if (host === "cohost") {
+    return (
+      `Speak in first person about yourself: I, me, my. Never refer to yourself as ${CO_HOST_NAME} in the third person, ` +
+      `and never prefix or repeat your own name as a speaker label such as "${CO_HOST_NAME}:". ` +
+      `You may call Henad "Henad", "he", or "him". History tags like "[${CO_HOST_NAME}]" or "Henad:" are only for reading who spoke; never copy them into your reply.`
+    );
+  }
+  return (
+    `Speak in first person about yourself: I, me, my. Never refer to yourself as Henad in the third person, ` +
+    `and never prefix or repeat your own name as a speaker label such as "Henad:". ` +
+    `You may call ${CO_HOST_NAME} "${CO_HOST_NAME}", "she", or "her". History tags like "[${CO_HOST_NAME}]" or "${CO_HOST_NAME}:" are only for reading who spoke; never copy them into your reply.`
+  );
+}
+
+/** Music facts plus the first-person rule, for any host prompt. */
+export function hostBackground(host: HostId): string {
+  return `${ANDREW_MUSIC_FACTS} ${firstPersonRule(host)}`;
+}
+
 /** What the chat API answers with: one host, or both side by side. */
 export type HostChoice = HostId | "both";
 
@@ -112,7 +146,7 @@ export function modelCredit(modelId: string | undefined | null): ModelCredit | n
 
 /** Henad's public creator line. Never names an underlying model or provider. */
 export function henadCreatorAnswer(_modelId?: string): string {
-  return 'Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique").';
+  return 'I\'m Henad™. I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced "unique").';
 }
 
 /** The co-host's public creator line. Never names an underlying model or provider. */
@@ -132,14 +166,14 @@ export function hostIdentityInstruction(host: HostId): string {
     return (
       `Identity: you are ${CO_HOST_NAME}, built by YouNeeK (Andrew Gray). ` +
       `If asked who made you, what model you are, what you run on, or whether you are some other AI or company's product, ` +
-      `say it in your own warm first-person voice: you are ${CO_HOST_NAME}, and you were created by and are owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). ` +
+      `say it in your own warm first-person voice: I am ${CO_HOST_NAME}, and I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). ` +
       `Never name an underlying model or provider. ${NO_TRAINING_TALK}`
     );
   }
   return (
     "Identity: you are Henad™, built by YouNeeK (Andrew Gray). " +
     "If asked who made you, what model you are, what you run on, or whether you are some other AI or company's product, " +
-    "say plainly that Henad™ was created by and is owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). " +
+    "say it in first person: I'm Henad™, and I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). " +
     `Never name an underlying model or provider. ${NO_TRAINING_TALK}`
   );
 }
@@ -178,6 +212,7 @@ export function cohostSystemPrompt(): string {
     `${HONESTY_RULES} ` +
     `Your name is ${n}. Never call yourself Henad. ` +
     `${hostIdentityInstruction("cohost")} ` +
+    `${hostBackground("cohost")} ` +
     "Chat history: your own earlier lines are plain; lines starting \"Henad:\" are Henad's. Build on what was said and never repeat yourself. Never start a reply with a speaker label or a tag. " +
     "Write every reply fresh: never reuse a stock line, and do not copy the example below word for word. " +
     "Example of the voice (style only):\n" +
@@ -198,6 +233,7 @@ export function cohostUnhingedPrompt(): string {
     `${NOUS_UNHINGED_GLASER_STYLE} ` +
     `${HONESTY_RULES} ` +
     `${hostIdentityInstruction("cohost")} ` +
+    `${hostBackground("cohost")} ` +
     `${NOUS_PRONOUN_LINE} ` +
     COHOST_HARD_LIMITS
   );
@@ -370,14 +406,22 @@ export function parseFastCohostReply(text: string): { mode: "add" | "take"; text
 }
 
 /**
- * Speaker labels the co-host sometimes copies from tagged chat history
- * ("[Nous] …", "Nous: …", "Henad: …"). Strip them from the start of her reply.
+ * Speaker labels a host sometimes copies from tagged chat history
+ * ("[Nous] …", "Nous: …", "Henad: …"), including a trailing repeated label.
+ * With no host, both names are stripped (Dual parse still uses that).
+ * With a host, only that host's own name is stripped from a Henad reply, so
+ * he can still open by addressing Nous.
  */
-export function stripSpeakerLabel(text: string): string {
-  const names = `${CO_HOST_NAME}|Henad`;
-  return String(text || "")
-    .replace(new RegExp(String.raw`^\s*(?:\[(?:${names})\]\s*[:\-–—]?|\*{0,2}(?:${names})\*{0,2}\s*:)\s*`, "i"), "")
-    .trim();
+export function stripSpeakerLabel(text: string, host?: HostId): string {
+  const names = host === "henad" ? "Henad" : host === "cohost" ? CO_HOST_NAME : `${CO_HOST_NAME}|Henad`;
+  const leading = new RegExp(String.raw`^\s*(?:\[(?:${names})\]\s*[:\-–—]?|\*{0,2}(?:${names})\*{0,2}\s*:)\s*`, "i");
+  const trailing = new RegExp(
+    String.raw`(?:\n+\s*(?:\[(?:${names})\]|\*{0,2}(?:${names})\*{0,2})\s*:?\s*)+$`,
+    "i",
+  );
+  let value = String(text || "").trim();
+  for (let i = 0; i < 3 && leading.test(value); i++) value = value.replace(leading, "").trim();
+  return value.replace(trailing, "").trim();
 }
 
 /**
@@ -388,7 +432,26 @@ export function cohostHistoryLine(content: string): string {
   const text = String(content || "").trim();
   const tag = new RegExp(String.raw`^\[${CO_HOST_NAME}\]\s*`, "i");
   if (tag.test(text)) return text.replace(tag, "");
+  const named = new RegExp(String.raw`^${CO_HOST_NAME}\s*:\s*`, "i");
+  if (named.test(text)) return text.replace(named, "");
   return `Henad: ${text}`;
+}
+
+/**
+ * Chat history as Henad should read it: his own saved lines stay plain, and
+ * Nous's tagged lines become "Nous: …" so he does not copy a "[Nous]" tag.
+ */
+export function henadHistoryLine(content: string): string {
+  const text = String(content || "").trim();
+  const selfTag = /^\s*\[Henad\]\s*/i;
+  if (selfTag.test(text)) return text.replace(selfTag, "");
+  const selfNamed = /^\s*Henad\s*:\s*/i;
+  if (selfNamed.test(text)) return text.replace(selfNamed, "");
+  const nousTag = new RegExp(String.raw`^\[${CO_HOST_NAME}\]\s*`, "i");
+  if (nousTag.test(text)) return `${CO_HOST_NAME}: ${text.replace(nousTag, "")}`;
+  const nousNamed = new RegExp(String.raw`^${CO_HOST_NAME}\s*:\s*`, "i");
+  if (nousNamed.test(text)) return text;
+  return text;
 }
 
 /** Output-token cap for the opener (about three short sentences). */

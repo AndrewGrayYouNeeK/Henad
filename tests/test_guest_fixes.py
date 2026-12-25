@@ -67,3 +67,20 @@ def test_changed_assets_are_cache_busted():
     html = _read("index.html")
     for asset in ("app.js?v=guest-1", "dual.js?v=guest-1", "landing-home.css?v=home-6"):
         assert asset in html
+    assert "duo.css?v=order-1" in html
+    assert "app.js?v=guest-1-slow" in html
+    assert "dual.js?v=guest-1-voice" in html
+
+
+def test_dual_first_takes_stay_in_arrival_order():
+    dual = _read("dual.js")
+    add_initial = _body(dual, "const addInitial = (m) => {", "const addRoundMessage")
+    assert "spoken.push(entry);" in add_initial
+    assert "spoken.unshift" not in add_initial
+    assert "box.append(card);" in add_initial
+    assert "box.prepend(card)" not in add_initial
+    add_round = _body(
+        dual, "const addRoundMessage = (m) => {", "const notice = (text) => {"
+    )
+    assert "spoken.push(spokenEntry);" in add_round
+    assert "r.body.append(row);" in add_round

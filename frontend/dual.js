@@ -461,8 +461,7 @@
         );
       }
       const entry = { host: hostId, text: m.text, cue: m.cue || null };
-      if (hostId === "henad") spoken.unshift(entry);
-      else spoken.push(entry);
+      spoken.push(entry);
       if (m.message_id) spokenById.set(m.message_id, entry);
       const lock = el("div", "dt-lock-row");
       lock.append(el("div", "dt-lock", "Locked once written"), playControl(hostId, m.text, `Play ${hostName(hostId)}'s first take`));
@@ -631,7 +630,7 @@
       if (answer && ((chosen && chosen.voice) || String(answer).length <= 400)) {
         lines.push({ host: "henad", text: answer });
       }
-      if (lines.length) window.henadSpeakHosts(lines);
+      if (lines.length) view.spoken = window.henadSpeakHosts(lines);
     }
     return view;
   }

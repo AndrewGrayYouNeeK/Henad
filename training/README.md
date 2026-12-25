@@ -140,19 +140,19 @@ The creator answer must stay word for word: *created by and is owned by Andrew G
 
 ## Collecting examples in the app (owner only)
 
-Signed in as the owner (with a passkey or authenticator code), every Henad reply gets three buttons:
+Signed in as the owner (with a passkey or authenticator code), every Henad reply and every Nous reply gets three buttons:
 
-- **👍 Save**: saves your question and that answer, as-is, as a good example.
-- **✏️ Fix it**: opens an editor with the answer filled in. Rewrite it the way Henad should have said it and save.
+- **👍 Save**: saves your question and that answer, as-is, as a good example for that host.
+- **✏️ Fix it**: opens an editor with the answer filled in. Rewrite it the way that host should have said it and save.
 - **👎 That was bad**: one tap saves the question and the bad answer as a **rejected** example. Then **Fix it now?** lets you write the right answer, saved as a good example and linked to the bad one.
 
-The **🧠** button next to the attach buttons opens **Add example**: type a question and the perfect answer from scratch (add more turns if you want) and save. **See all examples** (also under Account → Owner → Training examples) lists everything with counts, a Good/Rejected filter, search, tags, edit and delete, plus **Export JSONL** (good examples, same format as `henad_chat.jsonl`) and **Export rejected**.
+The **🧠** button next to the attach buttons opens **Add example**: pick Henad or Nous, type a question and the perfect answer from scratch (add more turns if you want) and save. **See all examples** (also under Account → Owner → Training examples) lists everything with counts, a Good/Rejected filter, search, tags, edit and delete, plus **Export Henad JSONL** (good Henad examples, same format as `henad_chat.jsonl`), **Export Nous JSONL** (good Nous examples, same format as `nous_chat.jsonl`) and **Export rejected**.
 
-Rejected examples are exported separately (`rejected.jsonl`, each line has `"label": "rejected"`) and are never mixed into the SFT data. Don't append them to `henad_chat.jsonl`.
+Rejected examples are exported separately (`rejected.jsonl`, each line has `"label": "rejected"`) and are never mixed into the SFT data. Don't append them to `henad_chat.jsonl` or `nous_chat.jsonl`.
 
-Examples live in the D1 table `training_examples`. Anything that looks like a key or token is refused. A weekly GitHub Action in the **private** repo `AndrewGrayYouNeeK/henad-training-data` backs both files up to `training/collected/examples.jsonl` and `training/collected/rejected.jsonl` there. It's a private repo because the examples come from real chats and this repo is public.
+Examples live in the D1 table `training_examples`, with a `host` column so Henad and Nous stay apart. Anything that looks like a key or token is refused. A weekly GitHub Action in the **private** repo `AndrewGrayYouNeeK/henad-training-data` backs both files up to `training/collected/examples.jsonl` and `training/collected/rejected.jsonl` there. It's a private repo because the examples come from real chats and this repo is public.
 
-To train with them: download **Export JSONL**, run `cat examples.jsonl >> training/henad_chat.jsonl` on a local copy (or upload it to Colab and point `DATA_URL` at it), then run `python3 training/tools/validate_dataset.py`.
+To train with them: download **Export Henad JSONL** and run `cat examples-henad.jsonl >> training/henad_chat.jsonl`, or download **Export Nous JSONL** and run `cat examples-nous.jsonl >> training/nous_chat.jsonl` (or upload it to Colab and point `DATA_URL` at it), then run `python3 training/tools/validate_dataset.py`. Keep each host's export on that host's file.
 
 ## Renaming the app
 

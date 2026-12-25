@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { sha256Hex } from "../src/auth/util";
 import { handleTrainingRoute, looksSecret, normalizeTags, toJsonl, validateMessages } from "../src/owner/training";
-import { TRAINING_SYSTEM_PROMPT } from "../src/owner/trainingPrompt";
+import { NOUS_TRAINING_SYSTEM_PROMPT, TRAINING_SYSTEM_PROMPT } from "../src/owner/trainingPrompt";
 import { SqliteD1 } from "./helpers/sqliteD1";
 
 const EXPORT_TOKEN = `nte_${"a1B2".repeat(12)}`;
@@ -47,6 +47,11 @@ describe("training system prompt", () => {
   it("matches training/system_prompt.txt exactly", () => {
     const file = readFileSync(join(__dirname, "..", "..", "..", "training", "system_prompt.txt"), "utf8").trim();
     expect(TRAINING_SYSTEM_PROMPT).toBe(file);
+  });
+
+  it("matches training/system_prompt_nous.txt exactly", () => {
+    const file = readFileSync(join(__dirname, "..", "..", "..", "training", "system_prompt_nous.txt"), "utf8").trim();
+    expect(NOUS_TRAINING_SYSTEM_PROMPT).toBe(file);
   });
 });
 
@@ -143,6 +148,7 @@ describe("routes", () => {
     expect(lines).toHaveLength(2);
     for (const line of lines) {
       expect(line.messages[0]).toEqual({ role: "system", content: TRAINING_SYSTEM_PROMPT });
+      expect(line.host).toBe("henad");
       expect(line.messages.map((m: { role: string }) => m.role)).toEqual(["system", "user", "assistant"]);
       expect(line.label).toBeUndefined();
     }
@@ -168,5 +174,27 @@ describe("routes", () => {
 
   it("empty export is an empty file", () => {
     expect(toJsonl([], "good")).toBe("");
+  });
+
+  it("keeps Nous examples on Nous's prompt and out of the Henad export", async () => {
+    const T = "owner-token-fresh";
+    const henad = await (await call(db, "POST", "/owner/training/examples", T, { messages: pair("hey", "Well hey."), source: "save", host: "henad" }))!.json();
+    const nous = await (await call(db, "POST", "/owner/training/examples", T, { messages: pair("hey", "Hey. What's the actual question?"), source: "save", host: "cohost" }))!.json();
+    expect(henad.example.host).toBe("henad");
+    expect(nous.example.host).toBe("nous");
+
+    const henadExport = await (await call(db, "GET", "/owner/training/export?label=good&host=henad", T))!.text();
+    const henadLines = henadExport.trim().split("\n").map((line) => JSON.parse(line));
+    expect(henadLines).toHaveLength(1);
+    expect(henadLines[0].host).toBe("henad");
+    expect(henadLines[0].messages[0].content).toBe(TRAINING_SYSTEM_PROMPT);
+    expect(henadExport).not.toContain("What's the actual question?");
+
+    const nousExport = await (await call(db, "GET", "/owner/training/export?label=good&host=nous", T))!.text();
+    const nousLines = nousExport.trim().split("\n").map((line) => JSON.parse(line));
+    expect(nousLines).toHaveLength(1);
+    expect(nousLines[0].host).toBe("nous");
+    expect(nousLines[0].messages[0].content).toBe(NOUS_TRAINING_SYSTEM_PROMPT);
+    expect(nousExport).not.toContain("Well hey.");
   });
 });

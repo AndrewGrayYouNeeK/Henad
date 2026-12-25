@@ -145,15 +145,15 @@ class VoiceSettings:
     """ElevenLabs delivery settings.
 
     High stability and no style exaggeration keep every word crisp (no slur or
-    drift), high similarity keeps it sounding like Andrew, and speed 1.15 trims
-    the slow drawl without chipmunking the clone.
+    drift), high similarity keeps it sounding like Andrew, and speed 0.95 is a
+    relaxed, clear speaking pace for both Henad and Nous.
     """
 
     stability: float = 0.75
     similarity_boost: float = 0.9
     style: float = 0.0
     use_speaker_boost: bool = True
-    speed: float = 1.15
+    speed: float = 0.95
 
     def as_dict(self) -> dict[str, Any]:
         return {

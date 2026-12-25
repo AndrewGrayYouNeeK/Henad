@@ -1,5 +1,5 @@
-/* Henad training-example collector (owner only).
-   Adds Save / Fix it / That was bad to each Henad reply, an Add example
+/* Henad and Nous training-example collector (owner only).
+   Adds Save / Fix it / That was bad to each host reply, an Add example
    composer and a Training examples list with tags and JSONL export.
    Nothing here shows unless /owner/training/status says this session is the
    verified owner, and every route checks again on the server. */
@@ -66,7 +66,7 @@
       return;
     }
     addMenuItems();
-    document.querySelectorAll("#chat-log .message.assistant").forEach((message) => decorate(message));
+    document.querySelectorAll("#chat-log .message.assistant, #chat-log .host-card").forEach((message) => decorate(message));
   }
 
   /* ------------------------------------------------------ reply buttons */
@@ -92,6 +92,15 @@
     return "";
   }
 
+  function hostOf(message) {
+    const raw = (message && message.dataset && message.dataset.host) || "";
+    return raw === "cohost" || raw === "nous" ? "nous" : "henad";
+  }
+
+  function hostName(host) {
+    return host === "nous" ? "Nous" : "Henad";
+  }
+
   function decorateReply(message, text) {
     if (!message) return;
     if (typeof text === "string" && !message.dataset.replyText) message.dataset.replyText = text;
@@ -104,21 +113,23 @@
     if (!actions || actions.querySelector(".nt-actions")) return;
     const answer = replyText(message);
     if (!answer) return;
+    const host = hostOf(message);
+    const who = hostName(host);
     const row = el("div", { class: "nt-actions", role: "group", "aria-label": "Training example (owner only)" });
     const status = el("span", { class: "nt-status", "aria-live": "polite" });
     const save = el("button", { class: "nt-btn", type: "button", title: "Save this answer as a good example", text: "👍 Save" });
-    const fix = el("button", { class: "nt-btn", type: "button", title: "Rewrite how Henad should have answered", text: "✏️ Fix it" });
+    const fix = el("button", { class: "nt-btn", type: "button", title: `Rewrite how ${who} should have answered`, text: "✏️ Fix it" });
     const bad = el("button", { class: "nt-btn", type: "button", title: "Save as a rejected example", text: "👎 That was bad" });
     save.addEventListener("click", async () => {
       const question = promptFor(message);
       if (!question) {
-        openEditor({ title: "Save as example", turns: [["", answer]], source: "save" });
+        openEditor({ title: "Save as example", turns: [["", answer]], source: "save", host });
         return;
       }
       save.disabled = true;
       const result = await call("/owner/training/examples", {
         method: "POST",
-        body: JSON.stringify({ source: "save", messages: turnsToMessages([[question, answer]]) }),
+        body: JSON.stringify({ source: "save", host, messages: turnsToMessages([[question, answer]]) }),
       });
       save.disabled = false;
       if (result.ok) {
@@ -127,14 +138,14 @@
       } else toast(result.data.detail || "Couldn't save.", "err");
     });
     fix.addEventListener("click", () => {
-      openEditor({ title: "Fix it", hint: "Rewrite the answer the way Henad should have said it.", turns: [[promptFor(message), answer]], source: "fix", focusAnswer: true, onSaved: () => (status.textContent = "Fixed ✓") });
+      openEditor({ title: "Fix it", hint: `Rewrite the answer the way ${who} should have said it.`, turns: [[promptFor(message), answer]], source: "fix", host, focusAnswer: true, onSaved: () => (status.textContent = "Fixed ✓") });
     });
     bad.addEventListener("click", async () => {
       bad.disabled = true;
       const question = promptFor(message) || "(no question)";
       const result = await call("/owner/training/examples", {
         method: "POST",
-        body: JSON.stringify({ source: "bad", label: "rejected", messages: turnsToMessages([[question, answer]]) }),
+        body: JSON.stringify({ source: "bad", label: "rejected", host, messages: turnsToMessages([[question, answer]]) }),
       });
       if (!result.ok) {
         bad.disabled = false;
@@ -148,9 +159,10 @@
         offer.addEventListener("click", () =>
           openEditor({
             title: "Fix the bad answer",
-            hint: "Write the answer Henad should have given. It's saved as a good example; the bad one stays rejected.",
+            hint: `Write the answer ${who} should have given. It's saved as a good example; the bad one stays rejected.`,
             turns: [[question === "(no question)" ? "" : question, answer]],
             source: "fix",
+            host,
             pairId: badId,
             focusAnswer: true,
             onSaved: () => {
@@ -263,16 +275,36 @@
    */
   function openEditor(opts) {
     const { body, close } = sheet(opts.title || "Add example");
+    let host = opts.host === "nous" ? "nous" : "henad";
     if (opts.hint) body.append(el("p", { class: "nt-hint", text: opts.hint }));
     if (opts.showList) {
       body.append(el("button", { type: "button", class: "linklike nt-see-all", text: "See all examples, tags and export →", on: { click: () => { close(); openList(); } } }));
+    }
+    if (!opts.editId) {
+      const hostRow = el("div", { class: "nt-filters", role: "group", "aria-label": "Which host this example trains" });
+      const drawHost = () => {
+        hostRow.replaceChildren();
+        [["henad", "Henad"], ["nous", "Nous"]].forEach(([value, label]) => {
+          hostRow.append(
+            el("button", {
+              type: "button",
+              class: `nt-tag${host === value ? " on" : ""}`,
+              "aria-pressed": host === value ? "true" : "false",
+              text: label,
+              on: { click: () => { host = value; drawHost(); } },
+            }),
+          );
+        });
+      };
+      drawHost();
+      body.append(el("p", { class: "nt-label", text: "Host" }), hostRow);
     }
     const turnsBox = el("div", { class: "nt-turns" });
     const turnNodes = [];
     const addTurn = (question, answer) => {
       const number = turnNodes.length + 1;
       const q = el("textarea", { class: "nt-input", rows: "2", placeholder: "What someone asks…", "aria-label": `Question ${number}`, value: question || "", enterkeyhint: "next" });
-      const a = el("textarea", { class: "nt-input nt-answer", rows: "5", placeholder: "The perfect Henad answer…", "aria-label": `Answer ${number}`, value: answer || "" });
+      const a = el("textarea", { class: "nt-input nt-answer", rows: "5", placeholder: `The perfect ${hostName(host)} answer…`, "aria-label": `Answer ${number}`, value: answer || "" });
       const remove = number > 1 ? el("button", { type: "button", class: "linklike nt-remove", text: "Remove turn" }) : null;
       const block = el("div", { class: "nt-turn" }, [
         number > 1 ? el("p", { class: "nt-turn-label", text: `Turn ${number}` }) : null,
@@ -313,7 +345,7 @@
       const payload = { messages: turnsToMessages(turns), tags: tags.value() };
       const result = opts.editId
         ? await call(`/owner/training/examples/${opts.editId}`, { method: "PUT", body: JSON.stringify(payload) })
-        : await call("/owner/training/examples", { method: "POST", body: JSON.stringify({ ...payload, source: opts.source || "manual", pair_id: opts.pairId || undefined }) });
+        : await call("/owner/training/examples", { method: "POST", body: JSON.stringify({ ...payload, source: opts.source || "manual", host, pair_id: opts.pairId || undefined }) });
       save.disabled = false;
       if (!result.ok) {
         note.hidden = false;
@@ -338,7 +370,7 @@
   }
 
   function openAdd() {
-    openEditor({ title: "Add example", hint: "Type a question and the perfect answer. It saves right away.", turns: [["", ""]], source: "manual", showList: true });
+    openEditor({ title: "Add example", hint: "Type a question and the perfect answer for that host. It saves right away.", turns: [["", ""]], source: "manual", showList: true });
   }
 
   /* --------------------------------------------------------- list page */
@@ -352,7 +384,8 @@
     const search = el("input", { class: "nt-input nt-search", type: "search", placeholder: "Search examples", "aria-label": "Search examples" });
     const exportRow = el("div", { class: "nt-row" }, [
       el("button", { type: "button", class: "btn primary btn-small", text: "+ Add example", on: { click: () => openEditor({ title: "Add example", turns: [["", ""]], source: "manual", onSaved: () => load() }) } }),
-      el("a", { class: "btn secondary btn-small", href: "/owner/training/export?label=good", download: "examples.jsonl", text: "Export JSONL" }),
+      el("a", { class: "btn secondary btn-small", href: "/owner/training/export?label=good&host=henad", download: "examples-henad.jsonl", text: "Export Henad JSONL" }),
+      el("a", { class: "btn secondary btn-small", href: "/owner/training/export?label=good&host=nous", download: "examples-nous.jsonl", text: "Export Nous JSONL" }),
       el("a", { class: "btn secondary btn-small", href: "/owner/training/export?label=rejected", download: "rejected.jsonl", text: "Export rejected" }),
     ]);
     body.append(counts, exportRow, filters, search, list);
@@ -392,6 +425,7 @@
         const item = el("article", { class: `nt-item${row.label === "rejected" ? " nt-rejected" : ""}` }, [
           el("div", { class: "nt-item-head" }, [
             el("span", { class: `nt-badge nt-${row.label}`, text: row.label === "rejected" ? "rejected" : "good" }),
+            el("span", { class: "nt-source", text: row.host === "nous" ? "Nous" : "Henad" }),
             el("span", { class: "nt-source", text: SOURCE_LABEL[row.source] || row.source }),
             row.pair_id ? el("span", { class: "nt-source", text: "↔ paired" }) : null,
             el("span", { class: "nt-date", text: new Date(row.created_at).toLocaleDateString() }),
@@ -404,14 +438,14 @@
               type: "button",
               class: "btn secondary btn-small",
               text: "Edit",
-              on: { click: () => openEditor({ title: "Edit example", turns: messagesToTurns(row.messages), tags: row.tags, editId: row.id, onSaved: () => load() }) },
+              on: { click: () => openEditor({ title: "Edit example", turns: messagesToTurns(row.messages), tags: row.tags, host: row.host, editId: row.id, onSaved: () => load() }) },
             }),
             row.label === "rejected" && !row.pair_id
               ? el("button", {
                   type: "button",
                   class: "btn secondary btn-small",
                   text: "Fix it",
-                  on: { click: () => openEditor({ title: "Fix the bad answer", turns: messagesToTurns(row.messages), source: "fix", pairId: row.id, focusAnswer: true, onSaved: () => load() }) },
+                  on: { click: () => openEditor({ title: "Fix the bad answer", turns: messagesToTurns(row.messages), source: "fix", host: row.host, pairId: row.id, focusAnswer: true, onSaved: () => load() }) },
                 })
               : null,
             el("button", {
@@ -480,7 +514,7 @@
       // Replies restored from history or added by other code paths.
       new MutationObserver(() => {
         if (!isOwner) return;
-        log.querySelectorAll(".message.assistant").forEach((message) => decorate(message));
+        log.querySelectorAll(".message.assistant, .host-card").forEach((message) => decorate(message));
       }).observe(log, { childList: true });
     }
   }

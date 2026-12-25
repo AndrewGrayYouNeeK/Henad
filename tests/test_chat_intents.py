@@ -191,3 +191,17 @@ def test_unhinged_is_off_by_default_and_never_restored() -> None:
     toggle = html.split('id="unhinged-toggle"', 1)[1].split("</button>", 1)[0]
     assert 'role="switch"' in toggle
     assert 'aria-checked="false"' in toggle
+    # Turning the switch off must send normal mode on the next typed, Talk, and Both turn.
+    assert 'unhingedOn = mode === "unhinged";' in source
+    assert "mode: chatMode()" in source
+    assert "payload.talk = true;" in source
+
+
+def test_owner_training_collects_nous_as_well_as_henad() -> None:
+    source = APP_JS.read_text(encoding="utf-8")
+    training = (APP_JS.parent / "training.js").read_text(encoding="utf-8")
+    assert 'if (card.dataset.host === "henad" && window.henadTraining)' not in source
+    assert "window.henadTraining.decorateReply(card, text)" in source
+    assert 'host === "nous"' in training
+    assert "Export Nous JSONL" in training
+    assert "/owner/training/export?label=good&host=nous" in training

@@ -124,7 +124,7 @@ export function parseTail(raw: string): { prose: string; tail: Tail } {
     }
   }
   let prose = at >= 0 ? text.slice(0, at) : text;
-  prose = stripSpeakerLabel(prose.replace(/```(?:json)?\s*$/i, "").trim())
+  prose = stripSpeakerLabel(prose.replace(/```(?:json)?\s*$/i, "").trim(), undefined)
     .replace(/^\s*(?:INITIAL_ANALYSIS|CHALLENGE|REBUTTAL|REVISION|FINAL_POSITION)\s*[:\-–—]\s*/i, "")
     .trim();
   const tail: Tail = {};

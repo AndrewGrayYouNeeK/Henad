@@ -176,6 +176,51 @@ describe("Independent mode isolation (mock AI binding)", () => {
     expect(henadPayloads).not.toContain(NOUS_CANARY);
     expect(nousPayloads).not.toContain(HENAD_CANARY);
   });
+
+  it("streams, returns, and saves Nous first when she finishes first", async () => {
+    member();
+    const db = new SqliteD1();
+    const ai = {
+      async run(model: string, inputs: Record<string, unknown>) {
+        if (model.includes("bge")) return { data: [[1, 0], [0.8, 0.6]] };
+        if (model.includes("guard")) return { response: "safe" };
+        if (model === HENAD_MODEL) {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          return { response: `${HENAD_CANARY}: warm grey, because it calms the room without making it feel cold or corporate.` };
+        }
+        if (model === NOUS_MODEL) {
+          return { response: `${NOUS_CANARY}: deep green, because people actually relax in it and it hides a long day well.` };
+        }
+        void inputs;
+        return { response: "A plain answer that is long enough to stand on its own." };
+      },
+    };
+    const env = envFor(ai, db);
+    const streamed = await handleAgent(
+      new Request("https://henad.youneek.dev/agent/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "9.9.9.8" },
+        body: JSON.stringify({ question: QUESTION, host: "both", stream: true, reply_mode: "expert" }),
+      }),
+      env,
+      { waitUntil: () => undefined },
+    );
+    const events = (await streamed.text())
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { stage?: string; host_id?: string; text?: string });
+    const spoken = events.filter((event) => event.host_id === "henad" || event.host_id === "cohost").map((event) => event.host_id);
+    expect(spoken).toEqual(["cohost", "henad"]);
+    const saved = db.rows("SELECT content FROM chat_messages WHERE role = 'assistant' ORDER BY rowid").map((row) => String(row.content));
+    expect(saved[0]).toContain("[Nous]");
+    expect(saved[0]).toContain(NOUS_CANARY);
+    expect(saved[1]).toContain(HENAD_CANARY);
+    expect(saved[1]).not.toContain("[Nous]");
+
+    const plain = await ask(envFor(ai, new SqliteD1()), { reply_mode: "expert" });
+    const hosts = plain.hosts as Array<{ host_id: string }>;
+    expect(hosts.map((host) => host.host_id)).toEqual(["cohost", "henad"]);
+  });
 });
 
 describe("runIndependentTurn", () => {
@@ -212,6 +257,34 @@ describe("runIndependentTurn", () => {
     expect(emitted).toEqual(["henad", "cohost"]);
     expect(persisted).toEqual(["henad", "cohost"]);
     expect(out.map((e) => e.host)).toEqual(["henad", "cohost"]);
+  });
+
+  it("keeps Nous first when she finishes first, including persist and the returned answers", async () => {
+    const emitted: string[] = [];
+    const persisted: string[] = [];
+    let releaseHenad!: () => void;
+    const henadGate = new Promise<void>((resolve) => (releaseHenad = resolve));
+    const run = runIndependentTurn<string>({
+      history: [{ role: "user", content: "earlier" }],
+      answer: async (host) => {
+        if (host === "henad") await henadGate;
+        return `${host}-final`;
+      },
+      emit: async (host) => {
+        emitted.push(host);
+      },
+      persist: async (host) => {
+        persisted.push(host);
+      },
+    });
+    await Promise.resolve();
+    expect(emitted).toEqual(["cohost"]);
+    expect(persisted).toEqual([]);
+    releaseHenad();
+    const out = await run;
+    expect(emitted).toEqual(["cohost", "henad"]);
+    expect(persisted).toEqual(["cohost", "henad"]);
+    expect(out.map((e) => e.host)).toEqual(["cohost", "henad"]);
   });
 
   it("gives each host an independent history snapshot", () => {
