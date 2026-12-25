@@ -60,7 +60,79 @@
   padding: 2px 9px;
   color: var(--text);
 }
-.dt-takes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dt-takes {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+@media (min-width: 768px) {
+  .dt-takes::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    left: 50%;
+    width: 1px;
+    background: rgba(255, 255, 255, 0.11);
+    pointer-events: none;
+  }
+  .dt-takes > .host-card.host-henad { grid-column: 1; grid-row: 1; }
+  .dt-takes > .host-card.host-cohost { grid-column: 2; grid-row: 1; }
+}
+@media (max-width: 767px) {
+  .dt-takes {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+}
+
+/* Challenge / Debate progression stepper: First takes → Challenge rounds → Final positions */
+.dt-progression {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 12px;
+}
+.dt-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.dt-step::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+}
+.dt-step.is-active {
+  color: var(--text);
+  font-weight: 600;
+}
+.dt-step.is-active::before {
+  background: var(--henad-accent);
+  box-shadow: 0 0 8px rgba(255, 176, 84, 0.55);
+}
+.dt-step.is-done {
+  color: var(--cohost-accent);
+}
+.dt-step.is-done::before {
+  background: var(--cohost-accent);
+}
+.dt-step-sep {
+  color: rgba(255, 255, 255, 0.25);
+  font-size: 11px;
+}
 .dt-takes .host-card { margin: 0; }
 .dt-takes .host-card.host-henad {
   border: 1px solid var(--henad-line);

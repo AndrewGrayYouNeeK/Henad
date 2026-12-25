@@ -72,6 +72,62 @@
     return span;
   }
 
+  function setMode(nextKey) {
+    if (!MODES.some((m) => m.key === nextKey) && !presetFor(nextKey)) return;
+    try {
+      localStorage.setItem(MODE_KEY, nextKey);
+    } catch {
+      // Applies until reload.
+    }
+    renderPicker();
+  }
+
+  function syncPrimaryBar(both, current) {
+    const bar = document.getElementById("primary-mode-bar");
+    if (bar) {
+      bar.hidden = !both;
+      bar.querySelectorAll("[data-dual-mode]").forEach((btn) => {
+        const key = btn.getAttribute("data-dual-mode");
+        const on = key === current || (key === "debate" && current === "collaborative");
+        btn.setAttribute("aria-checked", on ? "true" : "false");
+        btn.classList.toggle("is-active", on);
+        if (!btn.dataset.dualBound) {
+          btn.dataset.dualBound = "1";
+          btn.addEventListener("click", (event) => {
+            event.preventDefault();
+            setMode(key);
+          });
+        }
+      });
+    }
+    const presetWrap = document.getElementById("presets-menu-wrap");
+    const presetBtn = document.getElementById("presets-menu-btn");
+    const presetLabel = document.getElementById("presets-menu-label");
+    const popover = document.getElementById("presets-popover");
+    if (presetWrap) presetWrap.hidden = !both;
+    const activePreset = presetFor(current);
+    if (presetBtn) presetBtn.classList.toggle("has-preset", Boolean(activePreset));
+    if (presetLabel) presetLabel.textContent = activePreset ? activePreset.label : "Presets";
+    if (popover) {
+      popover.replaceChildren();
+      for (const preset of PRESETS) {
+        const item = el("button", "presets-popover-item", "");
+        item.type = "button";
+        item.setAttribute("role", "menuitemradio");
+        item.setAttribute("aria-checked", preset.key === current ? "true" : "false");
+        item.classList.toggle("is-active", preset.key === current);
+        item.append(el("span", "presets-item-name", preset.label), el("span", "presets-item-hint", preset.hint));
+        item.addEventListener("click", (event) => {
+          event.preventDefault();
+          setMode(preset.key);
+          popover.hidden = true;
+          if (presetBtn) presetBtn.setAttribute("aria-expanded", "false");
+        });
+        popover.append(item);
+      }
+    }
+  }
+
   function renderPicker() {
     const box = document.getElementById("dual-picker");
     const wrap = document.getElementById("dual-picker-wrap");
@@ -88,12 +144,7 @@
       button.title = choice.hint;
       button.addEventListener("click", (event) => {
         event.preventDefault();
-        try {
-          localStorage.setItem(MODE_KEY, choice.key);
-        } catch {
-          // Applies until reload.
-        }
-        renderPicker();
+        setMode(choice.key);
       });
       box.append(button);
     }
@@ -118,19 +169,16 @@
       button.title = preset.hint;
       button.addEventListener("click", (event) => {
         event.preventDefault();
-        try {
-          localStorage.setItem(MODE_KEY, preset.key);
-        } catch {
-          // Applies until reload.
-        }
-        renderPicker();
+        setMode(preset.key);
       });
       presetsBox.append(button);
     }
     const hint = document.getElementById("dual-picker-hint");
     if (hint) hint.textContent = (MODES.find((m) => m.key === current) || presetFor(current) || MODES[0]).hint;
-    // Update the "Both · Challenge" trigger label right now, not only via the menu observer.
+    syncPrimaryBar(both, current);
+    // Update the "Both · Challenge" trigger label and elevated mode banner right now.
     if (typeof updateComposerModeChip === "function") updateComposerModeChip();
+    if (typeof window.henadUpdateModeBanner === "function") window.henadUpdateModeBanner();
   }
 
   function linked(node, text) {
@@ -320,17 +368,41 @@
     let takes = null;
     let exchange = null;
     let exchangeChip = null;
+    let stepNodes = null;
     const rounds = new Map();
     const messageNodes = new Map();
     const spoken = [];
     const spokenById = new Map();
+    const baseLabel = preset ? preset.label : (kind === "synthesis" ? "Synthesis" : "Challenge");
     const speakNow = (hostId, text, element) => {
       if (typeof window.henadDualSpeak === "function") window.henadDualSpeak(hostId, text, element);
+    };
+    const notifyBanner = (phase) => {
+      if (typeof window.henadUpdateModeBanner === "function") {
+        window.henadUpdateModeBanner({ label: phase ? `${baseLabel} · ${phase}` : baseLabel, mode: preset ? "preset" : kind });
+      }
+    };
+    const setProgression = (stageIndex) => {
+      if (!stepNodes) return;
+      stepNodes.forEach((node, idx) => {
+        node.classList.toggle("is-done", idx < stageIndex);
+        node.classList.toggle("is-active", idx === stageIndex);
+      });
     };
 
     const ensure = () => {
       if (root) return root;
       root = el("div", "message assistant dual-thinking");
+      if (kind !== "synthesis") {
+        const prog = el("div", "dt-progression");
+        prog.setAttribute("aria-label", "Challenge progression");
+        const s1 = el("span", "dt-step is-active", "First takes");
+        const s2 = el("span", "dt-step", "Challenge rounds");
+        const s3 = el("span", "dt-step", "Final positions");
+        prog.append(s1, el("span", "dt-step-sep", "→"), s2, el("span", "dt-step-sep", "→"), s3);
+        stepNodes = [s1, s2, s3];
+        root.append(prog);
+      }
       const log = typeof chatLog === "function" ? chatLog() : null;
       if (log) log.append(root);
       return root;
@@ -338,7 +410,9 @@
     const ensureTakes = () => {
       if (takes) return takes;
       ensure();
-      const label = rowLabel(preset ? `${preset.label} · first takes` : "Blind first takes", "written separately · locked");
+      setProgression(0);
+      notifyBanner("First takes");
+      const label = rowLabel(preset ? `${preset.label} · First takes` : "First takes", "written separately · locked");
       takes = el("div", "dt-takes");
       root.append(label.row, takes);
       return takes;
@@ -346,7 +420,8 @@
     const ensureExchange = () => {
       if (exchange) return exchange;
       ensure();
-      const label = rowLabel("The exchange", "Comparing their takes");
+      setProgression(1);
+      const label = rowLabel("Challenge rounds", "Comparing their takes");
       exchangeChip = label.chip;
       exchange = el("div", "dt-exchange");
       root.append(label.row, exchange);
@@ -355,6 +430,7 @@
     const roundBox = (n, labelText) => {
       if (rounds.has(n)) return rounds.get(n);
       ensureExchange();
+      notifyBanner(`Round ${n}`);
       const details = el("details", "dt-round");
       details.open = true;
       const summary = el("summary");
@@ -392,15 +468,17 @@
       lock.append(el("div", "dt-lock", "Locked once written"), playControl(hostId, m.text, `Play ${hostName(hostId)}'s first take`));
       card.append(lock);
       speakNow(hostId, m.text, card);
-      // Henad on the left, Nous on the right, whichever lands first.
-      if (hostId === "henad") box.prepend(card);
-      else box.append(card);
+      // Append in arrival order so mobile preserves whichever host answered first;
+      // desktop CSS Grid pins Henad™ left and Nous right regardless of DOM order.
+      box.append(card);
       messageNodes.set(m.message_id, card);
     };
 
     const addRoundMessage = (m) => {
       const hostId = m.speaker === "cohost" ? "cohost" : "henad";
       if (m.type === "FINAL_POSITION") {
+        setProgression(2);
+        notifyBanner("Final positions");
         const parent = messageNodes.get(m.reply_to);
         if (parent && m.confidence) parent.dataset.confidence = m.confidence;
         const line = el("div", "dt-final");
@@ -509,6 +587,8 @@
             const short = answer.length <= 400;
             if ((preset && preset.voice) || short) speakNow("henad", answer, root);
           }
+          setProgression(3);
+          notifyBanner(kind === "synthesis" ? "" : "Final positions");
           root.append(rowLabel("Synthesis").row, synthesisCard({ ...entry, play }));
           root.dataset.speech = `[Synthesis] ${entry.synthesis.answer || ""}`;
           if (window.matchMedia && window.matchMedia("(max-width: 720px)").matches) {
@@ -575,7 +655,7 @@
     return root;
   }
 
-  window.henadDual = { mode, payload, presets: PRESETS, renderPicker, createView, renderAll, savedSynthesis };
+  window.henadDual = { mode, setMode, payload, presets: PRESETS, renderPicker, createView, renderAll, savedSynthesis };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", renderPicker);
   else renderPicker();
 })();
