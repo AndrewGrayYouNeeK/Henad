@@ -2275,6 +2275,9 @@ function createDuoView() {
         card.classList.add("host-main");
       }
       row.append(card);
+      const hasBothHosts = Boolean(row.querySelector(".host-henad") && row.querySelector(".host-cohost"));
+      message.classList.toggle("solo", !hasBothHosts);
+      message.classList.toggle("has-both", hasBothHosts);
       scrollToBottom();
       await revealCardText(card, reply.text);
       finishHostCard(card, reply);
@@ -2508,6 +2511,11 @@ function attachSavedCohostReply(text) {
   const card = buildHostCard("cohost", "");
   appendLinkedText(card.querySelector(".bubble"), text);
   row.append(card);
+  const parentMsg = row.closest(".message.duo");
+  if (parentMsg && row.querySelector(".host-henad") && row.querySelector(".host-cohost")) {
+    parentMsg.classList.remove("solo");
+    parentMsg.classList.add("has-both");
+  }
   finishHostCard(card, { text });
   scrollToBottom();
 }
@@ -2524,6 +2532,11 @@ function appendSavedHostCard(row, hostId, text, stage) {
   } else if (stage === "take" && label) label.textContent = `${CO_HOST_NAME}'s take`;
   appendLinkedText(card.querySelector(".bubble"), text);
   row.append(card);
+  const parentMsg = row.closest(".message.duo");
+  if (parentMsg && row.querySelector(".host-henad") && row.querySelector(".host-cohost")) {
+    parentMsg.classList.remove("solo");
+    parentMsg.classList.add("has-both");
+  }
   finishHostCard(card, { text });
   return card;
 }
@@ -5123,6 +5136,8 @@ function refreshAuthModal() {
     const auth = state.account.auth === "local" ? "local owner" : state.account.role;
     label.textContent = state.account.email;
     button.textContent = "Account";
+    const topAcctLabel = document.getElementById("topbar-account-label");
+    if (topAcctLabel) topAcctLabel.textContent = state.account.role === "owner" ? "Owner" : "Account";
     renderOwnerTools();
     // Display only. The server decides what the account may do.
     if (security) {
@@ -5134,6 +5149,8 @@ function refreshAuthModal() {
     signedOut.hidden = false;
     if (security) security.hidden = true;
     button.textContent = "Log in";
+    const topAcctLabel = document.getElementById("topbar-account-label");
+    if (topAcctLabel) topAcctLabel.textContent = "Log in";
   }
   // Chat history follows the account (cleared on sign-out or a switch).
   syncChatHistoryAccount();
@@ -7990,6 +8007,53 @@ window.henadTools = {
   isOpen: toolsDrawerOpen,
 };
 
+// Elevated color-coded mode banner above the conversation area.
+function updateModeBanner(override) {
+  const banner = document.getElementById("mode-banner");
+  const labelNode = document.getElementById("mode-banner-label");
+  const subNode = document.getElementById("mode-banner-sub");
+  if (!banner || !labelNode) return;
+  const pickedText = (selector) => {
+    const node = document.querySelector(selector + ' [role="radio"][aria-checked="true"]');
+    return node ? node.textContent.trim() : "";
+  };
+  const hostKey = typeof selectedHost === "function" ? selectedHost() : "both";
+  const hostLabel = pickedText("#host-picker") || (hostKey === "henad" ? "Henad™" : hostKey === "cohost" ? CO_HOST_NAME : "Both");
+  const dualKey = window.henadDual && typeof window.henadDual.mode === "function" ? window.henadDual.mode() : "independent";
+  const modeLabel = pickedText("#dual-picker") || pickedText("#dual-presets") || "Independent";
+  const subMap = {
+    independent: "Two minds, independent takes",
+    debate: "Locked first takes, then cross-examination",
+    collaborative: "Challenge each other, then build together",
+    synthesis: "Both takes combined; disagreements kept",
+  };
+  let dataMode = dualKey;
+  let text = "";
+  let sub = "";
+  if (override && override.label) {
+    text = override.label;
+    dataMode = override.mode || dualKey || "debate";
+    sub = subMap[dataMode] || "Live dual thinking";
+  } else if (hostKey === "henad") {
+    dataMode = "solo-henad";
+    text = "Henad™ · Solo";
+    sub = "Single-host view";
+  } else if (hostKey === "cohost") {
+    dataMode = "solo-cohost";
+    text = `${CO_HOST_NAME} · Solo`;
+    sub = "Single-host view";
+  } else {
+    const isPreset = !subMap[dualKey];
+    dataMode = isPreset ? "preset" : dualKey;
+    text = `${hostLabel} · ${modeLabel}`;
+    sub = subMap[dualKey] || "Preset dual thinking mode";
+  }
+  banner.dataset.mode = dataMode;
+  labelNode.textContent = text;
+  if (subNode) subNode.textContent = sub;
+}
+window.henadUpdateModeBanner = updateModeBanner;
+
 // Compact "who answers · how they think" chip above the composer.
 function updateComposerModeChip() {
   const label = document.getElementById("composer-mode-label");
@@ -8001,8 +8065,54 @@ function updateComposerModeChip() {
   const host = pickedText("#host-picker") || "Both";
   const wrap = document.getElementById("dual-picker-wrap");
   const modeVisible = wrap && !wrap.hidden && getComputedStyle(wrap).display !== "none";
-  const mode = modeVisible ? pickedText("#dual-picker") : "";
+  const mode = modeVisible ? (pickedText("#dual-picker") || pickedText("#dual-presets")) : "";
   label.textContent = mode ? `${host} · ${mode}` : host;
+  updateModeBanner();
+}
+
+// Wire top-bar History & Account controls and the sticky Presets popover.
+{
+  const topHistory = document.getElementById("topbar-history-btn");
+  if (topHistory) {
+    topHistory.addEventListener("click", () => {
+      toggleLeftPanel();
+      const open = isMobile()
+        ? document.body.classList.contains("sidebar-open")
+        : !document.body.classList.contains("sidebar-collapsed");
+      if (open) {
+        const search = document.getElementById("history-search");
+        if (search) search.focus();
+      }
+    });
+  }
+  const topAccount = document.getElementById("topbar-account-btn");
+  if (topAccount) {
+    topAccount.addEventListener("click", () => {
+      openSignInModal();
+    });
+  }
+  const presetsBtn = document.getElementById("presets-menu-btn");
+  const presetsPop = document.getElementById("presets-popover");
+  if (presetsBtn && presetsPop) {
+    const closePresets = () => {
+      presetsPop.hidden = true;
+      presetsBtn.setAttribute("aria-expanded", "false");
+    };
+    presetsBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const willOpen = presetsPop.hidden;
+      presetsPop.hidden = !willOpen;
+      presetsBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    });
+    document.addEventListener("click", (event) => {
+      if (presetsPop.hidden) return;
+      if (presetsPop.contains(event.target) || event.target.closest("#presets-menu-btn")) return;
+      closePresets();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !presetsPop.hidden) closePresets();
+    });
+  }
 }
 
 {

@@ -4,12 +4,12 @@
 
 :root {
   --henad-accent: #ffb054;
-  --henad-soft: rgba(255, 176, 84, 0.08);
-  --henad-line: rgba(255, 176, 84, 0.32);
-  --cohost-accent: #ff7ac0;
+  --henad-soft: rgba(255, 176, 84, 0.09);
+  --henad-line: rgba(255, 176, 84, 0.34);
+  --cohost-accent: #7dd3fc;
   --cohost-accent-2: #6fe3d6;
-  --cohost-soft: rgba(255, 122, 192, 0.08);
-  --cohost-line: rgba(255, 122, 192, 0.32);
+  --cohost-soft: rgba(125, 211, 252, 0.08);
+  --cohost-line: rgba(125, 211, 252, 0.34);
 }
 
 /* ---------------------------------------------------------------- avatars */
@@ -109,10 +109,36 @@ body.talk-cohost .host-avatar-cohost {
   align-items: stretch;
 }
 .duo-row {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-auto-flow: dense;
+  align-items: start;
+  gap: 12px 24px;
   width: 100%;
+}
+/* Strict two-column side-by-side separation on desktop & large tablets (>=768px):
+   Henad™ always left (warmer), Nous always right (cooler), thin vertical divider. */
+@media (min-width: 768px) {
+  .message.duo:not(.solo) .duo-row::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    left: 50%;
+    width: 1px;
+    background: rgba(255, 255, 255, 0.11);
+    pointer-events: none;
+  }
+  .message.duo:not(.solo) .duo-row > .host-card.host-henad {
+    grid-column: 1;
+  }
+  .message.duo:not(.solo) .duo-row > .host-card.host-henad:first-of-type {
+    grid-row: 1;
+  }
+  .message.duo:not(.solo) .duo-row > .host-card.host-cohost {
+    grid-column: 2;
+  }
 }
 .message.duo.solo .duo-row {
   grid-template-columns: minmax(0, 1fr);
@@ -120,20 +146,22 @@ body.talk-cohost .host-avatar-cohost {
 .host-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 10px 12px 8px;
-  border-radius: 18px;
+  padding: 13px 15px 11px;
+  border-radius: 16px;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
   transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 .host-card.host-henad {
-  background: linear-gradient(180deg, var(--henad-soft), rgba(0, 0, 0, 0) 70%);
+  background: linear-gradient(180deg, var(--henad-soft), rgba(0, 0, 0, 0) 75%);
   border-color: var(--henad-line);
+  border-left: 3px solid var(--henad-accent);
 }
 .host-card.host-cohost {
-  background: linear-gradient(180deg, var(--cohost-soft), rgba(0, 0, 0, 0) 70%);
+  background: linear-gradient(180deg, var(--cohost-soft), rgba(0, 0, 0, 0) 75%);
   border-color: var(--cohost-line);
+  border-left: 3px solid var(--cohost-accent);
 }
 .host-card-head {
   display: flex;
@@ -175,18 +203,25 @@ body.talk-cohost .host-avatar-cohost {
   box-shadow: 0 0 0 1px var(--cohost-accent), 0 0 18px rgba(255, 122, 192, 0.25);
 }
 
-/* iPhone and narrow windows: the two answers stack in arrival order. */
-@media (max-width: 720px) {
-  .duo-row {
-    grid-template-columns: minmax(0, 1fr);
+/* Mobile (<768px): stack vertically in exact DOM arrival order (if Nous replies first, she stays on top). */
+@media (max-width: 767px) {
+  .duo-row,
+  .message.duo .duo-row {
+    display: flex;
+    flex-direction: column;
     gap: 10px;
+  }
+  .host-card {
+    padding: 11px 13px 10px;
+  }
+  .host-name {
+    font-size: 0.94rem;
   }
 }
 
-/* The co-host's short addition under Henad's answer. */
+/* The co-host's short addition in her column. */
 .host-card.host-note {
-  margin-left: 18px;
-  padding: 8px 12px 6px;
+  padding: 10px 13px 9px;
   border-style: dashed;
   font-size: 0.95em;
 }
@@ -194,18 +229,12 @@ body.talk-cohost .host-avatar-cohost {
   width: 20px;
   height: 20px;
 }
-@media (max-width: 720px) {
-  .host-card.host-note {
-    margin-left: 10px;
-  }
-}
 
-/* The co-host's quick opener above Henad's main answer. */
+/* The co-host's quick opener in her column. */
 .host-card.host-opener {
-  padding: 7px 12px 5px;
-  font-size: 0.93em;
+  padding: 9px 13px 8px;
+  font-size: 0.94em;
   border-radius: 14px;
-  max-width: 92%;
 }
 .host-card.host-opener .host-avatar {
   width: 20px;
@@ -213,7 +242,5 @@ body.talk-cohost .host-avatar-cohost {
 }
 .host-card.host-main {
   border-width: 1.5px;
-}
-.message.duo .duo-row {
-  gap: 10px;
+  border-left-width: 3px;
 }

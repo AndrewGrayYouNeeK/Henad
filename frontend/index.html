@@ -41,20 +41,20 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Montserrat:wght@500&family=Instrument+Serif:ital@0;1&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/assets/styles.css?v=shapes-1" />
+    <link rel="stylesheet" href="/assets/styles.css?v=shapes-1-twohost1" />
     <link rel="stylesheet" href="/assets/account-extras.css?v=header-icon-1" />
     <link rel="stylesheet" href="/assets/training.css?v=header-icon-1" />
     <link rel="stylesheet" href="/assets/black-hole.css?v=header-icon-1" />
-    <link rel="stylesheet" href="/assets/duo.css?v=order-1" />
-    <link rel="stylesheet" href="/assets/dual.css?v=modes-4" />
-    <link rel="stylesheet" href="/assets/compare-export.css?v=compare-1" />
+    <link rel="stylesheet" href="/assets/duo.css?v=order-1-twohost1" />
+    <link rel="stylesheet" href="/assets/dual.css?v=twohost-1" />
+    <link rel="stylesheet" href="/assets/compare-export.css?v=twohost-1" />
     <link rel="stylesheet" href="/assets/landing-home.css?v=home-6" />
     <link rel="stylesheet" href="/assets/mode-demo.css?v=demo-1" />
     <link rel="stylesheet" href="/assets/native.css?v=native-1" />
     <link rel="stylesheet" href="/assets/karaoke.css?v=karaoke-1" />
     <link rel="stylesheet" href="/assets/features.css?v=features-3" />
     <link rel="stylesheet" href="/assets/dual-lab.css?v=grok-1" />
-    <link rel="stylesheet" href="/assets/layout-grok.css?v=grok-1" />
+    <link rel="stylesheet" href="/assets/layout-grok.css?v=twohost-1" />
   </head>
   <body class="auth-pending">
     <a class="skip-link" href="#chat-input">Skip to the chat box</a>
@@ -375,33 +375,61 @@
     </div>
 
     <div class="app-shell">
-      <button
-        id="sidebar-toggle"
-        class="sidebar-toggle"
-        type="button"
-        aria-expanded="true"
-        aria-controls="sidebar"
-        aria-label="Toggle left menu"
-        title="Toggle left menu ( [ )"
-      >
-        <span class="sidebar-toggle-icon" aria-hidden="true">☰</span>
-        <span class="sidebar-toggle-label">Menu</span>
-      </button>
-      <button
-        id="panel-right-toggle"
-        class="panel-right-toggle"
-        type="button"
-        aria-expanded="false"
-        aria-controls="panel-right"
-        aria-label="Toggle tools panel"
-        title="Toggle tools panel ( ] )"
-      >
-        <span aria-hidden="true">☷</span>
-        <span class="sidebar-toggle-label">Tools</span>
-      </button>
-      <a class="hn-chrome" href="/" aria-label="Henad™ and Nous home">
-        <img class="hn-mark" src="/assets/brand/hn-monogram-header.webp" width="774" height="611" alt="" />
-      </a>
+      <header class="app-topbar" id="app-topbar" aria-label="App navigation">
+        <div class="app-topbar-left">
+          <button
+            id="sidebar-toggle"
+            class="sidebar-toggle topbar-btn"
+            type="button"
+            aria-expanded="true"
+            aria-controls="sidebar"
+            aria-label="Toggle sidebar"
+            title="Toggle sidebar ( [ )"
+          >
+            <span class="sidebar-toggle-icon" aria-hidden="true">☰</span>
+            <span class="sidebar-toggle-label">Menu</span>
+          </button>
+          <a class="hn-chrome topbar-brand" href="/" aria-label="Henad™ and Nous home">
+            <img class="hn-mark" src="/assets/brand/hn-monogram-header.webp" width="774" height="611" alt="" />
+            <span class="hn-names hn-names-topbar"><span class="hn-names-henad">Henad™</span> <span class="hn-names-amp">&amp;</span> <span class="hn-names-nous">Nous</span></span>
+          </a>
+        </div>
+        <div class="app-topbar-right">
+          <button
+            id="panel-right-toggle"
+            class="panel-right-toggle topbar-btn"
+            type="button"
+            aria-expanded="false"
+            aria-controls="panel-right"
+            aria-label="Toggle tools panel"
+            title="Toggle tools panel ( ] )"
+          >
+            <span aria-hidden="true">☷</span>
+            <span class="sidebar-toggle-label">Tools</span>
+          </button>
+          <button
+            id="topbar-history-btn"
+            class="topbar-btn"
+            type="button"
+            aria-controls="sidebar"
+            aria-label="Open chat history"
+            title="History ( [ )"
+          >
+            <span aria-hidden="true">◷</span>
+            <span class="topbar-btn-label">History</span>
+          </button>
+          <button
+            id="topbar-account-btn"
+            class="topbar-btn topbar-account-btn"
+            type="button"
+            aria-label="Account and settings"
+            title="Account"
+          >
+            <span aria-hidden="true">◉</span>
+            <span class="topbar-btn-label" id="topbar-account-label">Account</span>
+          </button>
+        </div>
+      </header>
 
       <aside class="sidebar" id="sidebar" aria-label="Chats">
         <div class="sidebar-top">
@@ -421,7 +449,7 @@
           </div>
 
           <button id="new-chat-btn" class="btn new-chat-btn" type="button">
-            <span aria-hidden="true">＋</span> New chat
+            <span aria-hidden="true">＋</span> New
           </button>
 
           <label class="sidebar-search" for="history-search">
@@ -438,7 +466,7 @@
         <nav class="tool-nav" id="tool-nav" aria-label="Tools" hidden></nav>
 
         <div class="history-block" aria-label="Chat history">
-          <p class="sidebar-section-label">Chats</p>
+          <p class="sidebar-section-label">Recent</p>
           <div id="history-groups" class="history-groups">
             <p class="hint history-empty">No saved chats yet.</p>
           </div>
@@ -485,6 +513,12 @@
           </div>
 
           <div class="chat-stage" id="chat-stage">
+            <div id="mode-banner" class="mode-banner" data-mode="independent" role="status" aria-live="polite">
+              <span class="mode-banner-dot" aria-hidden="true"></span>
+              <span id="mode-banner-label" class="mode-banner-label">Both · Independent</span>
+              <span id="mode-banner-sub" class="mode-banner-sub">Two minds, independent takes</span>
+            </div>
+
             <div class="empty-greeting" id="empty-greeting">
               <p class="hn-names"><span class="hn-names-henad">Henad™</span> <span class="hn-names-amp">&amp;</span> <span class="hn-names-nous">Nous</span></p>
               <p class="greeting-line" id="greeting-line">What do you want to understand?</p>
@@ -594,6 +628,25 @@
                         </button>
                       </div>
                     </div>
+                <div id="primary-mode-bar" class="primary-mode-bar" role="radiogroup" aria-label="Thinking mode">
+                  <button type="button" class="primary-mode-btn" role="radio" data-dual-mode="independent" aria-checked="true" title="Two independent answers side by side">Independent</button>
+                  <button type="button" class="primary-mode-btn" role="radio" data-dual-mode="debate" aria-checked="false" title="Blind first takes, then cross-examination">Challenge</button>
+                  <button type="button" class="primary-mode-btn" role="radio" data-dual-mode="synthesis" aria-checked="false" title="One combined answer that keeps disagreements">Synthesis</button>
+                </div>
+                <div class="presets-menu-wrap" id="presets-menu-wrap">
+                  <button
+                    id="presets-menu-btn"
+                    class="presets-menu-btn"
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    aria-controls="presets-popover"
+                    title="10 thinking presets"
+                  >
+                    <span id="presets-menu-label">Presets</span><span class="mode-chip-caret" aria-hidden="true">▾</span>
+                  </button>
+                  <div id="presets-popover" class="presets-popover" hidden role="menu" aria-label="Thinking presets"></div>
+                </div>
                 <div class="reply-mode-switch" role="group" aria-label="Reply pace">
                   <button id="reply-mode-fast" class="reply-mode-option" type="button" aria-pressed="true" title="Fast: a short answer from the selected host">Fast</button>
                   <button id="reply-mode-expert" class="reply-mode-option" type="button" aria-pressed="false" title="Expert: the fuller answer from the selected host">Expert</button>
@@ -1789,9 +1842,9 @@
     <script src="/assets/chat-history-store.js?v=signout-1"></script>
     <script src="/assets/bark-voice.js?v=bark-1"></script>
     <script src="/assets/ambient-sounds.js?v=ambient-1"></script>
-    <script src="/assets/app.js?v=guest-1-slow"></script>
+    <script src="/assets/app.js?v=guest-1-slow-twohost1"></script>
     <script src="/assets/mode-demo.js?v=demo-1"></script>
-    <script src="/assets/dual.js?v=guest-1-voice"></script>
+    <script src="/assets/dual.js?v=guest-1-voice-twohost1"></script>
     <script src="/assets/compare-export.js?v=dt3-1"></script>
     <script src="/assets/world-encoder.js?v=header-icon-1"></script>
     <script src="/assets/account-extras.js?v=header-icon-1"></script>
