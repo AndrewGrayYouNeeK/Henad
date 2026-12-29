@@ -240,6 +240,12 @@ for (const [id, mode] of [["guest-banner-signup", "signup"], ["guest-prompt-sign
 const guestPromptDismiss = document.getElementById("guest-prompt-dismiss");
 if (guestPromptDismiss) guestPromptDismiss.addEventListener("click", hideGuestPrompt);
 
+/* Sample-model failures in plain words: sign-in required, today's limit, or temporarily unavailable. */
+function sampleError(error, what) {
+  if (window.HenadSampleError) return window.HenadSampleError.describe(error, what);
+  return { kind: "other", text: (error && error.message) || "Please try again in a moment." };
+}
+
 /* ---------------------------------------------------------------- helpers */
 
 function errorMessage(response, data, text) {
@@ -778,6 +784,17 @@ function starterIdFromQuestion(question) {
   return "weather";
 }
 
+function sampleNameFor(starterId) {
+  const names = {
+    weather: "the Central Park temperature sample",
+    stocks: "the AAPL sample",
+    crypto: "the Bitcoin sample",
+    "near-earth": "the near-Earth sample",
+    lunar: "the moon illumination sample",
+  };
+  return names[starterId] || "this sample model";
+}
+
 function sampleModelLines(starterId, series, steps) {
   const name = series.name || series.dataset || "this sample series";
   const unitLabel = displayUnitForStarter(starterId, series.unit);
@@ -922,11 +939,12 @@ async function sampleModelReply(question) {
     if (comparison) reply.text = `${reply.text}\n\n${comparison}`;
     return reply;
   } catch (error) {
-    return {
-      text:
-        "I could not load that sample model right now. " +
-        (error.message || "Please try again in a moment."),
-    };
+    const problem = sampleError(error, sampleNameFor(starterId));
+    const reply = { text: problem.text };
+    if (problem.kind === "signin" && isGuest()) {
+      reply.actions = [["Create a free account", () => openGate("signup")], ["Sign in", () => openGate("login")]];
+    }
+    return reply;
   }
 }
 
@@ -1715,9 +1733,16 @@ async function duoOrDualFromJson(data) {
   return null;
 }
 
+/** A host's own words only: lines written under the other host's label never reach that card. */
+function hostText(hostId, text) {
+  const value = String(text == null ? "" : text);
+  return window.HenadHostTurn ? window.HenadHostTurn.ownTurnOnly(value, hostId === "cohost" ? "cohost" : "henad") : value;
+}
+
 function normalizeAskResult(result, facts) {
   rememberVoiceBudget(result);
-  const text = result && typeof result.text === "string" ? result.text.trim() : "";
+  const rawText = result && typeof result.text === "string" ? result.text.trim() : "";
+  const text = result && !result.capped && rawText ? hostText(result.host_id, rawText) : rawText;
   const toolsUsed = Array.isArray(result && result.tools_used)
     ? result.tools_used.filter((name) => typeof name === "string" && name.trim())
     : [];
@@ -2465,11 +2490,17 @@ async function consumeDuoStream(response) {
     for (;;) {
       const { value, done } = await reader.read();
       if (value) buffer += decoder.decode(value, { stream: true });
-      let newline;
-      while ((newline = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, newline).trim();
-        buffer = buffer.slice(newline + 1);
-        if (line) await handle(line);
+      const split = window.HenadHostTurn ? window.HenadHostTurn.splitLines(buffer) : null;
+      if (split) {
+        buffer = split.rest;
+        for (const line of split.lines) await handle(line);
+      } else {
+        let newline;
+        while ((newline = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, newline).trim();
+          buffer = buffer.slice(newline + 1);
+          if (line) await handle(line);
+        }
       }
       if (done) break;
     }
@@ -2495,7 +2526,7 @@ function attachSavedCohostReply(text) {
   if (last && last.classList.contains("duo") && !last.querySelector(".host-cohost")) {
     row = last.querySelector(".duo-row");
   } else if (last && last.classList.contains("assistant") && !last.classList.contains("duo")) {
-    const henadText = last.dataset.replyText || last.dataset.speech || "";
+    const henadText = hostText("henad", last.dataset.replyText || last.dataset.speech || "");
     last.remove();
     const made = duoRow();
     row = made.row;
@@ -2508,6 +2539,7 @@ function attachSavedCohostReply(text) {
     made.message.classList.add("solo");
     row = made.row;
   }
+  text = hostText("cohost", text);
   const card = buildHostCard("cohost", "");
   appendLinkedText(card.querySelector(".bubble"), text);
   row.append(card);
@@ -2521,7 +2553,8 @@ function attachSavedCohostReply(text) {
 }
 
 /** One card of a reopened Both answer, styled like the live stream. */
-function appendSavedHostCard(row, hostId, text, stage) {
+function appendSavedHostCard(row, hostId, savedText, stage) {
+  const text = hostText(hostId, savedText);
   const card = buildHostCard(hostId, "");
   const label = card.querySelector(".host-name");
   if (stage === "opener") card.classList.add("host-opener");
@@ -5775,7 +5808,7 @@ async function runDiffusionDemo() {
   } catch (error) {
     if (status) {
       status.hidden = false;
-      status.textContent = error.message || "Could not run the diffusion demo.";
+      status.textContent = sampleError(error, "the weather sample futures").text;
     }
   } finally {
     if (button) button.disabled = false;
@@ -6113,7 +6146,7 @@ async function runJepaDemo() {
   } catch (error) {
     if (status) {
       status.hidden = false;
-      status.textContent = error.message || "Could not run the JEPA compare.";
+      status.textContent = sampleError(error, "the weather sample compare").text;
     }
   } finally {
     if (button) button.disabled = false;
@@ -7131,7 +7164,7 @@ async function openSavedChat(entry) {
         attachSavedCohostReply(body);
         last = "cohost";
       } else {
-        addReply(text);
+        addReply(hostText("henad", text));
         saved = null;
         last = "henad";
       }
