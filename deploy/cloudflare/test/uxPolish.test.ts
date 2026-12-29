@@ -24,6 +24,13 @@ describe("Compare both answers: side by side highlighting (client-side)", () => 
     expect(diff.splitSentences("One. Two? Three!\nFour")).toEqual(["One.", "Two?", "Three!", "Four"]);
   });
 
+  it("keeps a decimal point inside the same sentence", () => {
+    expect(diff.splitSentences("Paying off the loan early gives you a guaranteed 6.9% return. Interest is money kept.")).toEqual([
+      "Paying off the loan early gives you a guaranteed 6.9% return.",
+      "Interest is money kept.",
+    ]);
+  });
+
   it("highlights only sentences with no close match on the other side", () => {
     const marked = diff.markSentences(henad, nous);
     const differing = (rows: Array<{ text: string; differs: boolean }>) => rows.filter((r) => r.differs).map((r) => r.text);

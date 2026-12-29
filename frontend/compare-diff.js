@@ -19,13 +19,14 @@
       .split(/\s+/),
   );
 
-  /** Sentences in reading order (line breaks and . ! ? end a sentence). */
+  /** Sentences in reading order (line breaks and . ! ? end a sentence). Decimal points stay inside a number. */
   function splitSentences(text) {
     const out = [];
     for (const block of String(text || "").split(/\n+/)) {
-      const parts = block.match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)/g) || [];
+      const protectedBlock = block.replace(/(\d)\.(\d)/g, "$1\u0000$2");
+      const parts = protectedBlock.match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)/g) || [];
       for (const part of parts) {
-        const sentence = part.trim();
+        const sentence = part.replace(/\u0000/g, ".").trim();
         if (sentence) out.push(sentence);
       }
     }
