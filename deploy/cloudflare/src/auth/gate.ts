@@ -92,6 +92,7 @@ export function isPublicPath(method: string, pathname: string): boolean {
   // Public example transcripts and the secondary tools page (no login).
   if (method === "GET" && (pathname === "/examples" || pathname.startsWith("/examples/"))) return true;
   if (method === "GET" && pathname === "/tools") return true;
+  if (method === "GET" && (pathname === "/questions" || pathname === "/pricing")) return true;
   // Shipped weather-sample demos named on the page as "no account required" (read-only).
   if (isPublicSamplePath(method, pathname)) return true;
   if (PUBLIC_EXACT.has(pathname)) return true;

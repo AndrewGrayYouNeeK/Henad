@@ -63,8 +63,19 @@ h2 { font-size: 1.35rem; margin: 36px 0 10px; }
 .ex-card p { color: var(--muted); margin: 6px 0 0; }
 .ex-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; list-style: none; padding: 0; }
 .ex-list li { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+.ex-shell-wide { width: min(1080px, 100% - 32px); }
+.ex-questions { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 22px 0 0; padding: 0; list-style: none; }
+.ex-questions li { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+.ex-questions strong { display: block; margin-bottom: 6px; }
+.ex-questions span { color: var(--muted); font-size: 0.95rem; }
+.ex-price-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 24px 0 0; }
+.ex-price-card { background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 22px; }
+.ex-price-card.featured { border-color: rgba(255, 176, 84, 0.45); box-shadow: 0 0 0 1px rgba(255, 176, 84, 0.12); }
+.ex-price-card h2 { margin: 0 0 4px; font-size: 1.25rem; }
+.ex-price-amount { margin: 0 0 14px; font-size: 1.7rem; }
+.ex-price-card ul { margin: 0; padding: 0 0 0 1.1em; color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
 footer { color: var(--muted); font-size: 0.88rem; margin-top: 48px; text-align: center; }
 @media (max-width: 720px) {
-  .side-by-side, .split, .ex-cards, .ex-list { grid-template-columns: 1fr; }
-  .ex-shell { width: calc(100% - 24px); }
+  .side-by-side, .split, .ex-cards, .ex-list, .ex-questions, .ex-price-grid { grid-template-columns: 1fr; }
+  .ex-shell, .ex-shell-wide { width: calc(100% - 24px); }
 }

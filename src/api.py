@@ -507,6 +507,22 @@ def tools_page() -> FileResponse:
     return FileResponse(page)
 
 
+@app.get("/questions", include_in_schema=False)
+def questions_page() -> FileResponse:
+    page = FRONTEND_DIR / "questions.html"
+    if not page.exists():
+        raise HTTPException(status_code=404, detail="Questions page not found.")
+    return FileResponse(page)
+
+
+@app.get("/pricing", include_in_schema=False)
+def pricing_page() -> FileResponse:
+    page = FRONTEND_DIR / "pricing.html"
+    if not page.exists():
+        raise HTTPException(status_code=404, detail="Pricing page not found.")
+    return FileResponse(page)
+
+
 @app.get("/robots.txt", include_in_schema=False)
 def robots_txt() -> FileResponse:
     page = FRONTEND_DIR / "robots.txt"

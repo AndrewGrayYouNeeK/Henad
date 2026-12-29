@@ -31,6 +31,8 @@ describe("guest trial gate", () => {
     expect(isPublicPath("GET", "/agent/guest/status")).toBe(true);
     expect(isPublicPath("GET", "/examples/debate-car-loan-or-invest")).toBe(true);
     expect(isPublicPath("GET", "/tools")).toBe(true);
+    expect(isPublicPath("GET", "/questions")).toBe(true);
+    expect(isPublicPath("GET", "/pricing")).toBe(true);
     for (const [method, path] of [
       ["GET", "/agent/chat"],
       ["GET", "/agent/chats"],
