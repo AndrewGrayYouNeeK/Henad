@@ -341,7 +341,7 @@ describe("co-host quality", () => {
     expect(stripSpeakerLabel("Nousy things happen.")).toBe("Nousy things happen.");
     expect(parseCohostReply("[ADD] [Nous] Bring a jacket.")).toEqual({ mode: "add", text: "Bring a jacket." });
     expect(cohostHistoryLine("[Nous] my line")).toBe("my line");
-    expect(cohostHistoryLine("Driving is cheaper.")).toBe("Henad: Driving is cheaper.");
+    expect(cohostHistoryLine("Driving is cheaper.")).toBe("Henad said: Driving is cheaper.");
   });
 
   it("drops a follow-up that rehashes her own opener", async () => {

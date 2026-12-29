@@ -34,8 +34,22 @@ body.orb-stage #demo-chips {
   font-weight: 600;
 }
 
-.orb-labels .orb-henad { color: #f0b24a; }
-.orb-labels .orb-nous { color: #c9a6ff; }
+.orb-labels .orb-henad { color: #f0b24a; transition: opacity 160ms ease, text-shadow 160ms ease, transform 160ms ease; }
+.orb-labels .orb-nous { color: #c9a6ff; transition: opacity 160ms ease, text-shadow 160ms ease, transform 160ms ease; }
+body.talk-henad .orb-labels .orb-henad,
+body.orb-henad-talking .orb-labels .orb-henad {
+  text-shadow: 0 0 16px rgba(255, 168, 64, 0.95);
+  transform: scale(1.08);
+}
+body.talk-cohost .orb-labels .orb-nous,
+body.orb-nous-talking .orb-labels .orb-nous {
+  text-shadow: 0 0 16px rgba(186, 140, 255, 0.95);
+  transform: scale(1.08);
+}
+body.talk-henad .orb-labels .orb-nous,
+body.talk-cohost .orb-labels .orb-henad {
+  opacity: 0.55;
+}
 
 .orb-controls {
   display: flex;
@@ -87,6 +101,10 @@ body.orb-stage #history-overlay #chat-log,
   display: flex !important;
   flex-direction: column;
   min-height: 40vh;
+}
+
+body.orb-stage .karaoke-follow-btn {
+  display: none !important;
 }
 
 body.orb-stage .chat-stage,

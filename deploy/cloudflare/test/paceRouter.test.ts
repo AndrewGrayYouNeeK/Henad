@@ -47,6 +47,9 @@ describe("conversational turns", () => {
     expect(conversationHosts("henad")).toEqual(["henad", "cohost", "henad", "cohost"]);
     expect(conversationOpenerBrief()).toMatch(/one or two/i);
     expect(conversationFollowBrief("cohost", [{ host: "henad", text: "Pay the loan." }])).toContain("Pay the loan.");
+    expect(conversationFollowBrief("cohost", [{ host: "henad", text: "Pay the loan." }])).toContain("Henad said:");
+    expect(conversationFollowBrief("cohost", [{ host: "cohost", text: "Keep a cushion." }])).toContain("You said:");
+    expect(conversationFollowBrief("henad", [{ host: "henad", text: "Pay the loan." }])).not.toContain("Henad:");
     expect(parseConversationReply("[SKIP] nothing to add")).toEqual({ skip: true, text: "" });
     expect(parseConversationReply("Yeah, and keep a cushion.")).toEqual({
       skip: false,

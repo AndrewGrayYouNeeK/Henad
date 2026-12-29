@@ -2334,13 +2334,15 @@ async function showDuoReply(replies) {
     });
   }
   clearNotice();
+  let spoken = Promise.resolve();
   if (segments.some((seg) => seg.text)) {
     const mine = talk.active ? talk.turn : speechGen;
     if (talk.active && talk.state === "listening") setTalkState("thinking");
-    speakTalkTurn(segments).catch(() => {
+    spoken = speakTalkTurn(segments).catch(() => {
       if (talk.active && mine === talk.turn) startListening();
     });
   }
+  segments.spoken = spoken;
   return segments;
 }
 
@@ -2694,6 +2696,8 @@ function startVoiceMeter(hostId, card) {
 function markSpeakingHost(voice) {
   document.body.classList.toggle("talk-henad", voice === "gq");
   document.body.classList.toggle("talk-cohost", voice === "female");
+  document.body.classList.toggle("orb-henad-talking", voice === "gq");
+  document.body.classList.toggle("orb-nous-talking", voice === "female");
   const log = chatLog();
   if (!log) return;
   log.querySelectorAll(".host-card.is-talking, .host-reply.is-talking").forEach((card) => card.classList.remove("is-talking"));
@@ -2798,10 +2802,18 @@ async function handleQuestion(question) {
       return reply.text || "";
     }
     if (Array.isArray(reply.duo) && reply.duo.length) {
-      return await showDuoReply(reply.duo);
+      const segments = await showDuoReply(reply.duo);
+      if (talk.active) {
+        return { spoken: segments.spoken || Promise.resolve(), text: segments.map((seg) => seg.text).join(" ") };
+      }
+      return segments;
     }
     if (reply.hostId === "cohost") {
-      return await showDuoReply([reply]);
+      const segments = await showDuoReply([reply]);
+      if (talk.active) {
+        return { spoken: segments.spoken || Promise.resolve(), text: segments.map((seg) => seg.text).join(" ") };
+      }
+      return segments;
     }
     const replyMessage = addReply(reply.text, reply.chart);
     showToolsUsed(replyMessage, reply.toolsUsed);
@@ -3515,8 +3527,8 @@ function armTalkForPhone() {
 // Play host clips at the synthesized pace; pitch stays put.
 const TALK_PLAYBACK_RATE = 1.0;
 
-/* One audio queue for both hosts: one clip at a time, and the mic plus speech
-   recognition are muted for as long as any host is playing (talk-queue.js). */
+/* One audio queue for both hosts. Speech recognition stays off while a host
+   talks, but the mic stays live so the user can barge in (talk-queue.js). */
 const talkAudioQueue = window.HenadTalkQueue.createAudioQueue({
   onPlaybackStart: () => setTalkMicMuted(true),
   onPlaybackEnd: () => setTalkMicMuted(false),
@@ -3776,15 +3788,33 @@ async function speakConversationTurn(segments, mine, unit) {
 function setTalkMicMuted(muted) {
   const mic = talk.mic;
   if (mic) {
-    if (muted) resetTalkGate(mic);
+    // Keep the mic tracks live so the user can cut a host off mid-sentence.
     try {
-      for (const track of mic.stream.getAudioTracks()) track.enabled = !muted;
+      for (const track of mic.stream.getAudioTracks()) track.enabled = true;
     } catch {
       // Track already stopped.
+    }
+    mic.barge = Boolean(muted);
+    mic.bargeVoicedMs = 0;
+    if (muted) {
+      mic.gate = true;
+      mic.speaking = false;
+      mic.voicedMs = 0;
+      mic.preroll = [];
     }
   }
   // The built-in recognizer must not run while a host is talking.
   if (muted) abortTalkRecognition();
+}
+
+/** User speech while a host is talking: stop the host immediately. */
+function bargeInTalk() {
+  if (!talk.active || !talkAudioQueue.isPlaying()) return;
+  if (typeof talkAudioQueue.markBargeIn === "function") talkAudioQueue.markBargeIn();
+  stopTalkAudio();
+  talk.turn += 1;
+  speechGen += 1;
+  setTalkState("listening");
 }
 
 function ensureTalkPlayer() {
@@ -3954,10 +3984,28 @@ function talkChunkRms(data) {
 
 function onTalkAudio(event) {
   const mic = talk.mic;
-  if (!mic || !mic.gate || !talk.active || talkAudioQueue.isPlaying()) return;
+  if (!mic || !talk.active) return;
   const data = new Float32Array(event.inputBuffer.getChannelData(0));
   const frameMs = (data.length / mic.rate) * 1000;
   const rms = talkChunkRms(data);
+  if (talkAudioQueue.isPlaying()) {
+    mic.gate = true;
+    // Barge-in: louder and a bit longer than normal VAD so host echo does not trip it.
+    const bargeThreshold = Math.min(0.12, Math.max(0.045, (mic.floor || 0.01) * 5));
+    mic.bargeVoicedMs = rms > bargeThreshold ? (mic.bargeVoicedMs || 0) + frameMs : 0;
+    if (mic.bargeVoicedMs >= 220) {
+      bargeInTalk();
+      mic.gate = true;
+      mic.speaking = true;
+      mic.capturedAt = Date.now();
+      mic.chunks = [data];
+      mic.speechMs = frameMs;
+      mic.silentMs = 0;
+      mic.bargeVoicedMs = 0;
+    }
+    return;
+  }
+  if (!mic.gate) return;
   // Learn the room's background level in the first moments of each turn.
   if (mic.floorMs < 400 && !mic.speaking) {
     mic.floor = mic.floorMs === 0 ? rms : Math.min(mic.floor, rms);
@@ -4179,12 +4227,21 @@ function closeTalkMic() {
 function startListening(options = {}) {
   if (!talk.active) return;
   if (talkAudioQueue.isPlaying()) {
-    // Never open the mic over a host's voice; listen once the clip ends.
+    // Keep the mic live so the user can barge in; finish listening setup after.
+    if (talk.mic) {
+      talk.mic.gate = true;
+      talk.mic.barge = true;
+    }
     talkAudioQueue.idle().then(() => startListening(options));
     return;
   }
   window.clearTimeout(talk.restartTimer);
   if (talk.mic) {
+    // A barge-in capture is already underway; do not wipe it when playback ends.
+    if (talk.mic.speaking && talk.mic.chunks && talk.mic.chunks.length) {
+      setTalkState("listening");
+      return;
+    }
     stopTalkAudio();
     abortTalkRecognition();
     setTalkState("listening");

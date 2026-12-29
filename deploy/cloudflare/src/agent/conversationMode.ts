@@ -21,11 +21,16 @@ export function conversationOpenerBrief(): string {
 
 export function conversationFollowBrief(host: HostId, prior: { host: HostId; text: string }[]): string {
   const said = prior
-    .map((turn) => `${turn.host === "cohost" ? "Nous" : "Henad"}: ${turn.text.replace(/\s+/g, " ").trim().slice(0, 400)}`)
+    .map((turn) => {
+      const line = turn.text.replace(/\s+/g, " ").trim().slice(0, 400);
+      if (turn.host === host) return `You said: ${line}`;
+      return `${turn.host === "cohost" ? "Nous" : "Henad"} said: ${line}`;
+    })
     .join("\n");
   const you = host === "cohost" ? "Nous" : "Henad";
+  const other = host === "cohost" ? "Henad" : "Nous";
   return (
-    `You are ${you}. The conversation so far:\n"""${said}"""\n` +
+    `You are ${you}. Speak in first person: I, me, my. Address ${other} as you or ${other}. Never talk about yourself as ${you}. The conversation so far:\n"""${said}"""\n` +
     "React to what was just said and add one new point, a catch, or a clear reaction. " +
     "Never repeat what was already said. One or two short sentences. " +
     "If you have nothing new, reply with exactly: [SKIP] nothing to add\n" +

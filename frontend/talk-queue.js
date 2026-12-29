@@ -1,12 +1,12 @@
 /* Talk mode audio rules for two hosts (Henad and his co-host).
  *
- * 1. One audio queue: clips run strictly one at a time; the next starts only
- *    after the previous one has finished.
- * 2. While any host audio is playing, the page mutes the mic and speech
- *    recognition (onPlaybackStart / onPlaybackEnd hooks).
+ * 1. One audio queue: conversation turns run in order. Inside a turn the
+ *    overlap player may cut a host off when the other jumps in.
+ * 2. While any host audio is playing, speech recognition stays off, but the
+ *    mic stays live so the user can barge in (onPlaybackStart / onPlaybackEnd).
  * 3. A transcript is accepted only if its capture began after the last clip
- *    ended (plus a short echo tail) and nothing played during the capture, so
- *    a host's own voice is never sent back as a question.
+ *    ended (plus a short echo tail), unless the user barged in, so a host's
+ *    own voice is never sent back as a question.
  *
  * Plain script for the page (window.HenadTalkQueue) and CommonJS for tests.
  */
@@ -24,6 +24,7 @@
     let playing = 0;
     let lastStart = -Infinity;
     let lastEnd = -Infinity;
+    let bargeIn = false;
     let waiters = [];
 
     /** Run tasks strictly in order; a task starts only when the previous one settled. */
@@ -65,15 +66,24 @@
       return new Promise((resolve) => waiters.push(resolve));
     }
 
+    /** User speech started while a host was talking. */
+    function markBargeIn() {
+      bargeIn = true;
+    }
+
     /** Was this capture clean (no host audio during it or just before it)? */
     function acceptTranscript(capturedAt) {
+      if (bargeIn) {
+        bargeIn = false;
+        return true;
+      }
       if (playing) return false;
       const start = typeof capturedAt === "number" ? capturedAt : now();
       if (lastStart >= start) return false;
       return start - lastEnd >= (options.echoTailMs != null ? options.echoTailMs : ECHO_TAIL_MS);
     }
 
-    return { run, play, isPlaying, idle, acceptTranscript };
+    return { run, play, isPlaying, idle, acceptTranscript, markBargeIn };
   }
 
   return { createAudioQueue, ECHO_TAIL_MS };

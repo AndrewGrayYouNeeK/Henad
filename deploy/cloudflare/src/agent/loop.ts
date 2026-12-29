@@ -45,6 +45,7 @@ import {
   COHOST_TOOL_VOICE,
   cohostCreatorAnswer,
   cohostHistoryLine,
+  enforceFirstPerson,
   stripSpeakerLabel,
   promptForModel,
   cohostSystemPrompt,
@@ -366,7 +367,7 @@ function historyForModel(history: HistoryMessage[], host: HostId = "henad"): His
     .map((item) => ({
       role: item.role,
       // Old replies saved under the old name must not teach the model to use it.
-      // The co-host sees her own lines untagged and Henad's labelled "Henad:".
+      // The co-host sees her own lines untagged and Henad's as "Henad said:".
       content:
         item.role === "assistant"
           ? host === "cohost"
@@ -1601,6 +1602,7 @@ export async function runAgentTurn(
   answer = answer ? sanitize(answer) : answer;
   if (answer) answer = trimDanglingFragment(answer, lastStepTruncated);
   if (answer) answer = stripSpeakerLabel(answer, host === "cohost" ? undefined : "henad");
+  if (answer) answer = enforceFirstPerson(answer, host);
   // Drop any lines the model wrote under the other host's label (see hostTurn.ts).
   if (answer) answer = ownTurnOnly(answer, host);
   if (isDegenerateAnswer(answer) && !(deps.noTools && !answer)) {

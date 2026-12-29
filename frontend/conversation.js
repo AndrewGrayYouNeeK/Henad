@@ -127,8 +127,9 @@
    *   overlapSec   start this line this early over the previous line's tail
    *   interruptsPrev  cut the previous line off as this line starts
    *   laughWith    both hosts laugh together as this line lands
-   * Handoffs lightly overlap. The listening host reacts while the other
-   * talks. Lines are never cut mid-sentence, so facts and caveats stay intact.
+   * Handoffs overlap. When the next host jumps in on a disagreement or a
+   * later conversational turn, the speaking host is cut off mid-sentence.
+   * The listening host still reacts with overlapping sounds.
    */
   function planConversation(lines, options) {
     const list = Array.isArray(lines) ? lines : [];
@@ -168,12 +169,14 @@
       const hostChanged = Boolean(prev) && (prev.host === "cohost" ? "cohost" : "henad") !== host;
       const plan = { host, leadIn: null, backchannels: [], overlapSec: 0, interruptsPrev: null, laughWith: null };
 
-      // Light talk-over at every handoff. Facts and caveats stay intact:
-      // a line is never cut mid-sentence.
-      const disagree = Boolean(line && line.disagree) || emotion === "disagreement";
-      void interruptUsed;
-      void disagree;
-      if (hostChanged) {
+      // Handoffs overlap. A disagreement, or a later jump-in, cuts the
+      // speaking host off mid-sentence so the other host actually interrupts.
+      const prevWords = prev ? wordCount(prev.text) : 0;
+      // The next host jumps in and cuts the speaking host off mid-sentence.
+      if (hostChanged && prevWords >= 8 && !interruptUsed) {
+        plan.interruptsPrev = { by: host, atWordRatio: 0.48 + random() * 0.22 };
+        interruptUsed = true;
+      } else if (hostChanged) {
         plan.overlapSec = 0.28 + random() * 0.18;
       }
 

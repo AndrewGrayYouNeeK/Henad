@@ -10,6 +10,7 @@ const { createAudioQueue } = require("../../../frontend/talk-queue.js") as {
     isPlaying(): boolean;
     idle(): Promise<void>;
     acceptTranscript(capturedAt?: number): boolean;
+    markBargeIn(): void;
   };
 };
 
@@ -85,5 +86,19 @@ describe("Talk mode: hosts never overlap or hear each other", () => {
     expect(queue.acceptTranscript(1200)).toBe(false); // capture overlapped playback
     expect(queue.acceptTranscript(3100)).toBe(false); // inside the echo tail
     expect(queue.acceptTranscript(3500)).toBe(true); // clean capture after the tail
+  });
+
+  it("accepts a barge-in transcript captured while a host was talking", async () => {
+    let clock = 1000;
+    const queue = createAudioQueue({ now: () => clock, echoTailMs: 400 });
+    let release!: () => void;
+    const playing = queue.play(() => new Promise<void>((resolve) => (release = resolve)));
+    clock = 1400;
+    expect(queue.acceptTranscript(1200)).toBe(false);
+    queue.markBargeIn();
+    expect(queue.acceptTranscript(1200)).toBe(true);
+    clock = 1800;
+    release();
+    await playing;
   });
 });

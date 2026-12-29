@@ -63,6 +63,7 @@ type CueMessage = {
  * interrupted; interruptions need a challenge/rebuttal that opens by
  * disagreeing; skeptical sounds come from the host whose coming turn
  * disagrees; at most one interruption and one shared laugh per exchange.
+ * An interruption cuts the previous line mid-sentence.
  */
 export function planDualCues(messages: CueMessage[], conversationId: string): Map<string, MessageCue> {
   const cues = new Map<string, MessageCue>();
@@ -89,11 +90,14 @@ export function planDualCues(messages: CueMessage[], conversationId: string): Ma
         : false;
     const words = prev.text.trim().split(/\s+/).filter(Boolean).length;
 
-    // Light talk-over at every handoff. Facts and caveats stay intact:
-    // the previous line is never cut mid-sentence.
-    cue.overlapSec = 0.28 + random() * 0.18;
-    void interruptUsed;
-    void disagrees;
+    // A real disagreement cuts the previous line off. Other handoffs
+    // overlap lightly so the next host can jump in over the tail.
+    if (disagrees && words >= 8 && !interruptUsed) {
+      cue.interruptsPrev = { atWordRatio: 0.5 + random() * 0.2 };
+      interruptUsed = true;
+    } else {
+      cue.overlapSec = 0.28 + random() * 0.18;
+    }
 
     // The listener reacts while the other host talks: mm-hm, a laugh, a gasp.
     if (words >= 4) {

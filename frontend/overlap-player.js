@@ -210,6 +210,7 @@
         live = { sources, clocks, timers, poll: 0, resolve };
         const finishAt = Math.max(...schedule.lines.map((l) => (l.cutEnd != null ? l.cutEnd : l.end)), 0);
 
+        const lineGains = [];
         const startSource = (buffer, atSec, volume, cutAtSec, host) => {
           const source = ctx.createBufferSource();
           source.buffer = buffer;
@@ -233,13 +234,23 @@
           else gain.connect(ctx.destination);
           source.start(startAt);
           sources.push(source);
-          return source;
+          return gain;
         };
 
         schedule.lines.forEach((line, i) => {
           const clip = clips[i];
           const endSec = line.cutEnd != null ? line.cutEnd : line.end;
-          startSource(buffers[i], line.start, 1, line.cutEnd, clip.host);
+          lineGains[i] = startSource(buffers[i], line.start, 1, line.cutEnd, clip.host);
+          if (i > 0 && schedule.lines[i - 1] && schedule.lines[i - 1].cutEnd == null && line.start < schedule.lines[i - 1].end) {
+            const prevGain = lineGains[i - 1];
+            const duckAt = base + line.start;
+            try {
+              prevGain.gain.setValueAtTime(1, Math.max(base, duckAt - FADE_SECONDS));
+              prevGain.gain.linearRampToValueAtTime(0.22, duckAt);
+            } catch {
+              // Ducking is best-effort; the next line still starts.
+            }
+          }
           timers.push(
             setTimeout(() => {
               if (mine === generation) onEvent({ type: "line-start", index: i, host: clip.host });

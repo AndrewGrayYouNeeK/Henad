@@ -35,12 +35,17 @@ describe("dual conversation cues", () => {
     }
   });
 
-  it("never cuts a line and always reacts while the other host talks", () => {
+  it("cuts a disagreeing rebuttal and always reacts while the other host talks", () => {
     for (let i = 0; i < 100; i += 1) {
       const calm = messages(false, `calm-${i}`);
       const calmCues = planDualCues(calm.list, calm.seed);
       expect([...calmCues.values()].some((c) => c.interruptsPrev)).toBe(false);
       expect([...calmCues.values()].some((c) => c.backchannel)).toBe(true);
+      const hot = messages(true, `hot-${i}`);
+      const hotCues = planDualCues(hot.list, hot.seed);
+      expect(hotCues.get("m4")?.interruptsPrev).toBeTruthy();
+      expect(hotCues.get("m1")?.interruptsPrev).toBeUndefined();
+      expect(hotCues.get("m5")?.interruptsPrev).toBeUndefined();
     }
   });
 
