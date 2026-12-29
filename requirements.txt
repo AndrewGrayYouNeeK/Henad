@@ -92,7 +92,7 @@ starlette==1.7.0
     # via
     #   -r requirements.in
     #   fastapi
-stripe==16.1.0
+stripe==17.2.0
     # via -r requirements.in
 sympy==1.14.0
     # via torch
