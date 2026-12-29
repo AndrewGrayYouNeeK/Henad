@@ -107,7 +107,7 @@ describe("Independent mode isolation (mock AI binding)", () => {
     expect(`${henadPayloads}\n${nousPayloads}`).not.toContain("final synthesis");
   });
 
-  it("canary test: a host finishing first cannot leak into the other's later model steps (talk included)", async () => {
+  it("canary test: a host finishing first cannot leak into the other's later model steps", async () => {
     member();
     const calls: AiCall[] = [];
     const counts: Record<string, number> = {};
@@ -137,7 +137,7 @@ describe("Independent mode isolation (mock AI binding)", () => {
       },
     };
     const db = new SqliteD1();
-    const body = await ask(envFor(ai, db), { talk: true });
+    const body = await ask(envFor(ai, db), { reply_mode: "expert", host: "both" });
     const hosts = body.hosts as Array<{ host_id: string; text: string }>;
     expect(hosts.find((h) => h.host_id === "henad")?.text).toContain(HENAD_CANARY);
     expect(hosts.find((h) => h.host_id === "cohost")?.text).toContain(NOUS_CANARY);

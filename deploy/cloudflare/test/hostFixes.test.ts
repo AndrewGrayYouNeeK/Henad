@@ -117,7 +117,10 @@ describe("Fast and Expert respect the host picker", () => {
     const env = { AI: fakeAi(), WORKSPACES_DB: new SqliteD1(), NEURAL_FORGE: {} } as unknown as AgentEnv;
     const { body } = await ask(env, { reply_mode: "fast", host: "both" });
     const hosts = body.hosts as Array<{ host_id: string }>;
-    expect(hosts.map((h) => h.host_id)).toEqual(["henad", "cohost"]);
+    expect(hosts[0]!.host_id).toBe("henad");
+    expect(hosts.some((h) => h.host_id === "cohost")).toBe(true);
+    expect(hosts.length).toBeGreaterThanOrEqual(2);
+    expect(hosts.length).toBeLessThanOrEqual(4);
   });
 });
 

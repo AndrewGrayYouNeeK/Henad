@@ -41,6 +41,7 @@
     scoff: { display: "scoff", volume: 0.6, texts: ["Pfft.", "Hmph.", "Tch."] },
     tsk: { display: "tsk", volume: 0.55, texts: ["Tsk.", "Tsk tsk.", "Ah, tsk."] },
     thinking: { display: "hmm, let me think", volume: 0.7, texts: ["Hmm, let me think...", "Hmm...", "Let me think..."] },
+    gasp: { display: "gasp", volume: 0.7, texts: ["Ah!", "Oh!", "Hah!"] },
     well: { display: "well", volume: 0.7, texts: ["Well...", "Well, so...", "Okay, well..."] },
     mm: { display: "mm-mm", volume: 0.6, texts: ["Mm-mm.", "Mm mm.", "Mm-mm, no."] },
     nah: { display: "nah", volume: 0.65, texts: ["Nah.", "Nah, nah.", "Eh, nah."] },
@@ -112,7 +113,7 @@
   const BACKCHANNEL_BY_EMOTION = {
     neutral: ["mmhm", "hmm", "right"],
     curious: ["hmm", "mmhm", "ahh"],
-    surprised: ["oh", "whoa", "huh"],
+    surprised: ["gasp", "oh", "whoa", "huh"],
     disagreement: ["hmm", "eh", "okaay", "mm"],
     sombre: ["mmhm", "sigh", "ahh"],
     amused: ["chuckle", "mmhm", "yeah"],
@@ -126,8 +127,8 @@
    *   overlapSec   start this line this early over the previous line's tail
    *   interruptsPrev  cut the previous line off as this line starts
    *   laughWith    both hosts laugh together as this line lands
-   * Everything is occasional: at most one interruption per exchange, never
-   * two listener sounds on one line, and kinds cool down before repeating.
+   * Handoffs lightly overlap. The listening host reacts while the other
+   * talks. Lines are never cut mid-sentence, so facts and caveats stay intact.
    */
   function planConversation(lines, options) {
     const list = Array.isArray(lines) ? lines : [];
@@ -167,14 +168,13 @@
       const hostChanged = Boolean(prev) && (prev.host === "cohost" ? "cohost" : "henad") !== host;
       const plan = { host, leadIn: null, backchannels: [], overlapSec: 0, interruptsPrev: null, laughWith: null };
 
-      // Interrupt: only a real disagreement cuts the other host off, only
-      // once per exchange, and never on the first exchange of turns.
+      // Light talk-over at every handoff. Facts and caveats stay intact:
+      // a line is never cut mid-sentence.
       const disagree = Boolean(line && line.disagree) || emotion === "disagreement";
-      if (hostChanged && index >= 2 && disagree && !interruptUsed && random() < 0.45) {
-        plan.interruptsPrev = { by: host, atWordRatio: 0.55 + random() * 0.25 };
-        interruptUsed = true;
-      } else if (hostChanged && !plan.interruptsPrev && random() < 0.22) {
-        plan.overlapSec = 0.5 + random() * 0.5; // half a second to a second early
+      void interruptUsed;
+      void disagree;
+      if (hostChanged) {
+        plan.overlapSec = 0.28 + random() * 0.18;
       }
 
       // Lead-in: a breath before speaking, sometimes a filler or a thinking
@@ -223,20 +223,20 @@
 
       // Listener sounds from the other host while this one talks: only on a
       // line long enough to react during, never three lines running.
-      if (!skeptical && words >= 8 && backchannelStreak < 2 && random() < 0.34) {
+      if (!skeptical && words >= 4) {
         const pool = (BACKCHANNEL_BY_EMOTION[emotion] || BACKCHANNEL_BY_EMOTION.neutral).filter((k) =>
           cooledDown(k, index),
         );
-        if (pool.length) {
-          const kind = pool[Math.floor(random() * pool.length)];
-          plan.backchannels.push({
-            by: host === "cohost" ? "henad" : "cohost",
-            atRatio: 0.35 + random() * 0.4,
-            ...sound(kind, index),
-          });
-          backchannelStreak += 1;
-        }
-      } else if (words >= 8) {
+        const fallback = BACKCHANNEL_BY_EMOTION[emotion] || BACKCHANNEL_BY_EMOTION.neutral;
+        const choices = pool.length ? pool : fallback;
+        const kind = choices[Math.floor(random() * choices.length)];
+        plan.backchannels.push({
+          by: host === "cohost" ? "henad" : "cohost",
+          atRatio: 0.35 + random() * 0.4,
+          ...sound(kind, index),
+        });
+        backchannelStreak += 1;
+      } else if (words >= 4) {
         backchannelStreak = 0;
       }
 

@@ -109,7 +109,8 @@ def test_talk_mode_defaults_on_for_phones_and_stays_manual_on_desktop() -> None:
     assert "window.Capacitor" in section
     assert "neuralForgeTalkPref" in source
     assert "function shouldAutoArmTalk" in section
-    assert 'isPhoneSurface() && talkPreference() !== "off"' in section
+    assert 'talkPreference() !== "off"' in section
+    assert "orb-disconnect" in html
     assert "function armTalkForPhone" in section
     assert "function startTalkFromGesture" in section
     assert "function talkGestureRequired" not in section

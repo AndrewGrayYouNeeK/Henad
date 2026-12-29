@@ -1,0 +1,113 @@
+/* Orb-only main screen: merged black hole at rest, hosts flung apart by speech. */
+
+body.orb-stage #chat-log,
+body.orb-stage #empty-greeting,
+body.orb-stage #suggestion-chips,
+body.orb-stage #mode-banner,
+body.orb-stage .chip-label,
+body.orb-stage #demo-chips {
+  display: none !important;
+}
+
+.orb-stage-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+}
+
+#orb-canvas {
+  width: 100%;
+  height: min(62vh, 560px);
+  display: block;
+  background: #000;
+}
+
+.orb-labels {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 8vw;
+  pointer-events: none;
+  font-weight: 600;
+}
+
+.orb-labels .orb-henad { color: #f0b24a; }
+.orb-labels .orb-nous { color: #c9a6ff; }
+
+.orb-controls {
+  display: flex;
+  gap: 0.6rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 0.6rem 0 0.2rem;
+}
+
+.orb-controls .btn { min-width: 5.5rem; }
+
+#history-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  z-index: 40;
+  display: flex;
+  justify-content: flex-end;
+}
+
+#history-overlay[hidden] { display: none !important; }
+
+#history-overlay .history-sheet {
+  width: min(520px, 100%);
+  height: 100%;
+  background: #0b0b0d !important;
+  overflow: auto;
+  padding: 1rem;
+  border-left: 1px solid #222;
+  position: relative;
+  z-index: 41;
+  color: #eee;
+  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.55);
+}
+
+body.orb-stage .mode-banner,
+body.orb-stage .dual-mode-row,
+body.orb-stage #dual-mode-bar,
+body.orb-stage .reply-mode-switch,
+body.orb-stage #primary-mode-bar,
+body.orb-stage #presets-menu-wrap,
+body.orb-stage #dual-picker-wrap,
+body.orb-stage .mode-chip {
+  display: none !important;
+}
+
+body.orb-stage #history-overlay #chat-log,
+#history-overlay .history-sheet .chat-log {
+  display: flex !important;
+  flex-direction: column;
+  min-height: 40vh;
+}
+
+body.orb-stage .chat-stage,
+body.orb-stage.has-chat .chat-stage {
+  align-items: stretch;
+}
+
+body.orb-stage .chat-form.composer,
+body.orb-stage.has-chat .chat-form.composer {
+  width: min(720px, 100%) !important;
+  max-width: 720px !important;
+  align-self: center;
+  margin: 12px auto 0 !important;
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #orb-canvas { opacity: 0.95; }
+}
+
+@media (max-width: 700px) {
+  #orb-canvas { height: min(52vh, 420px); }
+  .orb-labels { padding: 0 6vw; }
+}

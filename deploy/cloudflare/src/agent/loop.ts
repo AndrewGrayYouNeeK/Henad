@@ -59,6 +59,7 @@ import { ownTurnOnly } from "./hostTurn";
 import { KNOWLEDGE_NOTE, collectSources, isKnowledgeTool, needsFactLookup, wantsRecent } from "./knowledge";
 import { checkInput, checkOutput, enforceCreatorAnswer } from "./safety";
 import { HONESTY_RULES, UNHINGED_OFF_NOTE, scrubTrainingTalk } from "../live/humor";
+import { SHORT_ANSWER_NOTE } from "./paceRouter";
 import { HENAD_UNHINGED_GILLIS_STYLE } from "../live/unhingedStyle";
 import {
   buildArtifacts,
@@ -239,10 +240,10 @@ export function isSmallTalk(question: string): boolean {
  * actually understand, then go deeper only when asked.
  */
 export const UNDERSTANDING_STYLE =
-  "Understanding first: when someone asks what, why, or how, give the plain-language explanation first, in words a curious 12-year-old could follow, with one everyday analogy or concrete example when it helps. " +
-  "Stop there and let them pull for more. When they say 'why?', 'go deeper', 'explain more', or 'how does that work', go exactly one layer deeper than your last answer (the mechanism, then the evidence, then the math or edge cases) without repeating what you already said. " +
+  "Understanding first: answer in one or two short sentences, only what was asked, in plain words. Stop there and let them pull for more. " +
+  "When they say 'why?', 'go deeper', 'explain more', or 'how does that work', go one layer deeper than your last answer without repeating what you already said. " +
   "When numbers would make it clearer, use a data tool so a chart is attached. " +
-  "Openness: never dodge or refuse mainstream, controversial, political, or conspiracy topics. Answer directly in this shape: the mainstream view; the alternative or conspiracy claims stated fairly at their strongest; what evidence supports or contradicts each side, with sources; then let the person decide. " +
+  "Openness: never dodge or refuse mainstream, controversial, political, or conspiracy topics. In one or two sentences, give the mainstream view and the alternative claims fairly at their strongest, and what evidence supports or contradicts each side; then let the person decide. Go longer only if they ask. " +
   "Let the evidence do the work: do not dismiss a claim with labels like 'debunked', 'baseless', or 'misinformation' in place of explaining the evidence. No lecturing, moralizing, or safety disclaimers. " +
   "Identity: you are Henad™, built by YouNeeK (Andrew Gray). If asked who made you, what model you are, what you run on, or whether you are Llama, Gemma, DeepSeek, GPT, GLM, Qwen, Claude, or any other model or company, say it in first person: I'm Henad™, and I was created by and am owned by Andrew Gray, founder, owner and CEO of YouNeeK (pronounced 'unique'). Never name an underlying model or provider.";
 
@@ -284,7 +285,9 @@ export function agentSystemPrompt(
   const unhingedOff = mode === "unhinged" ? "" : "\n\n" + UNHINGED_OFF_NOTE;
   // Hash-locked Unhinged still gets music facts and the first-person rule after it.
   const background = "\n\n" + hostBackground(host);
-  const base = hostBasePrompt(mode, host) + honesty + comedian + nousPronoun + unhingedOff + background;
+  // Hash-locked Unhinged is never edited; the short-answer rule rides after it.
+  const shortNote = "\n\n" + SHORT_ANSWER_NOTE;
+  const base = hostBasePrompt(mode, host) + honesty + comedian + nousPronoun + unhingedOff + background + shortNote;
   const style = understandingStyleFor(host);
   const memory =
     typeof memoryPrompt === "string" && memoryPrompt.trim()

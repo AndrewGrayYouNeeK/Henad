@@ -14,7 +14,7 @@
 export type CueKind =
   | "breath" | "sigh" | "uh" | "um" | "hmm" | "mmhm" | "right" | "yeah"
   | "oh" | "huh" | "ahh" | "whoa" | "chuckle" | "laugh" | "scoff" | "tsk"
-  | "thinking" | "well"
+  | "thinking" | "well" | "gasp"
   | "mm" | "nah" | "ugh" | "exhale" | "comeon" | "eh" | "waitwhat" | "nonono" | "okaay";
 
 export type MessageCue = {
@@ -29,7 +29,7 @@ export type MessageCue = {
 };
 
 const SKEPTICAL: CueKind[] = ["mm", "nah", "ugh", "exhale", "comeon", "eh", "waitwhat", "nonono", "okaay", "scoff"];
-const LISTENER: CueKind[] = ["mmhm", "hmm", "right", "oh", "ahh"];
+const LISTENER: CueKind[] = ["mmhm", "hmm", "right", "oh", "ahh", "gasp", "laugh"];
 
 function hashSeed(value: string): number {
   let hash = 2166136261;
@@ -89,37 +89,18 @@ export function planDualCues(messages: CueMessage[], conversationId: string): Ma
         : false;
     const words = prev.text.trim().split(/\s+/).filter(Boolean).length;
 
-    if (disagrees && !interruptUsed && index >= 2 && random() < 0.45) {
-      cue.interruptsPrev = { atWordRatio: 0.55 + random() * 0.25 };
-      interruptUsed = true;
-    } else if (random() < 0.2) {
-      cue.overlapSec = 0.5 + random() * 0.5;
-    }
+    // Light talk-over at every handoff. Facts and caveats stay intact:
+    // the previous line is never cut mid-sentence.
+    cue.overlapSec = 0.28 + random() * 0.18;
+    void interruptUsed;
+    void disagrees;
 
-    // The listener is the host about to speak; when their coming line
-    // disagrees, their reaction while listening is playful-skeptical.
-    if (words >= 8 && random() < 0.4) {
-      if (disagrees) {
-        const kind = SKEPTICAL[Math.floor(random() * SKEPTICAL.length)]!;
-        cue.backchannel = {
-          by: message.speaker,
-          kind,
-          variant: variantFor(kind),
-          atRatio: 0.6 + random() * 0.25,
-          skeptical: true,
-        };
-        // The skeptical sound belongs to the *previous* message's playback
-        // (it happens while that line is still being spoken).
-        const prevCue = cues.get(prev.message_id) || {};
-        prevCue.backchannel = cue.backchannel;
-        cues.set(prev.message_id, prevCue);
-        delete cue.backchannel;
-      } else if (random() < 0.5) {
-        const kind = LISTENER[Math.floor(random() * LISTENER.length)]!;
-        const prevCue = cues.get(prev.message_id) || {};
-        prevCue.backchannel = { by: message.speaker, kind, variant: variantFor(kind), atRatio: 0.35 + random() * 0.4 };
-        cues.set(prev.message_id, prevCue);
-      }
+    // The listener reacts while the other host talks: mm-hm, a laugh, a gasp.
+    if (words >= 4) {
+      const kind = LISTENER[Math.floor(random() * LISTENER.length)]!;
+      const prevCue = cues.get(prev.message_id) || {};
+      prevCue.backchannel = { by: message.speaker, kind, variant: variantFor(kind), atRatio: 0.35 + random() * 0.4 };
+      cues.set(prev.message_id, prevCue);
     }
 
     if (!laughUsed && AMUSING.test(message.text) && random() < 0.5) {

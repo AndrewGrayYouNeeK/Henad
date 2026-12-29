@@ -45,6 +45,7 @@ def test_sound_library_covers_the_full_human_range() -> None:
         "yeah",
         "thinking",
         "well",
+        "gasp",
         # Playful-skeptical reactions, only on real disagreement.
         "mm",
         "nah",

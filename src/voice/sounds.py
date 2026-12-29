@@ -67,6 +67,11 @@ SOUND_LIBRARY: dict[str, dict[str, Any]] = {
         "volume": 0.7,
         "tag": None,
     },
+    "gasp": {
+        "texts": ["Ah!", "Oh!", "Hah!"],
+        "volume": 0.7,
+        "tag": None,
+    },
     "well": {
         "texts": ["Well...", "Well, so...", "Okay, well..."],
         "volume": 0.7,

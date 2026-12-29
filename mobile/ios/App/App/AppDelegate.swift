@@ -19,7 +19,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     /// as needed; we re-assert playback when the app becomes active.
     func configureAudioSession() {
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
+            try AVAudioSession.sharedInstance().setCategory(
+                .playAndRecord,
+                mode: .default,
+                options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers]
+            )
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             NSLog("Henad: audio session setup failed: \(error)")

@@ -35,32 +35,22 @@ describe("dual conversation cues", () => {
     }
   });
 
-  it("only interrupts and only sounds skeptical on real disagreement", () => {
-    let interrupts = 0;
-    let skeptical = 0;
+  it("never cuts a line and always reacts while the other host talks", () => {
     for (let i = 0; i < 100; i += 1) {
       const calm = messages(false, `calm-${i}`);
       const calmCues = planDualCues(calm.list, calm.seed);
       expect([...calmCues.values()].some((c) => c.interruptsPrev)).toBe(false);
-      expect([...calmCues.values()].some((c) => c.backchannel?.skeptical)).toBe(false);
-
-      const hot = messages(true, `hot-${i}`);
-      const hotCues = planDualCues(hot.list, hot.seed);
-      interrupts += [...hotCues.values()].filter((c) => c.interruptsPrev).length;
-      skeptical += [...hotCues.values()].filter((c) => c.backchannel?.skeptical).length;
+      expect([...calmCues.values()].some((c) => c.backchannel)).toBe(true);
     }
-    expect(interrupts).toBeGreaterThan(0);
-    expect(interrupts).toBeLessThanOrEqual(100);
-    expect(skeptical).toBeGreaterThan(0);
   });
 
-  it("keeps overlaps between half a second and a second", () => {
+  it("keeps handoff overlaps light so facts stay intact", () => {
     for (let i = 0; i < 100; i += 1) {
       const { list, seed } = messages(true, `o-${i}`);
       for (const cue of planDualCues(list, seed).values()) {
         if (cue.overlapSec) {
-          expect(cue.overlapSec).toBeGreaterThanOrEqual(0.5);
-          expect(cue.overlapSec).toBeLessThanOrEqual(1);
+          expect(cue.overlapSec).toBeGreaterThanOrEqual(0.28);
+          expect(cue.overlapSec).toBeLessThanOrEqual(0.5);
         }
       }
     }

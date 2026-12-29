@@ -1,0 +1,89 @@
+import { createRequire } from "node:module";
+import { describe, expect, it } from "vitest";
+
+import { routePace, SHORT_ANSWER_NOTE } from "../src/agent/paceRouter";
+import {
+  conversationFollowBrief,
+  conversationHosts,
+  conversationOpenerBrief,
+  parseConversationReply,
+} from "../src/agent/conversationMode";
+
+const require = createRequire(import.meta.url);
+const { createOrbSim, logEase, rmsFromTimeDomain, sentimentThrow } = require("../../../frontend/orbs.js") as {
+  createOrbSim: (options?: { reducedMotion?: boolean }) => {
+    sample: (now: number, amps: { henad: number; nous: number; mic: number }) => void;
+    snapshot: () => { merged: boolean; radius: number; henad: { x: number }; nous: { x: number } };
+  };
+  logEase: (current: number, target: number, dt: number, pull: number) => number;
+  rmsFromTimeDomain: (bytes: Uint8Array) => number;
+  sentimentThrow: (text: string) => number;
+};
+
+describe("quick vs think router", () => {
+  it("keeps greetings and simple facts quick", () => {
+    expect(routePace("hey")).toBe("quick");
+    expect(routePace("what's 2+2")).toBe("quick");
+    expect(routePace("thanks")).toBe("quick");
+  });
+
+  it("sends why/how/compare and long asks to think", () => {
+    expect(routePace("why is the sky blue?")).toBe("think");
+    expect(routePace("compare paying off a loan versus investing")).toBe("think");
+    expect(routePace("Should I pay off my car loan early?")).toBe("think");
+  });
+});
+
+describe("short answer note", () => {
+  it("asks for one or two sentences and keeps both sides", () => {
+    expect(SHORT_ANSWER_NOTE).toMatch(/one or two sentences/);
+    expect(SHORT_ANSWER_NOTE).toMatch(/both sides/);
+    expect(SHORT_ANSWER_NOTE).toMatch(/Honesty/);
+  });
+});
+
+describe("conversational turns", () => {
+  it("alternates Henad then Nous for four turns", () => {
+    expect(conversationHosts("henad")).toEqual(["henad", "cohost", "henad", "cohost"]);
+    expect(conversationOpenerBrief()).toMatch(/one or two/i);
+    expect(conversationFollowBrief("cohost", [{ host: "henad", text: "Pay the loan." }])).toContain("Pay the loan.");
+    expect(parseConversationReply("[SKIP] nothing to add")).toEqual({ skip: true, text: "" });
+    expect(parseConversationReply("Yeah, and keep a cushion.")).toEqual({
+      skip: false,
+      text: "Yeah, and keep a cushion.",
+    });
+  });
+});
+
+describe("orb speech-energy physics", () => {
+  it("computes RMS and maps silence to a merged rest", () => {
+    const quiet = new Uint8Array(32).fill(128);
+    expect(rmsFromTimeDomain(quiet)).toBe(0);
+    const sim = createOrbSim({ reducedMotion: false });
+    sim.sample(0, { henad: 0, nous: 0, mic: 0 });
+    expect(sim.snapshot().merged).toBe(true);
+    expect(sim.snapshot().henad.x).toBeLessThan(0);
+    expect(sim.snapshot().nous.x).toBeGreaterThan(0);
+    sim.sample(40, { henad: 0.8, nous: 0, mic: 0 });
+    sim.sample(80, { henad: 0.9, nous: 0, mic: 0 });
+    expect(sim.snapshot().radius).toBeGreaterThan(0.05);
+    expect(sim.snapshot().henad.x).toBeLessThan(0);
+    expect(sim.snapshot().nous.x).toBeGreaterThan(0);
+    const restRadius = sim.snapshot().radius;
+    for (let t = 120; t <= 400; t += 40) sim.sample(t, { henad: 0.95, nous: 0.2, mic: 0 });
+    expect(sim.snapshot().radius).toBeGreaterThan(restRadius);
+    expect(sim.snapshot().radius).toBeGreaterThan(0.2);
+    expect(sim.snapshot().henad.x).toBeLessThan(0);
+    expect(sim.snapshot().nous.x).toBeGreaterThan(0);
+    for (let t = 440; t <= 2000; t += 40) sim.sample(t, { henad: 0.9, nous: 0.9, mic: 0 });
+    expect(sim.snapshot().henad.x).toBeLessThan(0);
+    expect(sim.snapshot().nous.x).toBeGreaterThan(0);
+  });
+
+  it("eases logarithmically and weights hype wider than flat delivery", () => {
+    const next = logEase(0, 1, 0.05, 5);
+    expect(next).toBeGreaterThan(0);
+    expect(next).toBeLessThan(1);
+    expect(sentimentThrow("Wow, yes!")).toBeGreaterThan(sentimentThrow("okay"));
+  });
+});
