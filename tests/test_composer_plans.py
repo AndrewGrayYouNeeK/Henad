@@ -111,7 +111,10 @@ def test_talking_shapes_always_visible_on_every_host_reply():
     css = _read("styles.css")
     html = _read("index.html")
     orbs = _read("orbs.js")
-    assert "hostMeter(host)" not in app.split("function addReply(", 1)[1].split("\nfunction ", 1)[0]
+    assert (
+        "hostMeter(host)"
+        not in app.split("function addReply(", 1)[1].split("\nfunction ", 1)[0]
+    )
     assert "rmsFromTimeDomain" in orbs
     assert "prefers-reduced-motion" in _read("orbs.css")
     assert re.search(r"if \(!analyser\) return \{ amp: 0, freq: 0 \};", app)
