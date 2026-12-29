@@ -1,0 +1,110 @@
+/* Small-screen polish and compare highlights. Loaded before layout-grok.css. */
+
+/* ------------------------------------------------------- small screens */
+@media (max-width: 720px) {
+  /* Mode selector: a bigger target, and the menu opens as a bottom sheet. */
+  html .composer-meta .mode-chip { min-height: 40px; padding: 6px 14px; font-size: 0.92rem; }
+  html body.auth-in .chat-mode-menu:not([hidden]),
+  html .composer-meta .chat-mode-menu:not([hidden]) {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    width: auto;
+    max-width: none;
+    max-height: min(78dvh, 640px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 0;
+    padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    /* The second shadow dims the page behind the sheet. */
+    box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.55), 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+    z-index: 70;
+    transform: none;
+  }
+  .chat-mode-sheet-bar {
+    position: sticky;
+    top: -8px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: -8px -16px 6px;
+    padding: 10px 16px 8px;
+    background: inherit;
+    background-color: var(--panel-solid, #181a21);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .chat-mode-sheet-bar::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    left: 50%;
+    width: 38px;
+    height: 4px;
+    margin-left: -19px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.22);
+  }
+  .chat-mode-sheet-label { font-weight: 600; font-size: 0.95rem; }
+  .chat-mode-sheet-done {
+    min-height: 36px;
+    padding: 6px 16px;
+    border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.2));
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text, #f2f2f2);
+    font: inherit;
+    font-weight: 600;
+  }
+  .chat-mode-menu .host-pick { min-height: 44px; }
+  .chat-mode-menu .dual-presets-title.is-collapsible {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 40px;
+    cursor: pointer;
+  }
+  .chat-mode-menu .dual-presets-title.is-collapsible::after { content: "Show ▾"; font-size: 0.78rem; letter-spacing: 0; text-transform: none; color: var(--muted, #a6abb3); }
+  .chat-mode-menu .dual-presets-title.is-open::after { content: "Hide ▴"; }
+  .chat-mode-menu .dual-presets.is-collapsed { display: none; }
+
+  /* Long stacked answers fold to a few lines each; "Show all" opens one. */
+  .host-card.is-folded .bubble {
+    max-height: 9.6em;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent);
+    mask-image: linear-gradient(180deg, #000 70%, transparent);
+  }
+  .host-card.is-folded.is-speaking .bubble,
+  .host-card.is-folded.is-talking .bubble { max-height: none; -webkit-mask-image: none; mask-image: none; }
+  .card-fold-toggle {
+    align-self: flex-start;
+    min-height: 34px;
+    padding: 4px 12px;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text, #f2f2f2);
+    font: inherit;
+    font-size: 0.85rem;
+  }
+
+  /* Guest bar: one quiet line with a text link, so it never competes with the
+     main sign-up prompt or the answers. Hidden while the sign-up prompt is open. */
+  html body.auth-in .guest-banner { padding: 2px 4px 2px 12px; font-size: 0.8rem; background: transparent; }
+  html body.auth-in .guest-banner .btn-small {
+    min-height: 32px;
+    padding: 2px 6px;
+    border: 0;
+    background: transparent;
+    color: var(--accent, #6fe3d6);
+    box-shadow: none;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    font-weight: 600;
+  }
+  html body:has(#guest-prompt:not([hidden])) #guest-banner { display: none; }
+}

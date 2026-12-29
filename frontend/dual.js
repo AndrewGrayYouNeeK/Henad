@@ -443,7 +443,11 @@
       return entry;
     };
 
+    const ownText = (hostId, text) =>
+      window.HenadHostTurn ? window.HenadHostTurn.ownTurnOnly(String(text || ""), hostId) : String(text || "");
+
     const addInitial = (m) => {
+      m = { ...m, text: ownText(m.speaker === "cohost" ? "cohost" : "henad", m.text) };
       const box = ensureTakes();
       const hostId = m.speaker === "cohost" ? "cohost" : "henad";
       const card = typeof buildHostCard === "function" ? buildHostCard(hostId, "") : el("article", `host-card host-${hostId}`);
@@ -474,6 +478,7 @@
     };
 
     const addRoundMessage = (m) => {
+      m = { ...m, text: ownText(m.speaker === "cohost" ? "cohost" : "henad", m.text) };
       const hostId = m.speaker === "cohost" ? "cohost" : "henad";
       if (m.type === "FINAL_POSITION") {
         setProgression(2);
