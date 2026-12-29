@@ -21,7 +21,7 @@
   const LOGO_H = 651;
   const CORE_X = 410;
   const CORE_Y = 327;
-  const ASSET_V = "orbs-15";
+  const ASSET_V = "orbs-16";
   const LAYER_URLS = {
     logo: "/assets/brand/orbs/logo-keyed.webp?v=" + ASSET_V,
     rest: "/assets/brand/orbs/rest.webp?v=" + ASSET_V,
@@ -376,13 +376,20 @@
       const letterScale = 0.92 + emerge * 0.08 + energy * 0.035;
       const shimmer = (1.1 + glow * 1.8) * box.fit * 2.2;
       // Clamp the throw to the scaled letter edges so a phone never crops the H or N.
+      // Talking scales a letter up to 1.08 around the lockup center, and the flame
+      // shimmer plus glow blur extend past the stroke.
       const margin = Math.max(10, w * 0.02);
-      const restBox = layerBox(box, 0, 0, letterScale);
-      const hLeftEdge = restBox.x + 46 * box.fit * letterScale;
-      const nRightEdge = restBox.x + 778 * box.fit * letterScale;
+      const talkScale = letterScale * 1.08;
+      const restBox = layerBox(box, 0, 0, talkScale);
+      const glowPad = 18 * box.fit * talkScale;
+      const hLeftEdge = restBox.x + 22 * box.fit * talkScale;
+      const nRightEdge = restBox.x + 774 * box.fit * talkScale;
       const room = Math.max(
         0,
-        Math.min(hLeftEdge - margin - shimmer, w - margin - nRightEdge - 4),
+        Math.min(
+          hLeftEdge - margin - shimmer - glowPad,
+          w - margin - nRightEdge - glowPad,
+        ),
       );
       const flung = travel * Math.min(room, box.dw * 0.38);
       const hx = -flung;

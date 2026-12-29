@@ -23,9 +23,14 @@ OUT = ROOT / "frontend" / "brand" / "orbs"
 # Dark core of the vortex, measured from the source art.
 CORE = (410.0, 327.0)
 
-# Dark valley between the vortex crescent and the N diagonal, sampled down the letter.
-N_GAP_Y = [88, 108, 128, 155, 190, 230, 265, 295, 325, 355, 385, 415, 445, 475, 505, 530, 555]
-N_GAP_X = [668, 630, 618, 616, 628, 624, 612, 598, 586, 578, 576, 582, 596, 616, 642, 672, 704]
+# Dark valley just left of the lightning N, sampled so both stems and the diagonal stay.
+N_GAP_Y = [108, 122, 140, 165, 190, 215, 240, 265, 290, 315, 335, 350, 365, 380, 396, 412, 428, 442, 460, 485, 510, 535, 555]
+N_GAP_X = [628, 622, 624, 628, 626, 622, 618, 612, 608, 612, 600, 578, 564, 566, 574, 576, 586, 608, 622, 648, 678, 708, 730]
+
+# Crossbar lip past the right stem. Flame stays warm through about x=258;
+# the vortex rings brighten again after x=272, so the lip stops in the dark gap.
+H_TIP_Y = [304, 312, 326, 340, 350]
+H_TIP_X = [252, 258, 260, 257, 252]
 
 
 def smoothstep(
@@ -74,46 +79,39 @@ def letter_masks(src: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     rgb = src[:, :, :3].astype(np.float32)
     red, blue = rgb[:, :, 0], rgb[:, :, 2]
 
-    # H body ends before the vortex. The crossbar keeps its flame and fades
-    # out in the dark gap, before the concentric rings begin.
-    h_right = np.full((height, width), 232.0)
-    cross = (yy >= 292) & (yy <= 352)
-    h_right = np.where(cross, 266.0, h_right)
-    h_mask = 1.0 - smoothstep(h_right - 12.0, h_right + 2.0, xx)
-    h_mask *= smoothstep(36.0, 56.0, xx)
-    h_mask *= smoothstep(48.0, 70.0, yy) * (1.0 - smoothstep(552.0, 576.0, yy))
-    purple = (blue > red + 8.0) & (blue > 36.0)
-    h_mask = np.where(purple & (xx > 236), 0.0, h_mask)
-    ring_zone = (xx > 248) & ((yy < 300) | (yy > 346))
-    h_mask = np.where(ring_zone, 0.0, h_mask)
-    # The tip sits in a dark gap. Keep flame, drop the unlit rectangle.
-    tip = cross & (xx > 246.0)
-    flame = (red > blue + 16.0) & (red > 64.0)
-    h_mask = np.where(tip & ~flame, h_mask * 0.08, h_mask)
-    h_mask = blur_mask(np.clip(h_mask, 0.0, 1.0), 1.2)
+    # Full H: both stems and the crossbar. The right stem ends near x=250.
+    # The crossbar keeps a short flame lip and stops before the vortex rings.
+    cross = (yy >= 304) & (yy <= 350)
+    h_right = np.full((height, width), 252.0)
+    h_right = np.where(cross, np.interp(yy[:, 0], H_TIP_Y, H_TIP_X)[:, None], h_right)
+    h_mask = 1.0 - smoothstep(h_right - 6.0, h_right + 2.0, xx)
+    h_mask *= smoothstep(22.0, 38.0, xx)
+    h_mask *= smoothstep(46.0, 62.0, yy) * (1.0 - smoothstep(548.0, 570.0, yy))
+    h_mask = np.where(xx > h_right + 2.0, 0.0, h_mask)
+    h_mask = blur_mask(np.clip(h_mask, 0.0, 1.0), 0.6)
+    h_mask = np.where(xx > 264.0, 0.0, h_mask)
 
-    # Follow the dark gap so the N keeps its diagonal lightning and leaves
-    # the vortex crescent behind.
+    # Follow the dark gap so the N keeps both stems and the diagonal, and the
+    # vortex crescent stays with the swirl.
     n_left = np.interp(yy[:, 0], N_GAP_Y, N_GAP_X)[:, None]
-    n_mask = smoothstep(n_left - 8.0, n_left + 10.0, xx)
-    n_mask *= smoothstep(78.0, 100.0, yy) * (1.0 - smoothstep(548.0, 576.0, yy))
-    n_mask *= 1.0 - smoothstep(768.0, 802.0, xx)
-    orange = (red > blue + 22.0) & (red > 70.0)
-    n_mask = np.where(orange, n_mask * 0.02, n_mask)
-    n_mask = blur_mask(np.clip(n_mask, 0.0, 1.0), 1.6)
+    n_mask = smoothstep(n_left - 4.0, n_left + 3.5, xx)
+    n_mask *= smoothstep(78.0, 96.0, yy) * (1.0 - smoothstep(552.0, 572.0, yy))
+    n_mask *= 1.0 - smoothstep(768.0, 800.0, xx)
+    orange = (red > blue + 16.0) & (red > 60.0)
+    n_mask = np.where(orange, 0.0, n_mask)
+    n_mask = blur_mask(np.clip(n_mask, 0.0, 1.0), 0.75)
 
-    # Rest is the vortex itself. Fade the H crossbar and the N stem out along
-    # the dark gaps so the rings stay continuous and no letter bite remains.
+    # Rest is the vortex itself. Knock out the letter masks so the rings stay
+    # continuous and the flung letters do not leave a rectangular bite.
     cx, cy = CORE
     rad = np.sqrt((xx - cx) ** 2 + ((yy - cy) * 1.02) ** 2)
     swirl = 1.0 - smoothstep(268.0, 332.0, rad)
     swirl *= smoothstep(246.0, 268.0, xx)
-    right_cut = n_left - 12.0
-    right_cut = np.where(yy > 450, n_left - 26.0, right_cut)
-    swirl *= 1.0 - smoothstep(right_cut - 16.0, right_cut + 4.0, xx)
-    bar = smoothstep(302.0, 310.0, yy) * (1.0 - smoothstep(342.0, 352.0, yy))
-    swirl *= 1.0 - bar * (1.0 - smoothstep(262.0, 278.0, xx))
-    swirl = blur_mask(np.clip(swirl, 0.0, 1.0), 1.5)
+    right_cut = n_left - 6.0
+    swirl *= 1.0 - smoothstep(right_cut - 14.0, right_cut + 2.0, xx)
+    swirl *= 1.0 - np.clip(h_mask, 0.0, 1.0)
+    swirl *= 1.0 - np.clip(n_mask, 0.0, 1.0)
+    swirl = blur_mask(np.clip(swirl, 0.0, 1.0), 1.2)
     return h_mask, n_mask, swirl
 
 
