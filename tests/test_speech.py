@@ -93,7 +93,7 @@ def test_config_yaml_uses_the_stable_voice_settings() -> None:
     assert cfg.settings.similarity_boost == 0.9
     assert cfg.settings.style == 0.0
     assert cfg.settings.use_speaker_boost is True
-    assert cfg.settings.speed == 0.95
+    assert cfg.settings.speed == 1.0
 
 
 def test_synthesis_sends_settings_and_joins_chunks(
@@ -161,7 +161,7 @@ def test_synthesis_sends_settings_and_joins_chunks(
         "similarity_boost": 0.9,
         "style": 0.0,
         "use_speaker_boost": True,
-        "speed": 0.95,
+        "speed": 1.0,
     }
     assert "previous_request_ids" not in first
     assert len(captured) > 1
@@ -208,13 +208,31 @@ def test_youneek_is_spoken_as_unique():
     assert speech_text("Ask Ivy or GQ about Henad") == "Ask Ivy or GQ about Hen-add"
 
 
+def test_nous_is_spoken_as_noose_for_every_voice() -> None:
+    from src.voice.text import speech_text
+
+    assert (
+        speech_text("Nous thinks Henad is wrong.") == "Noose thinks Hen-add is wrong."
+    )
+    assert speech_text("NOUS and nous and Nous's turn.") == (
+        "Noose and Noose and Noose's turn."
+    )
+    assert speech_text("nousy is not the host name") == "nousy is not the host name"
+
+
 def test_old_names_are_spoken_as_henad() -> None:
     from src.voice.text import speech_text
 
     assert speech_text("I'm Neural Forge, aka Real Neural Forge.") == (
         "I'm Hen-add, aka Hen-add."
     )
-    # Nous is Henad's co-host now: her name is spoken as written.
-    assert speech_text("Nous thinks Henad is wrong.") == "Nous thinks Hen-add is wrong."
-    assert speech_text("Nous Research makes Hermes.") == "Nous Research makes Hermes."
+    # Nous is said "noose"; screen text is unchanged because this is TTS-only.
+    assert (
+        speech_text("Nous thinks Henad is wrong.") == "Noose thinks Hen-add is wrong."
+    )
+    assert speech_text("NOUS and nous and Nous's turn.") == (
+        "Noose and Noose and Noose's turn."
+    )
+    assert speech_text("Nous Research makes Hermes.") == "Noose Research makes Hermes."
     assert speech_text("neural forgery is not a name") == "neural forgery is not a name"
+    assert speech_text("nousy is not the host name") == "nousy is not the host name"

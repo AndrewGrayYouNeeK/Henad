@@ -178,7 +178,7 @@ When the adapter is uploaded and tested, the routing change lives in `deploy/clo
    - Keep on GPT-OSS 120B: Unhinged mode, tool and agent-loop calls, code, math and anything that needs live data, long or research-style questions, and controversial topics where sources matter.
 5. **Fallback in both directions:** if the LoRA call errors or returns empty text, retry on 120B. Strip stray `[INST]`, `[/INST]`, `<s>` and `</s>` from the output before showing or speaking it.
 6. **Quota accounting:** `usageNeurons` and the neuron constants are written for 120B. LoRA inference is free during Cloudflare's open beta, so count it at zero for now and recheck pricing when beta ends. Update `deploy/cloudflare/test/aiQuota.test.ts`, and add tests for the router and for the fallback.
-7. **Voice:** Talk mode's speech substitutions (Henad spoken as "Hen-add", YouNeeK as "unique") are applied after the model answers, so they don't change.
+7. **Voice:** Talk mode's speech substitutions (Henad spoken as "Hen-add", Nous as "Noose", YouNeeK as "unique") are applied after the model answers, so they don't change.
 8. **Roll out behind the env var,** compare 120B and LoRA answers side by side on the same questions, then turn it on. Don't redeploy an older image to roll back, just clear the env var.
 
 Worker-only changes need no container image or pin, but do follow the normal deploy flow for the Worker.
