@@ -23,7 +23,7 @@ The shell adds real native behaviour, all in `frontend/native-bridge.js`
 
 | Native feature | Where |
 | --- | --- |
-| Voice keeps playing with the screen locked / app backgrounded; not silenced by the iOS silent switch (media `.playback` audio session) | `mobile/ios/App/App/AppDelegate.swift`, `UIBackgroundModes: audio` |
+| Voice and Talk share a `.playAndRecord` audio session so the microphone and host voices can run together; background audio stays enabled | `mobile/ios/App/App/AppDelegate.swift`, `UIBackgroundModes: audio` |
 | Lock-screen / headphone media metadata & play state while a host talks | Media Session hooks in `native-bridge.js` |
 | Haptics on Send, Talk and mode chips | Haptics plugin |
 | Native share sheet for a reply/debate (system share, not a web link) | Share plugin — a **Share** button appears on replies in-app |

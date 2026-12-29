@@ -12,11 +12,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
-    /// Voice playback is media playback: with the `.playback` category the
-    /// hosts keep talking on the lock screen / in the background and are
-    /// not silenced by the ring/silent switch (same behaviour as a podcast
-    /// app). Talk-mode recording switches the session in the WebView layer
-    /// as needed; we re-assert playback when the app becomes active.
+    /// Talk needs the microphone and the host voices together, so the
+    /// session stays `.playAndRecord` with the speaker as the default route.
+    /// The WebView may switch the session while recording; re-assert this
+    /// category when the app becomes active.
     func configureAudioSession() {
         do {
             try AVAudioSession.sharedInstance().setCategory(
