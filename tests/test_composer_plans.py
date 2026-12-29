@@ -125,7 +125,13 @@ def test_talking_shapes_always_visible_on_every_host_reply():
         and "animation: none !important" in reduced
     )
     # Cache-bust bumped for changed assets.
-    assert "app.js?v=orbs-4" in html and "styles.css?v=orbs-4" in html
+    assert "app.js?v=orbs-7" in html and "styles.css?v=orbs-7" in html
+    assert (
+        "logo-keyed.webp" in orbs
+        and "henad-h.webp" in orbs
+        and "nous-n.webp" in orbs
+        and "swirl.webp" in orbs
+    )
 
 
 def test_train_area_is_calm_and_type_is_smaller():

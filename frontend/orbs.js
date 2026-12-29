@@ -1,12 +1,13 @@
 /* Speech-energy orbs for Henad and Nous.
  *
- * Resting state (silence): one merged fire-and-lightning black hole, like
- * the center of the HN monogram, with a slow ambient swirl.
- * When anyone speaks, RMS amplitude (~30 Hz) rips the H (Henad, fire) to
- * the left and the N (Nous, lightning) to the right. Louder audio throws
+ * Resting state (silence): the logo's black hole — fire and lightning
+ * swirling around a dark core, with floating sparks.
+ * When anyone speaks, RMS amplitude (~30 Hz) rips the flaming H (Henad)
+ * to the left and the lightning N (Nous) to the right. Louder audio throws
  * them farther. A pause lets them fall back in with a logarithmic ease.
- * Glow rides the same amplitude. Reduced motion keeps a still merged mark.
+ * Glow rides the same amplitude. Reduced motion keeps a still vortex.
  *
+ * Layers are cut from frontend/brand/hn-monogram.png.
  * Plain script (window.HenadOrbs) and CommonJS for tests.
  */
 (function (root, factory) {
@@ -18,6 +19,18 @@
 
   const SAMPLE_HZ = 30;
   const SAMPLE_MS = 1000 / SAMPLE_HZ;
+  const LOGO_W = 822;
+  const LOGO_H = 651;
+  const CORE_X = 410;
+  const CORE_Y = 327;
+  const ASSET_V = "orbs-14";
+  const LAYER_URLS = {
+    logo: "/assets/brand/orbs/logo-keyed.webp?v=" + ASSET_V,
+    rest: "/assets/brand/orbs/rest.webp?v=" + ASSET_V,
+    h: "/assets/brand/orbs/henad-h.webp?v=" + ASSET_V,
+    n: "/assets/brand/orbs/nous-n.webp?v=" + ASSET_V,
+    swirl: "/assets/brand/orbs/swirl.webp?v=" + ASSET_V,
+  };
 
   function rmsFromTimeDomain(bytes) {
     if (!bytes || !bytes.length) return 0;
@@ -118,161 +131,328 @@
     return { sample, setSentiment, snapshot, state };
   }
 
-  function compile(gl, type, src) {
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, src);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-      gl.deleteShader(shader);
-      return null;
-    }
-    return shader;
+  function loadImage(src) {
+    return new Promise((resolve) => {
+      if (typeof Image !== "function") {
+        resolve(null);
+        return;
+      }
+      const img = new Image();
+      img.decoding = "async";
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
   }
 
-  const VERT = "attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}";
-  const FRAG =
-    "precision mediump float;uniform vec2 uRes;uniform float uTime;uniform float uR;uniform float uGlow;" +
-    "uniform vec2 uH;uniform vec2 uN;uniform float uHA;uniform float uNA;" +
-    "float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}" +
-    "float box(vec2 p,vec2 b){vec2 d=abs(p)-b;return length(max(d,0.0))+min(max(d.x,d.y),0.0);}" +
-    "float letterH(vec2 p){float l=box(p-vec2(-0.07,0.0),vec2(0.018,0.12));" +
-    "float r=box(p-vec2(0.07,0.0),vec2(0.018,0.12));float m=box(p,vec2(0.07,0.018));return min(l,min(r,m));}" +
-    "float letterN(vec2 p){float l=box(p-vec2(-0.06,0.0),vec2(0.016,0.12));" +
-    "float r=box(p-vec2(0.06,0.0),vec2(0.016,0.12));" +
-    "vec2 q=vec2(p.x*0.72+p.y*0.69,-p.x*0.69+p.y*0.72);float d=box(q,vec2(0.016,0.125));return min(l,min(r,d));}" +
-    "void main(){vec2 uv=(gl_FragCoord.xy/uRes)*2.0-1.0;uv.x*=uRes.x/uRes.y;" +
-    "float r=length(uv);float ang=atan(uv.y,uv.x)+uTime*(0.35+uR*1.8);" +
-    "float swirl=0.5+0.5*sin(ang*6.0+r*14.0-uTime*2.0);" +
-    "vec3 fire=mix(vec3(1.0,0.35,0.05),vec3(1.0,0.82,0.25),swirl);" +
-    "vec3 bolt=mix(vec3(0.45,0.15,0.95),vec3(0.25,0.95,1.0),swirl);" +
-    "float hole=smoothstep(0.62,0.05,r);" +
-    "vec3 col=mix(fire,bolt,smoothstep(-0.2,0.2,uv.x))*hole*(0.4+uGlow)*0.8;" +
-    "float hGlow=smoothstep(0.28,0.02,length(uv-uH));" +
-    "float nGlow=smoothstep(0.28,0.02,length(uv-uN));" +
-    "col+=fire*hGlow*(0.35+uHA*0.5+uGlow*0.25);" +
-    "col+=bolt*nGlow*(0.35+uNA*0.5+uGlow*0.25);" +
-    "float hL=1.0-smoothstep(0.0,0.028,letterH(uv-uH));" +
-    "float nL=1.0-smoothstep(0.0,0.028,letterN(uv-uN));" +
-    "col+=fire*hL*(1.05+uHA+uGlow*0.4);" +
-    "col+=bolt*nL*(1.05+uNA+uGlow*0.4);" +
-    "float core=smoothstep(0.1,0.0,r);" +
-    "col*=1.0-core*0.9;" +
-    "float ember=step(0.985,hash(floor(uv*40.0+uTime)));" +
-    "col+=fire*ember*hGlow*0.8;" +
-    "float spark=step(0.988,hash(floor(uv*36.0-uTime*1.4)));" +
-    "col+=bolt*spark*nGlow*0.7;" +
-    "gl_FragColor=vec4(col,1.0);}";
+  function makeGlow(img) {
+    if (!img || typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    try {
+      ctx.filter = "blur(16px)";
+    } catch {
+      ctx.filter = "none";
+    }
+    ctx.drawImage(img, 0, 0);
+    return canvas;
+  }
+
+  function makeSprite(inner, outer) {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 32;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    const gradient = ctx.createRadialGradient(16, 16, 0, 16, 16, 15);
+    gradient.addColorStop(0, inner);
+    gradient.addColorStop(0.35, outer);
+    gradient.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 32, 32);
+    return canvas;
+  }
+
+  function makeParticles(count) {
+    const parts = [];
+    for (let i = 0; i < count; i += 1) {
+      parts.push({
+        kind: i % 3 === 0 ? "spark" : "ember",
+        x: Math.random(),
+        y: Math.random(),
+        drift: (Math.random() - 0.5) * 0.35,
+        life: Math.random(),
+        size: 6 + Math.random() * 10,
+        spin: Math.random() * Math.PI * 2,
+      });
+    }
+    return parts;
+  }
+
+  function smoothstep(edge0, edge1, value) {
+    const t = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  }
 
   function createRenderer(canvas, options) {
     const opts = options || {};
     const reduced = Boolean(opts.reducedMotion);
-    let gl = null;
-    let prog = null;
-    let loc = {};
-    let quad = null;
-    try {
-      gl = canvas.getContext("webgl", { alpha: false, antialias: false, preserveDrawingBuffer: false });
-    } catch {
-      gl = null;
-    }
-    if (gl) {
-      const vs = compile(gl, gl.VERTEX_SHADER, VERT);
-      const fs = compile(gl, gl.FRAGMENT_SHADER, FRAG);
-      if (vs && fs) {
-        prog = gl.createProgram();
-        gl.attachShader(prog, vs);
-        gl.attachShader(prog, fs);
-        gl.linkProgram(prog);
-        if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-          quad = gl.createBuffer();
-          gl.bindBuffer(gl.ARRAY_BUFFER, quad);
-          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-          loc = {
-            p: gl.getAttribLocation(prog, "p"),
-            uRes: gl.getUniformLocation(prog, "uRes"),
-            uTime: gl.getUniformLocation(prog, "uTime"),
-            uR: gl.getUniformLocation(prog, "uR"),
-            uGlow: gl.getUniformLocation(prog, "uGlow"),
-            uH: gl.getUniformLocation(prog, "uH"),
-            uN: gl.getUniformLocation(prog, "uN"),
-            uHA: gl.getUniformLocation(prog, "uHA"),
-            uNA: gl.getUniformLocation(prog, "uNA"),
-          };
-        } else {
-          prog = null;
-        }
-      }
+    const images = { logo: null, rest: null, h: null, n: null, swirl: null };
+    const glows = { h: null, n: null, swirl: null };
+    const particles = makeParticles(reduced ? 0 : 32);
+    const sprites = {
+      ember: makeSprite("rgba(255,236,180,0.95)", "rgba(255,120,24,0.55)"),
+      spark: makeSprite("rgba(236,244,255,0.95)", "rgba(150,120,255,0.6)"),
+    };
+    let ready = false;
+
+    const loading = Promise.all(
+      Object.keys(LAYER_URLS).map((key) =>
+        loadImage(LAYER_URLS[key]).then((img) => {
+          images[key] = img;
+        }),
+      ),
+    ).then(() => {
+      glows.h = makeGlow(images.h);
+      glows.n = makeGlow(images.n);
+      glows.swirl = makeGlow(images.swirl || images.rest);
+      ready = Boolean(images.swirl || images.rest || images.logo);
+    });
+
+    function layout(w, h, split) {
+      // Rest can fill the stage with the vortex. Speech needs side room so the
+      // flaming H and lightning N stay inside the canvas, including on a phone.
+      const restFit = Math.min((w * 0.94) / LOGO_W, (h * 0.94) / LOGO_H);
+      // Narrow stages keep the flung letters inside the canvas with a visible throw.
+      const speechFit = Math.min((w * 0.72) / LOGO_W, (h * 0.86) / LOGO_H);
+      const fit = restFit + (speechFit - restFit) * Math.max(0, Math.min(1, split || 0));
+      const dw = LOGO_W * fit;
+      const dh = LOGO_H * fit;
+      return {
+        fit,
+        dw,
+        dh,
+        x: (w - dw) / 2,
+        y: (h - dh) / 2,
+      };
     }
 
-    function drawFallback(ctx, snap, w, h) {
-      ctx.fillStyle = "#000";
-      ctx.fillRect(0, 0, w, h);
-      const cx = w / 2;
-      const cy = h / 2;
-      const scale = Math.min(w, h) * 0.38;
-      const glow = snap.glow;
-      const hx = cx + snap.henad.x * scale;
-      const hy = cy + snap.henad.y * scale;
-      const nx = cx + snap.nous.x * scale;
-      const ny = cy + snap.nous.y * scale;
-      const core = ctx.createRadialGradient(cx, cy, 2, cx, cy, scale * 0.55);
-      core.addColorStop(0, "rgba(0,0,0,0.95)");
-      core.addColorStop(0.35, `rgba(255,140,40,${0.25 + glow * 0.25})`);
-      core.addColorStop(0.7, `rgba(140,70,255,${0.22 + glow * 0.22})`);
-      core.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = core;
-      ctx.beginPath();
-      ctx.arc(cx, cy, scale * 0.55, 0, Math.PI * 2);
-      ctx.fill();
-      const hg = ctx.createRadialGradient(hx, hy, 2, hx, hy, scale * 0.32);
-      hg.addColorStop(0, `rgba(255,210,80,${0.7 + glow * 0.3})`);
-      hg.addColorStop(1, "rgba(255,80,0,0)");
-      ctx.fillStyle = hg;
-      ctx.beginPath();
-      ctx.arc(hx, hy, scale * 0.32, 0, Math.PI * 2);
-      ctx.fill();
-      const ng = ctx.createRadialGradient(nx, ny, 2, nx, ny, scale * 0.32);
-      ng.addColorStop(0, `rgba(180,120,255,${0.7 + glow * 0.3})`);
-      ng.addColorStop(1, "rgba(40,220,255,0)");
-      ctx.fillStyle = ng;
-      ctx.beginPath();
-      ctx.arc(nx, ny, scale * 0.32, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.font = `700 ${Math.max(18, Math.floor(scale * 0.28))}px sans-serif`;
-      ctx.fillStyle = `rgba(255,210,90,${0.85 + glow * 0.15})`;
-      ctx.fillText("H", hx, hy);
-      ctx.fillStyle = `rgba(190,140,255,${0.85 + glow * 0.15})`;
-      ctx.fillText("N", nx, ny);
+    function layerBox(box, dx, dy, scale) {
+      const dw = box.dw * scale;
+      const dh = box.dh * scale;
+      return {
+        dw,
+        dh,
+        x: box.x + (box.dw - dw) / 2 + dx,
+        y: box.y + (box.dh - dh) / 2 + dy,
+      };
+    }
+
+    function drawLayer(ctx, img, box, dx, dy, scale, alpha) {
+      if (!img || alpha <= 0.01) return;
+      const placed = layerBox(box, dx, dy, scale);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.drawImage(img, placed.x, placed.y, placed.dw, placed.dh);
+      ctx.restore();
+    }
+
+    /** Heat shimmer: slide horizontal strips of the flame so the H breathes. */
+    function drawDisplaced(ctx, img, box, dx, dy, scale, alpha, time, amp) {
+      if (!img || alpha <= 0.01) return;
+      const placed = layerBox(box, dx, dy, scale);
+      const slices = 16;
+      const srcH = img.height / slices;
+      const dstH = placed.dh / slices;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      for (let i = 0; i < slices; i += 1) {
+        const wave =
+          Math.sin(time * 3.4 + i * 0.62) * amp + Math.sin(time * 7.6 + i * 0.37) * amp * 0.45;
+        ctx.drawImage(
+          img,
+          0,
+          i * srcH,
+          img.width,
+          srcH + 1,
+          placed.x + wave,
+          placed.y + i * dstH,
+          placed.dw,
+          dstH + 0.7,
+        );
+      }
+      ctx.restore();
+    }
+
+    function drawSwirl(ctx, box, spin, glow, still) {
+      const img = still ? images.rest || images.swirl : images.swirl || images.rest;
+      if (!img) return;
+      const cx = box.x + CORE_X * box.fit;
+      const cy = box.y + CORE_Y * box.fit;
+      const breathe = still ? 1 : 1 + Math.sin(spin * 0.85) * 0.016;
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (!still) ctx.rotate(spin);
+      ctx.scale(breathe, breathe);
+      if (glows.swirl) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = 0.22 + glow * 0.5;
+        ctx.drawImage(glows.swirl, -CORE_X * box.fit, -CORE_Y * box.fit, box.dw, box.dh);
+        ctx.restore();
+      }
+      ctx.drawImage(img, -CORE_X * box.fit, -CORE_Y * box.fit, box.dw, box.dh);
+      if (!still) {
+        // A slower counter-turn keeps the fire and lightning from looking rigid.
+        ctx.save();
+        ctx.rotate(-spin * 0.35);
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = 0.06 + glow * 0.1;
+        ctx.drawImage(img, -CORE_X * box.fit, -CORE_Y * box.fit, box.dw, box.dh);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    function drawParticles(ctx, w, h, time, glow, split, henadShift, nousShift) {
+      if (!particles.length) return;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < particles.length; i += 1) {
+        const p = particles[i];
+        p.life += 0.007 + glow * 0.012;
+        if (p.life > 1) {
+          p.life = 0;
+          p.x = 0.36 + Math.random() * 0.28;
+          p.y = 0.38 + Math.random() * 0.3;
+          p.drift = (Math.random() - 0.5) * 0.4;
+        }
+        const hostShift = p.kind === "ember" ? henadShift : nousShift;
+        const orbit = time * (0.4 + glow * 0.45) + p.spin;
+        const px =
+          w * p.x +
+          hostShift * split * 0.62 +
+          Math.cos(orbit) * (12 + split * 18) +
+          p.drift * p.life * 28;
+        const py = h * p.y - p.life * (32 + glow * 30) + Math.sin(orbit * 1.35) * 9;
+        const size = p.size * (0.7 + glow * 0.6) * (1 - p.life * 0.35);
+        const sprite = p.kind === "ember" ? sprites.ember : sprites.spark;
+        const alpha = (1 - p.life) * (0.26 + glow * 0.58);
+        if (sprite) {
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(sprite, px - size / 2, py - size / 2, size, size);
+        }
+      }
+      ctx.restore();
     }
 
     function draw(snap, time) {
       const w = canvas.width;
       const h = canvas.height;
-      if (prog && gl && !reduced) {
-        gl.viewport(0, 0, w, h);
-        gl.useProgram(prog);
-        gl.bindBuffer(gl.ARRAY_BUFFER, quad);
-        gl.enableVertexAttribArray(loc.p);
-        gl.vertexAttribPointer(loc.p, 2, gl.FLOAT, false, 0, 0);
-        gl.uniform2f(loc.uRes, w, h);
-        gl.uniform1f(loc.uTime, time);
-        gl.uniform1f(loc.uR, snap.radius);
-        gl.uniform1f(loc.uGlow, snap.glow);
-        gl.uniform2f(loc.uH, snap.henad.x, snap.henad.y);
-        gl.uniform2f(loc.uN, snap.nous.x, snap.nous.y);
-        gl.uniform1f(loc.uHA, snap.henadAmp);
-        gl.uniform1f(loc.uNA, snap.nousAmp);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        return "webgl";
-      }
       const ctx = canvas.getContext("2d");
-      if (ctx) drawFallback(ctx, snap, w, h);
-      return "canvas";
+      if (!ctx) return "none";
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, w, h);
+      if (!ready) return "loading";
+
+      const glow = snap.glow;
+      const energy = Math.max(snap.henadAmp || 0, snap.nousAmp || 0, 0);
+      const split = reduced ? 0 : Math.min(1, Math.max(0, (snap.radius - 0.015) / 0.34));
+      const box = layout(w, h, split);
+      const spin = time * (0.22 + energy * 0.7) + snap.angle * 0.04;
+
+      if (reduced) {
+        drawSwirl(ctx, layout(w, h, 0), 0, 0.4, true);
+        return "swirl";
+      }
+
+      drawSwirl(ctx, box, spin, glow, false);
+
+      // Letters stay inside the vortex at rest, then ride out along the orbit.
+      // On the way back they fade into the black hole instead of stacking on it.
+      const emerge = smoothstep(0.04, 0.38, split);
+      const travel = smoothstep(0.05, 0.92, split);
+      const hy = (snap.henad.y || 0) * h * 0.1 * travel;
+      const ny = (snap.nous.y || 0) * h * 0.1 * travel;
+      const letterScale = 0.92 + emerge * 0.08 + energy * 0.035;
+      const shimmer = (1.1 + glow * 1.8) * box.fit * 2.2;
+      // Clamp the throw to the scaled letter edges so a phone never crops the H or N.
+      const margin = Math.max(10, w * 0.02);
+      const restBox = layerBox(box, 0, 0, letterScale);
+      const hLeftEdge = restBox.x + 46 * box.fit * letterScale;
+      const nRightEdge = restBox.x + 778 * box.fit * letterScale;
+      const room = Math.max(
+        0,
+        Math.min(hLeftEdge - margin - shimmer, w - margin - nRightEdge - 4),
+      );
+      const flung = travel * Math.min(room, box.dw * 0.38);
+      const hx = -flung;
+      const nx = flung;
+
+      const fireFlicker = 0.88 + 0.12 * Math.sin(time * 8.4) * Math.sin(time * 3.1 + 0.6);
+      const boltPhase = Math.sin(time * 17.5 + Math.sin(time * 5.2));
+      const boltFlicker = 0.7 + 0.3 * Math.abs(boltPhase) + (snap.nousAmp || 0) * 0.1;
+      const boltJitter = boltFlicker > 0.9 ? Math.sin(time * 41) * 1.4 : 0;
+
+      if (emerge > 0.01 && images.h) {
+        if (glows.h) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          drawLayer(ctx, glows.h, box, hx, hy, letterScale, emerge * (0.2 + glow * 0.46));
+          ctx.restore();
+        }
+        drawDisplaced(
+          ctx,
+          images.h,
+          box,
+          hx,
+          hy + Math.sin(time * 2.4) * 1.2,
+          letterScale,
+          emerge * fireFlicker,
+          time,
+          shimmer,
+        );
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        drawLayer(
+          ctx,
+          images.h,
+          box,
+          hx + Math.sin(time * 3.3) * 1.6,
+          hy - 1.6,
+          letterScale,
+          emerge * (0.1 + glow * 0.18),
+        );
+        ctx.restore();
+      }
+
+      if (emerge > 0.01 && images.n) {
+        if (glows.n) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          drawLayer(ctx, glows.n, box, nx + boltJitter, ny, letterScale, emerge * (0.22 + glow * 0.5));
+          ctx.restore();
+        }
+        drawLayer(ctx, images.n, box, nx + boltJitter, ny, letterScale, emerge * Math.min(1, boltFlicker));
+        if (boltFlicker > 0.9) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          drawLayer(ctx, images.n, box, nx, ny, letterScale, emerge * 0.28);
+          ctx.restore();
+        }
+      }
+
+      drawParticles(ctx, w, h, time, glow, split, hx, nx);
+      return split < 0.04 ? "swirl" : "layers";
     }
 
-    return { draw, webgl: Boolean(prog) };
+    return { draw, loading, webgl: false, images };
   }
 
   function mount(canvas, hooks) {
@@ -325,6 +505,7 @@
   return {
     SAMPLE_HZ,
     SAMPLE_MS,
+    LAYER_URLS,
     rmsFromTimeDomain,
     sentimentThrow,
     logEase,

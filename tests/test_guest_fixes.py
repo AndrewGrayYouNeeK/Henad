@@ -65,10 +65,10 @@ def test_mode_pick_updates_the_trigger_label_immediately():
 
 def test_changed_assets_are_cache_busted():
     html = _read("index.html")
-    for asset in ("app.js?v=orbs-4", "dual.js?v=guest-1", "landing-home.css?v=home-7"):
+    for asset in ("app.js?v=orbs-7", "dual.js?v=guest-1", "landing-home.css?v=home-7"):
         assert asset in html
     assert "duo.css?v=order-1" in html
-    assert "orbs.js?v=orbs-4" in html
+    assert "orbs.js?v=orbs-14" in html
     assert "dual.js?v=guest-1-voice" in html
 
 
