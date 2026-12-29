@@ -22,14 +22,14 @@
 }
 .landing-hero {
   flex: 0 0 auto;
-  /* Lean hero: the static mode demo sits in the first viewport instead of
-     a full-screen headline, so the product demonstrates itself up top. */
-  min-height: auto;
-  padding: 28px 0 36px;
+  /* First viewport: the mark, one headline, one sentence, one try button. */
+  min-height: calc(100dvh - 58px);
+  padding: 28px 0 48px;
   gap: 16px;
   max-width: 880px;
   margin: 0 auto;
   width: 100%;
+  justify-content: center;
 }
 .landing-kicker {
   margin: 0;
@@ -42,6 +42,13 @@
   line-height: 1.35;
   text-wrap: balance;
   overflow-wrap: break-word;
+  max-width: 36ch;
+}
+.landing-try {
+  margin-top: 8px;
+  min-width: 148px;
+  text-align: center;
+  color: #0b0c0f;
 }
 .landing-headline {
   margin: 0;
@@ -219,6 +226,33 @@
 }
 .example-list strong { display: block; margin-bottom: 4px; }
 .example-list span { color: var(--muted); font-size: 0.92rem; }
+.home-more { margin: 16px 0 0; }
+.home-ask { text-align: center; }
+.home-ask .home-lead { margin-left: auto; margin-right: auto; }
+.home-ask .landing-composer { margin-top: 8px; }
+.home-how-line {
+  text-align: center;
+}
+.home-how-line p {
+  margin: 0 auto;
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: 1.05rem;
+  line-height: 1.5;
+}
+.home-pricing-slim { text-align: center; }
+.price-names {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 28px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--display);
+  font-size: clamp(1.25rem, 3vw, 1.7rem);
+}
+.price-names li:nth-child(2) { color: #ffb054; }
 
 .how-steps {
   display: grid;
@@ -329,10 +363,10 @@
   color: var(--text);
 }
 
-/* Compact hero so the static mode demo is visible in the first viewport. */
+/* Hero mark stays large enough to read as the first thing on the page. */
 @media (min-width: 721px) {
   .landing-hero .hn-mark-hero {
-    width: clamp(200px, 24vw, 280px) !important;
+    width: clamp(240px, 28vw, 340px) !important;
     height: auto;
   }
   .landing-hero h1.landing-headline {
@@ -379,9 +413,9 @@
     width: clamp(150px, 52vw, 220px) !important;
   }
   .landing-hero {
-    min-height: 0;
-    padding: 8px 0 16px;
-    gap: 8px;
+    min-height: calc(100dvh - 58px);
+    padding: 12px 0 28px;
+    gap: 12px;
   }
   .landing-hero h1.landing-headline {
     font-size: clamp(1.65rem, 7.2vw, 2.05rem);

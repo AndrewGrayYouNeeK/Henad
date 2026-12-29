@@ -35,11 +35,30 @@ def client():
     return TestClient(app)
 
 
-def test_homepage_demo_is_above_the_fold_and_makes_no_live_call(client):
+def test_homepage_hero_is_mark_headline_sentence_and_try(client):
+    html = client.get("/").text
+    hero = html.split('class="landing-hero"', 1)[1].split('class="landing-body"', 1)[0]
+    assert 'class="hn-mark hn-mark-hero"' in hero
+    assert 'id="landing-title"' in hero
+    assert "Two minds. Three ways to think." in hero
+    assert "Henad™ and Nous answer the same question" in hero
+    assert 'class="btn primary landing-try"' in hero
+    assert ">Try it</a>" in hero
+    assert 'id="landing-composer"' not in hero
+    assert 'id="mode-demo"' not in hero
+    assert "landing-chips" not in hero
+    # The fire HN logo stays; no coil logo and no provider/model names.
+    assert "/assets/brand/hn-monogram.webp" in html
+    lowered = html.lower()
+    for name in PROVIDER_OR_MODEL_NAMES:
+        assert name not in lowered
+
+
+def test_homepage_demo_makes_no_live_call(client):
     html = client.get("/").text
     demo = html.index('id="mode-demo"')
     body = html.index('class="landing-body"')
-    assert demo < body, "the mode demo belongs in the hero, above the fold"
+    assert demo > body, "the mode demo sits below the fold, after the lean hero"
     for mode in ("independent", "debate", "synthesis"):
         assert f'data-demo-tab="{mode}"' in html
         assert f'data-demo-panel="{mode}"' in html
@@ -51,11 +70,6 @@ def test_homepage_demo_is_above_the_fold_and_makes_no_live_call(client):
     js = client.get("/assets/mode-demo.js").text
     assert "fetch(" not in js
     assert "/agent/chat" not in js
-    # The fire HN logo stays; no coil logo and no provider/model names.
-    assert "/assets/brand/hn-monogram.webp" in html
-    lowered = html.lower()
-    for name in PROVIDER_OR_MODEL_NAMES:
-        assert name not in lowered
 
 
 def test_homepage_is_lean_and_presets_and_tools_moved(client):
@@ -73,13 +87,53 @@ def test_homepage_is_lean_and_presets_and_tools_moved(client):
         assert preset_item not in landing_body
     assert 'href="/tools"' in html
     assert 'href="/examples"' in html
-    # Limits and pricing transparency stayed on the homepage.
+    assert 'href="/questions"' in html
+    assert 'href="/pricing"' in html
+    # Homepage keeps two example questions; the rest moved to /questions.
+    examples = landing_body.split('id="examples"', 1)[1].split('id="how"', 1)[0]
+    assert examples.count("<li>") == 2
+    assert "Review this function" not in examples
+    assert "WordPress admin" not in examples
+    # How it works is a single line; pricing shows names plus a details link.
+    how = landing_body.split('id="how"', 1)[1].split('id="home-pricing"', 1)[0]
+    assert "how-steps" not in how
+    assert "How it works:" in how
+    pricing = landing_body.split('id="home-pricing"', 1)[1].split('id="developers"', 1)[
+        0
+    ]
+    assert "Free" in pricing and "Henad Plus" in pricing and "Henad Pro" in pricing
+    assert "See details" in pricing
+    assert "$9 a month" not in pricing
+    assert "price-card" not in pricing
+    # Guest try copy stayed on the homepage, below the fold.
     assert "3 free text messages" in html
-    assert "$9 a month" in html
-    assert "5,000 characters of voice" in html
-    assert "60,000 voice characters" in html or "60,000 characters" in html
-    assert "$19 a month" in html
-    assert "150,000 characters" in html
+
+
+def test_questions_and_pricing_pages_keep_the_moved_copy(client):
+    questions = client.get("/questions")
+    assert questions.status_code == 200
+    qhtml = questions.text
+    for snippet in (
+        "Should I pay off a 6.9% car loan early",
+        "Review this function",
+        "banned cars downtown",
+        "WordPress admin",
+        "weather in Chicago tonight",
+        "weekly sales CSV",
+    ):
+        assert snippet in qhtml
+    pricing = client.get("/pricing")
+    assert pricing.status_code == 200
+    phtml = pricing.text
+    assert "Free" in phtml and "Henad Plus" in phtml and "Henad Pro" in phtml
+    assert "$9 a month" in phtml
+    assert "$19 a month" in phtml
+    assert "5,000 characters of voice" in phtml
+    assert "60,000 characters" in phtml
+    assert "150,000 characters" in phtml
+    sitemap = client.get("/sitemap.xml").text
+    assert "/questions" in sitemap
+    assert "/pricing" in sitemap
 
 
 def test_tools_page_keeps_presets_and_heavy_tools(client):
