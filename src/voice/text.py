@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from calendar import month_name
 
-NORMALIZER_VERSION = "4"
+NORMALIZER_VERSION = "5"
 _CHUNK_TARGET = 650
 _CHUNK_LIMIT = 800
 
@@ -36,13 +36,17 @@ _UNIT = re.compile(
 # "Henad" is said "HEN-add". Spelled plainly, ElevenLabs says "heh-NUT", so the
 # spoken text spells it "Hen-add" for every voice (Henad and Nous); Whisper hears
 # that back as "Henad". The old name Real Neural Forge is spoken as Henad too.
-# "Nous" is Henad's co-host now, so her name is spoken as written. The words on
-# screen are never touched.
+# The words on screen are never touched.
 _HENAD = re.compile(
     r"\b(?:(?:real\s+)?neural\s+forge|henad)\b",
     flags=re.IGNORECASE,
 )
 HENAD_SPOKEN = "Hen-add"
+# "Nous" is said "noose" (rhymes with "loose"). Spelled plainly, ElevenLabs
+# says it like "house" (rhymes with "now"), so the spoken text uses "Noose"
+# for every voice. Screen text and transcripts keep "Nous".
+_NOUS = re.compile(r"\bnous\b", flags=re.IGNORECASE)
+NOUS_SPOKEN = "Noose"
 # "YouNeeK" (and its YNK brand short form) is said "unique". Screen text keeps
 # the spelling; only the spoken text changes. Voice names are not touched.
 _YOUNEEK = re.compile(r"\byouneek\b", flags=re.IGNORECASE)
@@ -128,6 +132,7 @@ def speech_text(raw: str) -> str:
     text = _THOUSANDS.sub("", text)
     text = _UNIT.sub(_unit, text)
     text = _HENAD.sub(HENAD_SPOKEN, text)
+    text = _NOUS.sub(NOUS_SPOKEN, text)
     text = _YOUNEEK.sub("unique", text)
     text = _YNK.sub("unique", text)
     text = _TICKER.sub(_ticker, text)
