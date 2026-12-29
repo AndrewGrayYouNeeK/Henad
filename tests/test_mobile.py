@@ -29,11 +29,24 @@ def test_ios_project_identity_team_and_audio():
     pbxproj = read(MOBILE / "ios/App/App.xcodeproj/project.pbxproj")
     assert f"PRODUCT_BUNDLE_IDENTIFIER = {APP_ID};" in pbxproj
     assert "DEVELOPMENT_TEAM = 4NJ8T765L2;" in pbxproj
+    assert "IPHONEOS_DEPLOYMENT_TARGET = 14.0;" not in pbxproj
+    assert pbxproj.count("IPHONEOS_DEPLOYMENT_TARGET = 15.0;") == 4
+    assert "SceneDelegate.swift in Sources" in pbxproj
+    podfile = read(MOBILE / "ios/App/Podfile")
+    assert "platform :ios, '15.0'" in podfile
+    assert "IPHONEOS_DEPLOYMENT_TARGET" in podfile and "'15.0'" in podfile
     plist = read(MOBILE / "ios/App/App/Info.plist")
     assert "UIBackgroundModes" in plist and "audio" in plist
     assert "NSMicrophoneUsageDescription" in plist
+    assert "UIApplicationSceneManifest" in plist
+    assert "$(PRODUCT_MODULE_NAME).SceneDelegate" in plist
+    assert "UISceneStoryboardFile" not in plist
     delegate = read(MOBILE / "ios/App/App/AppDelegate.swift")
     assert ".playback" in delegate  # lock-screen voice, ignores silent switch
+    assert "configurationForConnecting" in delegate
+    scene = read(MOBILE / "ios/App/App/SceneDelegate.swift")
+    assert "MainViewController()" in scene
+    assert "configureAudioSession" in scene
     icons = MOBILE / "ios/App/App/Assets.xcassets/AppIcon.appiconset"
     assert (icons / "Contents.json").is_file()
     assert any(icons.glob("*.png"))

@@ -40,13 +40,24 @@ for (const dep of ["@capacitor/core", "@capacitor/ios", "@capacitor/android", "@
 const pbxproj = read("ios/App/App.xcodeproj/project.pbxproj");
 check(pbxproj.includes(`PRODUCT_BUNDLE_IDENTIFIER = ${APP_ID};`), "iOS: bundle id must be " + APP_ID);
 check(pbxproj.includes("DEVELOPMENT_TEAM = 4NJ8T765L2;"), "iOS: DEVELOPMENT_TEAM must be Andrew's team 4NJ8T765L2");
+check(!pbxproj.includes("IPHONEOS_DEPLOYMENT_TARGET = 14.0;"), "iOS: IPHONEOS_DEPLOYMENT_TARGET must be at least 15.0");
+check(pbxproj.includes("IPHONEOS_DEPLOYMENT_TARGET = 15.0;"), "iOS: IPHONEOS_DEPLOYMENT_TARGET must be 15.0");
+const podfile = read("ios/App/Podfile");
+check(podfile.includes("platform :ios, '15.0'"), "iOS Podfile: platform must be iOS 15.0");
+check(podfile.includes("IPHONEOS_DEPLOYMENT_TARGET") && podfile.includes("'15.0'"), "iOS Podfile: post-install must raise CocoaPods targets to 15.0");
 const infoPlist = read("ios/App/App/Info.plist");
-for (const key of ["UIBackgroundModes", "NSMicrophoneUsageDescription", "NSPhotoLibraryUsageDescription"]) {
+for (const key of ["UIBackgroundModes", "NSMicrophoneUsageDescription", "NSPhotoLibraryUsageDescription", "UIApplicationSceneManifest"]) {
   check(infoPlist.includes(key), `iOS Info.plist: missing ${key}`);
 }
+check(infoPlist.includes("$(PRODUCT_MODULE_NAME).SceneDelegate"), "iOS Info.plist: scene manifest must name SceneDelegate");
+check(!infoPlist.includes("UISceneStoryboardFile"), "iOS Info.plist: omit UISceneStoryboardFile when SceneDelegate creates the window");
 check(infoPlist.includes("Henad"), "iOS Info.plist: missing Henad display name");
 const appDelegate = read("ios/App/App/AppDelegate.swift");
 check(appDelegate.includes("AVAudioSession") && appDelegate.includes(".playback"), "iOS: AppDelegate must set the .playback audio session (lock-screen voice)");
+check(appDelegate.includes("configurationForConnecting"), "iOS: AppDelegate must vend the UIScene configuration");
+const sceneDelegate = read("ios/App/App/SceneDelegate.swift");
+check(sceneDelegate.includes("MainViewController()"), "iOS: SceneDelegate must instantiate MainViewController");
+check(sceneDelegate.includes("configureAudioSession"), "iOS: SceneDelegate must re-assert the playback audio session");
 check(existsSync(join(root, "ios/App/App/Assets.xcassets/AppIcon.appiconset/Contents.json")), "iOS: AppIcon asset catalog missing");
 
 // US-only "Subscribe on the web" link: native storefront plugin is present,
@@ -56,7 +67,7 @@ check(storePlugin.includes('== "USA"'), 'iOS: HenadStorePlugin must gate web che
 check(storePlugin.includes("henad.youneek.xyz"), "iOS: HenadStorePlugin must open the henad.youneek.xyz website");
 check(read("ios/App/App/MainViewController.swift").includes("registerPluginInstance(HenadStorePlugin())"), "iOS: MainViewController must register HenadStorePlugin");
 check(read("ios/App/App/Base.lproj/Main.storyboard").includes('customClass="MainViewController"'), "iOS: Main.storyboard must use MainViewController");
-check(pbxproj.includes("HenadStorePlugin.swift in Sources") && pbxproj.includes("MainViewController.swift in Sources"), "iOS: new Swift files must be in the Xcode project");
+check(pbxproj.includes("HenadStorePlugin.swift in Sources") && pbxproj.includes("MainViewController.swift in Sources") && pbxproj.includes("SceneDelegate.swift in Sources"), "iOS: new Swift files must be in the Xcode project");
 
 // Android project
 const gradle = read("android/app/build.gradle");
