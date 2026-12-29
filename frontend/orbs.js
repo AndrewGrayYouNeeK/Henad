@@ -1,11 +1,11 @@
 /* Speech-energy orbs for Henad and Nous.
  *
- * Resting state: two voice orbs, flaming H (Henad) on the left and
- * lightning N (Nous) on the right, with the logo swirl behind them.
- * Speech RMS (~30 Hz) throws them farther apart and lights the talking
- * host. A pause lets them ease back. Reduced motion keeps two still orbs.
+ * Resting state: a fire ball with a flaming H on the left, a lightning
+ * ball with an N on the right, and the black hole between them. Speech
+ * RMS (~30 Hz) throws the balls farther apart and lights the talking
+ * host. A pause lets them ease back. Reduced motion keeps two still balls.
  *
- * Layers are cut from frontend/brand/hn-monogram.png.
+ * Layers are keyed from the fire-H, lightning-N, and black-hole art.
  * Plain script (window.HenadOrbs) and CommonJS for tests.
  */
 (function (root, factory) {
@@ -17,17 +17,19 @@
 
   const SAMPLE_HZ = 30;
   const SAMPLE_MS = 1000 / SAMPLE_HZ;
-  const LOGO_W = 822;
-  const LOGO_H = 651;
-  const CORE_X = 410;
-  const CORE_Y = 327;
-  const ASSET_V = "orbs-16";
+  const STAGE_W = 1280;
+  const STAGE_H = 720;
+  const ASSET_V = "orbs-18";
   const LAYER_URLS = {
-    logo: "/assets/brand/orbs/logo-keyed.webp?v=" + ASSET_V,
+    arms: "/assets/brand/orbs/stage-arms.webp?v=" + ASSET_V,
+    hole: "/assets/brand/orbs/blackhole.webp?v=" + ASSET_V,
     rest: "/assets/brand/orbs/rest.webp?v=" + ASSET_V,
-    h: "/assets/brand/orbs/henad-h.webp?v=" + ASSET_V,
-    n: "/assets/brand/orbs/nous-n.webp?v=" + ASSET_V,
-    swirl: "/assets/brand/orbs/swirl.webp?v=" + ASSET_V,
+    h: "/assets/brand/orbs/henad-ball.webp?v=" + ASSET_V,
+    hRing: "/assets/brand/orbs/henad-ring.webp?v=" + ASSET_V,
+    hLetter: "/assets/brand/orbs/henad-letter.webp?v=" + ASSET_V,
+    n: "/assets/brand/orbs/nous-ball.webp?v=" + ASSET_V,
+    nRing: "/assets/brand/orbs/nous-ring.webp?v=" + ASSET_V,
+    nLetter: "/assets/brand/orbs/nous-letter.webp?v=" + ASSET_V,
   };
 
   function rmsFromTimeDomain(bytes) {
@@ -199,8 +201,18 @@
   function createRenderer(canvas, options) {
     const opts = options || {};
     const reduced = Boolean(opts.reducedMotion);
-    const images = { logo: null, rest: null, h: null, n: null, swirl: null };
-    const glows = { h: null, n: null, swirl: null };
+    const images = {
+      arms: null,
+      hole: null,
+      rest: null,
+      h: null,
+      hRing: null,
+      hLetter: null,
+      n: null,
+      nRing: null,
+      nLetter: null,
+    };
+    const glows = { h: null, n: null, hole: null };
     const particles = makeParticles(reduced ? 0 : 32);
     const sprites = {
       ember: makeSprite("rgba(255,236,180,0.95)", "rgba(255,120,24,0.55)"),
@@ -217,130 +229,106 @@
     ).then(() => {
       glows.h = makeGlow(images.h);
       glows.n = makeGlow(images.n);
-      glows.swirl = makeGlow(images.swirl || images.rest);
-      ready = Boolean(images.swirl || images.rest || images.logo);
+      glows.hole = makeGlow(images.hole);
+      ready = Boolean(images.h && images.n && (images.arms || images.hole || images.rest));
     });
 
-    function layout(w, h, split) {
-      // Always leave side room so the left H and right N stay on canvas,
-      // including at rest and on a phone.
-      const restFit = Math.min((w * 0.72) / LOGO_W, (h * 0.86) / LOGO_H);
-      const speechFit = Math.min((w * 0.68) / LOGO_W, (h * 0.82) / LOGO_H);
-      const fit = restFit + (speechFit - restFit) * Math.max(0, Math.min(1, split || 0));
-      const dw = LOGO_W * fit;
-      const dh = LOGO_H * fit;
+    function layout(w, h) {
+      // Fit the black-hole stage, and leave a margin so a flung ball stays
+      // inside the canvas on desktop and a 390px phone.
+      const margin = Math.max(8, Math.min(w, h) * 0.03);
+      const fit = Math.min((w - margin * 2) / STAGE_W, (h - margin * 2) / STAGE_H);
+      const dw = STAGE_W * fit;
+      const dh = STAGE_H * fit;
       return {
         fit,
         dw,
         dh,
+        margin,
         x: (w - dw) / 2,
         y: (h - dh) / 2,
+        cx: w / 2,
+        cy: h / 2,
       };
     }
 
-    function layerBox(box, dx, dy, scale) {
-      const dw = box.dw * scale;
-      const dh = box.dh * scale;
-      return {
-        dw,
-        dh,
-        x: box.x + (box.dw - dw) / 2 + dx,
-        y: box.y + (box.dh - dh) / 2 + dy,
-      };
-    }
-
-    function drawLayer(ctx, img, box, dx, dy, scale, alpha) {
+    function drawSprite(ctx, img, cx, cy, size, alpha, spin) {
       if (!img || alpha <= 0.01) return;
-      const placed = layerBox(box, dx, dy, scale);
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-      ctx.drawImage(img, placed.x, placed.y, placed.dw, placed.dh);
-      ctx.restore();
-    }
-
-    /** Heat shimmer: slide horizontal strips of the flame so the H breathes. */
-    function drawDisplaced(ctx, img, box, dx, dy, scale, alpha, time, amp) {
-      if (!img || alpha <= 0.01) return;
-      const placed = layerBox(box, dx, dy, scale);
-      const slices = 16;
-      const srcH = img.height / slices;
-      const dstH = placed.dh / slices;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-      for (let i = 0; i < slices; i += 1) {
-        const wave =
-          Math.sin(time * 3.4 + i * 0.62) * amp + Math.sin(time * 7.6 + i * 0.37) * amp * 0.45;
-        ctx.drawImage(
-          img,
-          0,
-          i * srcH,
-          img.width,
-          srcH + 1,
-          placed.x + wave,
-          placed.y + i * dstH,
-          placed.dw,
-          dstH + 0.7,
-        );
-      }
-      ctx.restore();
-    }
-
-    function drawSwirl(ctx, box, spin, glow, still) {
-      const img = still ? images.rest || images.swirl : images.swirl || images.rest;
-      if (!img) return;
-      const cx = box.x + CORE_X * box.fit;
-      const cy = box.y + CORE_Y * box.fit;
-      const breathe = still ? 1 : 1 + Math.sin(spin * 0.85) * 0.016;
       ctx.save();
       ctx.translate(cx, cy);
-      if (!still) ctx.rotate(spin);
-      ctx.scale(breathe, breathe);
-      // Keep the swirl as a quiet backdrop so the two host orbs stay the focus.
-      ctx.globalAlpha = 0.16;
-      if (glows.swirl) {
-        ctx.save();
-        ctx.globalCompositeOperation = "lighter";
-        ctx.globalAlpha = 0.04 + glow * 0.08;
-        ctx.drawImage(glows.swirl, -CORE_X * box.fit, -CORE_Y * box.fit, box.dw, box.dh);
-        ctx.restore();
-      }
-      ctx.drawImage(img, -CORE_X * box.fit, -CORE_Y * box.fit, box.dw, box.dh);
-      if (!still) {
-        // A slower counter-turn keeps the fire and lightning from looking rigid.
-        ctx.save();
-        ctx.rotate(-spin * 0.35);
-        ctx.globalCompositeOperation = "lighter";
-        ctx.globalAlpha = 0.03 + glow * 0.04;
-        ctx.drawImage(img, -CORE_X * box.fit, -CORE_Y * box.fit, box.dw, box.dh);
-        ctx.restore();
-      }
+      if (spin) ctx.rotate(spin);
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.drawImage(img, -size / 2, -size / 2, size, size);
       ctx.restore();
     }
 
-    function drawParticles(ctx, w, h, time, glow, split, henadShift, nousShift) {
+    function drawStage(ctx, box, spin, glow, still) {
+      const arms = images.arms || images.rest;
+      if (arms) {
+        ctx.save();
+        ctx.globalAlpha = still ? 0.96 : 0.88 + glow * 0.12;
+        ctx.drawImage(arms, box.x, box.y, box.dw, box.dh);
+        ctx.restore();
+      }
+      const hole = images.hole;
+      if (!hole) return;
+      // Hole crop is 420px on the 1280-wide merge art, centered near (649, 359).
+      const size = box.dw * (420 / STAGE_W);
+      const hx = box.x + box.dw * (649 / STAGE_W);
+      const hy = box.y + box.dh * (359 / STAGE_H);
+      const breathe = still ? 1 : 1 + Math.sin(spin * 0.85) * 0.018;
+      if (glows.hole) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        drawSprite(ctx, glows.hole, hx, hy, size * breathe, 0.16 + glow * 0.22, still ? 0 : spin);
+        ctx.restore();
+      }
+      drawSprite(ctx, hole, hx, hy, size * breathe, 0.92, still ? 0 : spin);
+      if (!still) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        drawSprite(ctx, hole, hx, hy, size * breathe, 0.12 + glow * 0.1, -spin * 0.42);
+        ctx.restore();
+      }
+    }
+
+    function drawBall(ctx, ring, letter, glowImg, cx, cy, size, spin, alpha, glow, flash) {
+      if (glowImg) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        drawSprite(ctx, glowImg, cx, cy, size * 1.04, alpha * (0.18 + glow * 0.42), 0);
+        ctx.restore();
+      }
+      drawSprite(ctx, ring, cx, cy, size, alpha, spin);
+      drawSprite(ctx, letter, cx, cy, size, Math.min(1, alpha + 0.04), 0);
+      if (flash > 0.02) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        drawSprite(ctx, letter, cx, cy, size, alpha * flash, 0);
+        ctx.restore();
+      }
+    }
+
+    function drawParticles(ctx, time, glow, henad, nous) {
       if (!particles.length) return;
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
       for (let i = 0; i < particles.length; i += 1) {
         const p = particles[i];
-        p.life += 0.007 + glow * 0.012;
+        const host = p.kind === "ember" ? henad : nous;
+        p.life += 0.008 + glow * 0.014;
         if (p.life > 1) {
           p.life = 0;
-          p.x = 0.36 + Math.random() * 0.28;
-          p.y = 0.38 + Math.random() * 0.3;
+          p.x = (Math.random() - 0.5) * 0.7;
+          p.y = (Math.random() - 0.5) * 0.7;
           p.drift = (Math.random() - 0.5) * 0.4;
         }
-        const hostShift = p.kind === "ember" ? henadShift : nousShift;
-        const orbit = time * (0.4 + glow * 0.45) + p.spin;
-        const px =
-          w * p.x +
-          hostShift * split * 0.62 +
-          Math.cos(orbit) * (12 + split * 18) +
-          p.drift * p.life * 28;
-        const py = h * p.y - p.life * (32 + glow * 30) + Math.sin(orbit * 1.35) * 9;
-        const size = p.size * (0.7 + glow * 0.6) * (1 - p.life * 0.35);
+        const orbit = time * (0.5 + glow * 0.5) + p.spin;
+        const px = host.x + p.x * host.size * 0.42 + Math.cos(orbit) * host.size * 0.08;
+        const py = host.y + p.y * host.size * 0.42 - p.life * host.size * 0.18 + Math.sin(orbit) * 6;
+        const size = p.size * (0.55 + glow * 0.5) * (1 - p.life * 0.35) * (host.size / 220);
         const sprite = p.kind === "ember" ? sprites.ember : sprites.spark;
-        const alpha = (1 - p.life) * (0.26 + glow * 0.58);
+        const alpha = (1 - p.life) * (0.28 + glow * 0.55);
         if (sprite) {
           ctx.globalAlpha = alpha;
           ctx.drawImage(sprite, px - size / 2, py - size / 2, size, size);
@@ -363,96 +351,75 @@
       const glow = snap.glow;
       const energy = Math.max(snap.henadAmp || 0, snap.nousAmp || 0, 0);
       const split = reduced ? 0 : Math.min(1, Math.max(0, (snap.radius - 0.015) / 0.34));
-      const box = layout(w, h, split);
+      const box = layout(w, h);
       const spin = time * (0.22 + energy * 0.7) + snap.angle * 0.04;
 
-      drawSwirl(ctx, box, reduced ? 0 : spin, reduced ? 0.4 : glow, reduced);
+      drawStage(ctx, box, reduced ? 0 : spin, reduced ? 0.4 : glow, reduced);
 
-      // Two orbs stay visible at rest: H left, N right. Speech throws them farther.
-      const emerge = 0.78 + 0.22 * smoothstep(0.04, 0.38, split);
-      const travel = 0.62 + 0.38 * smoothstep(0.05, 0.92, split);
-      const hy = (snap.henad.y || 0) * h * 0.1 * travel;
-      const ny = (snap.nous.y || 0) * h * 0.1 * travel;
-      const letterScale = 0.92 + emerge * 0.08 + energy * 0.035;
-      const shimmer = (1.1 + glow * 1.8) * box.fit * 2.2;
-      // Clamp the throw to the scaled letter edges so a phone never crops the H or N.
-      // Talking scales a letter up to 1.08 around the lockup center, and the flame
-      // shimmer plus glow blur extend past the stroke.
-      const margin = Math.max(10, w * 0.02);
-      const talkScale = letterScale * 1.08;
-      const restBox = layerBox(box, 0, 0, talkScale);
-      const glowPad = 18 * box.fit * talkScale;
-      const hLeftEdge = restBox.x + 22 * box.fit * talkScale;
-      const nRightEdge = restBox.x + 774 * box.fit * talkScale;
-      const room = Math.max(
-        0,
-        Math.min(
-          hLeftEdge - margin - shimmer - glowPad,
-          w - margin - nRightEdge - glowPad,
-        ),
-      );
-      const flung = travel * Math.min(room, box.dw * 0.38);
-      const hx = -flung;
-      const nx = flung;
-
-      const fireFlicker = 0.88 + 0.12 * Math.sin(time * 8.4) * Math.sin(time * 3.1 + 0.6);
-      const boltPhase = Math.sin(time * 17.5 + Math.sin(time * 5.2));
-      const boltFlicker = 0.7 + 0.3 * Math.abs(boltPhase) + (snap.nousAmp || 0) * 0.1;
-      const boltJitter = boltFlicker > 0.9 ? Math.sin(time * 41) * 1.4 : 0;
+      // Rest positions match the merge art: fire H left, hole center, lightning N right.
+      // Speech grows the talking ball and pushes it outward; silence eases it back.
       const henadTalk = Math.max(0, Math.min(1, snap.henadAmp || 0));
       const nousTalk = Math.max(0, Math.min(1, snap.nousAmp || 0));
-      const hTalkScale = letterScale * (1 + henadTalk * 0.08);
-      const nTalkScale = letterScale * (1 + nousTalk * 0.08);
+      const open = smoothstep(0.04, 0.9, split);
+      const hBase = box.dw * (490 / STAGE_W);
+      const nBase = box.dw * (500 / STAGE_W);
+      const hSize = hBase * (1 + henadTalk * 0.08 + energy * 0.02);
+      const nSize = nBase * (1 + nousTalk * 0.08 + energy * 0.02);
+      const restHX = box.x + box.dw * (326 / STAGE_W);
+      const restNX = box.x + box.dw * (972 / STAGE_W);
+      const restHY = box.y + box.dh * (365 / STAGE_H);
+      const restNY = box.y + box.dh * (366 / STAGE_H);
+      const hy = restHY + (snap.henad.y || 0) * box.dh * 0.04;
+      const ny = restNY + (snap.nous.y || 0) * box.dh * 0.04;
+      // Bolts and glow sit inside the drawn square, so keep that square on canvas.
+      const hHalf = hSize * 0.5;
+      const nHalf = nSize * 0.5;
+      const henadPush = (open * 54 + henadTalk * 32) * box.fit;
+      const nousPush = (open * 54 + nousTalk * 32) * box.fit;
+      const hx = Math.max(box.margin + hHalf, restHX - henadPush);
+      const nx = Math.min(w - box.margin - nHalf, restNX + nousPush);
 
-      if (emerge > 0.01 && images.h) {
-        if (glows.h) {
-          ctx.save();
-          ctx.globalCompositeOperation = "lighter";
-          drawLayer(ctx, glows.h, box, hx, hy, hTalkScale, emerge * (0.2 + glow * 0.46 + henadTalk * 0.35));
-          ctx.restore();
-        }
-        drawDisplaced(
+      const fireFlicker = reduced ? 1 : 0.9 + 0.1 * Math.sin(time * 8.4) * Math.sin(time * 3.1 + 0.6);
+      const boltPhase = Math.sin(time * 17.5 + Math.sin(time * 5.2));
+      const boltFlash = reduced ? 0 : Math.max(0, Math.abs(boltPhase) - 0.72) * 1.4 + nousTalk * 0.22;
+      const ringSpin = reduced ? 0 : spin * 0.85;
+
+      drawBall(
+        ctx,
+        images.hRing || images.h,
+        images.hLetter || images.h,
+        glows.h,
+        hx,
+        hy,
+        hSize,
+        ringSpin,
+        Math.min(1, fireFlicker + henadTalk * 0.16),
+        glow + henadTalk * 0.45,
+        henadTalk * 0.18,
+      );
+      drawBall(
+        ctx,
+        images.nRing || images.n,
+        images.nLetter || images.n,
+        glows.n,
+        nx,
+        ny,
+        nSize,
+        -ringSpin * 1.05,
+        Math.min(1, 0.86 + Math.abs(boltPhase) * 0.14 + nousTalk * 0.12),
+        glow + nousTalk * 0.45,
+        boltFlash,
+      );
+
+      if (!reduced) {
+        drawParticles(
           ctx,
-          images.h,
-          box,
-          hx,
-          hy + Math.sin(time * 2.4) * 1.2,
-          hTalkScale,
-          emerge * Math.min(1, fireFlicker + henadTalk * 0.18),
           time,
-          shimmer,
+          glow,
+          { x: hx, y: hy, size: hSize },
+          { x: nx, y: ny, size: nSize },
         );
-        ctx.save();
-        ctx.globalCompositeOperation = "lighter";
-        drawLayer(
-          ctx,
-          images.h,
-          box,
-          hx + Math.sin(time * 3.3) * 1.6,
-          hy - 1.6,
-          hTalkScale,
-          emerge * (0.1 + glow * 0.18 + henadTalk * 0.22),
-        );
-        ctx.restore();
       }
-
-      if (emerge > 0.01 && images.n) {
-        if (glows.n) {
-          ctx.save();
-          ctx.globalCompositeOperation = "lighter";
-          drawLayer(ctx, glows.n, box, nx + boltJitter, ny, nTalkScale, emerge * (0.22 + glow * 0.5 + nousTalk * 0.35));
-          ctx.restore();
-        }
-        drawLayer(ctx, images.n, box, nx + boltJitter, ny, nTalkScale, emerge * Math.min(1, boltFlicker + nousTalk * 0.15));
-        if (boltFlicker > 0.9 || nousTalk > 0.12) {
-          ctx.save();
-          ctx.globalCompositeOperation = "lighter";
-          drawLayer(ctx, images.n, box, nx, ny, nTalkScale, emerge * (0.28 + nousTalk * 0.2));
-          ctx.restore();
-        }
-      }
-
-      drawParticles(ctx, w, h, time, glow, Math.max(split, 0.62), hx, nx);
       return "layers";
     }
 
