@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <title>Hinata News — Henad + Nous logo orb</title>
+  <style>
+    :root {
+      --bg: #07060a;
+      --panel: #121018;
+      --line: rgba(255, 255, 255, 0.1);
+      --text: #f3efe8;
+      --muted: #9b93a8;
+      --ember: #ff7a2a;
+      --violet: #b56bff;
+      --cyan: #5ce7ff;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.45 "IBM Plex Sans", "Segoe UI", sans-serif;
+    }
+    body {
+      padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    }
+    main {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      margin: 0 0 4px;
+    }
+    .lede {
+      color: var(--muted);
+      margin: 0 0 18px;
+      max-width: 62ch;
+    }
+    .stage-wrap {
+      display: grid;
+      gap: 16px;
+    }
+    .stage {
+      position: relative;
+      width: min(100%, 520px);
+      aspect-ratio: 1;
+      margin: 0 auto;
+      border-radius: 28px;
+      background: radial-gradient(circle at 50% 42%, #16121c 0%, #07060a 70%);
+      overflow: hidden;
+      touch-action: manipulation;
+      cursor: pointer;
+    }
+    .stage canvas, .stage .fallback {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .stage canvas { display: block; }
+    .fallback {
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    .stage.no-webgl .fallback { display: flex; }
+    .stage.no-webgl canvas { display: none; }
+    .fallback-orb {
+      width: 46%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 38% 32%, rgba(255, 170, 90, 0.35), transparent 28%),
+        radial-gradient(circle at 62% 68%, rgba(140, 80, 255, 0.4), transparent 34%),
+        radial-gradient(circle at 50% 50%, #2a1830 0%, #0b090e 62%, #050407 100%);
+      box-shadow:
+        0 0 40px rgba(181, 107, 255, 0.18),
+        inset 0 0 30px rgba(0, 0, 0, 0.65);
+    }
+    .hint {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 14px;
+      text-align: center;
+      color: rgba(243, 239, 232, 0.55);
+      font-size: 12px;
+      pointer-events: none;
+    }
+    .favicons {
+      display: flex;
+      gap: 18px;
+      justify-content: center;
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+    .fav {
+      display: grid;
+      gap: 6px;
+      justify-items: center;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .fav canvas, .fav .fav-fallback {
+      image-rendering: pixelated;
+      background: #050407;
+      border-radius: 3px;
+      box-shadow: 0 0 0 1px var(--line);
+    }
+    .fav-16 canvas, .fav-16 .fav-fallback { width: 16px; height: 16px; }
+    .fav-32 canvas, .fav-32 .fav-fallback { width: 32px; height: 32px; }
+    .fav-fallback {
+      display: none;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 40% 35%, rgba(255, 150, 70, 0.55), transparent 40%),
+        radial-gradient(circle at 50% 50%, #3a2048, #0a080c 70%);
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 14px;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    button, .file-btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: #1b1722;
+      color: var(--text);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button[aria-pressed="true"] {
+      border-color: rgba(181, 107, 255, 0.7);
+      background: #2a1d3a;
+    }
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+    .file-btn { display: inline-flex; align-items: center; }
+    .file-btn input { display: none; }
+    audio { width: 100%; margin: 4px 0 10px; }
+    .sliders {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px 16px;
+    }
+    label.slider {
+      display: grid;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    label.slider span { color: var(--text); }
+    input[type="range"] { width: 100%; }
+    .status {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    .hosts { color: var(--text); }
+    .hosts b.henad { color: var(--ember); font-weight: 600; }
+    .hosts b.nous { color: var(--violet); font-weight: 600; }
+    @media (prefers-reduced-motion: reduce) {
+      .stage { cursor: default; }
+    }
+  </style>
+</head>
+<body>
+  <!--
+    =====================================================================
+    CONFIG — Andrew: tweak gradient colors, breathing, merge timing, easing.
+    Colors are CSS hex. Times are milliseconds. Rates are cycles per second.
+    =====================================================================
+  -->
+  <script>
+    window.LOGO_ORB_CONFIG = {
+      colors: {
+        background: "#07060a",
+        glass: "#0c0a10",          // smoked-glass body of the orb
+        glassRim: "#2a2233",
+        coreViolet: "#7a3dff",     // Nous side of the inner heat
+        coreEmber: "#ff6a1c",      // Henad side of the inner heat
+        coreHot: "#ffd7a1",        // hottest point of the core
+        henadFlame: "#ff6a14",
+        henadGold: "#ffd36a",
+        henadEmber: "#ff3b0a",
+        nousViolet: "#b44cff",
+        nousCyan: "#4de8ff",
+        nousCore: "#f4e9ff",
+        mergeGlow: "#ffe6c2"
+      },
+      orb: {
+        radius: 0.38,              // fraction of the shorter canvas side
+        faviconRadius: 0.46,       // larger so the orb fills a 16px / 32px icon
+        breathHz: 0.22,            // idle breathing rate
+        breathAmount: 0.035,       // idle scale pulse
+        ampBreath: 0.09,           // extra scale from audio amplitude
+        ampGlow: 1.15              // extra core brightness from amplitude
+      },
+      speech: {
+        rmsThreshold: 0.045,       // RMS above this counts as speech
+        attack: 0.35,              // amplitude smoothing (0–1, higher = snappier)
+        release: 0.08,
+        sampleHz: 30
+      },
+      letters: {
+        hoverReveal: true,         // expanded/hover unlocks H and N
+        rise: 0.18                 // how far letters travel while surfacing
+      },
+      merge: {
+        flingMs: 380,              // fast separation
+        reunionMs: 1500,           // slow lazy reunion
+        easingStrength: 9.0,       // logarithmic gravity strength (higher = lazier end)
+        orbitTurns: 0.72,          // how far around the orb the letters travel
+        orbitRadius: 1.22,         // peak polar radius, in orb-radius units (outside the sphere)
+        hPolarOffset: 3.35,        // Henad starting angle (radians)
+        nPolarOffset: 0.18,        // Nous polar offset (radians)
+        holdMs: 220                // pause at the merged point
+      },
+      demo: {
+        enabled: true,
+        phraseMs: 2400,
+        gapMs: 900,
+        handoffEveryMs: 7200
+      }
+    };
+  </script>
+
+  <main>
+    <h1>Hinata News logo orb</h1>
+    <p class="lede">
+      Resting state is a smoked-glass orb. Speech raises Henad (H, fire) and Nous (N, lightning).
+      A host handoff flings the letters on an orbit, then gravity pulls them into a black-hole merge.
+      Letters stay hidden at favicon size.
+    </p>
+
+    <div class="stage-wrap">
+      <div class="stage" id="stage" tabindex="0" aria-label="Logo orb. Hover or tap to reveal the letters.">
+        <canvas id="orb"></canvas>
+        <div class="fallback" id="fallback" aria-hidden="true">
+          <div class="fallback-orb"></div>
+        </div>
+        <div class="hint" id="hint">Hover or tap to expand · letters stay off at favicon size</div>
+      </div>
+
+      <div class="favicons" aria-label="Favicon size previews">
+        <div class="fav fav-16">
+          <canvas id="fav16" width="16" height="16"></canvas>
+          <div class="fav-fallback" id="fav16fb"></div>
+          <span>16px orb</span>
+        </div>
+        <div class="fav fav-32">
+          <canvas id="fav32" width="32" height="32"></canvas>
+          <div class="fav-fallback" id="fav32fb"></div>
+          <span>32px orb</span>
+        </div>
+      </div>
+
+      <section class="panel" aria-label="Prototype controls">
+        <div class="row">
+          <button type="button" id="btnDemo" aria-pressed="true">Demo on</button>
+          <button type="button" id="btnMic" aria-pressed="false">Mic off</button>
+          <button type="button" id="btnHandoff">Trigger handoff</button>
+          <label class="file-btn">Load audio<input id="audioFile" type="file" accept="audio/*" /></label>
+        </div>
+        <audio id="player" controls preload="metadata"></audio>
+        <div class="sliders">
+          <label class="slider">Breathing rate <span id="valBreath">0.22 Hz</span>
+            <input id="slBreath" type="range" min="0.05" max="0.8" step="0.01" value="0.22" />
+          </label>
+          <label class="slider">Fling duration <span id="valFling">380 ms</span>
+            <input id="slFling" type="range" min="160" max="900" step="10" value="380" />
+          </label>
+          <label class="slider">Reunion duration <span id="valReunion">1500 ms</span>
+            <input id="slReunion" type="range" min="400" max="3200" step="20" value="1500" />
+          </label>
+          <label class="slider">Easing strength <span id="valEase">9.0</span>
+            <input id="slEase" type="range" min="2" max="24" step="0.5" value="9" />
+          </label>
+          <label class="slider">Speech threshold <span id="valThresh">0.045</span>
+            <input id="slThresh" type="range" min="0.01" max="0.2" step="0.005" value="0.045" />
+          </label>
+          <label class="slider">Glow from amplitude <span id="valGlow">1.15</span>
+            <input id="slGlow" type="range" min="0.2" max="2.4" step="0.05" value="1.15" />
+          </label>
+        </div>
+        <div class="status" id="status">Starting…</div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+  (function () {
+    "use strict";
+
+    var CONFIG = window.LOGO_ORB_CONFIG;
+    var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var capture = new URLSearchParams(location.search).get("capture");
+
+    var stage = document.getElementById("stage");
+    var canvas = document.getElementById("orb");
+    var fav16 = document.getElementById("fav16");
+    var fav32 = document.getElementById("fav32");
+    var fallback = document.getElementById("fallback");
+    var statusEl = document.getElementById("status");
+    var hintEl = document.getElementById("hint");
+
+    /* ---------- color helpers ---------- */
+    function hexToRgb(hex) {
+      var h = hex.replace("#", "");
+      return [
+        parseInt(h.slice(0, 2), 16) / 255,
+        parseInt(h.slice(2, 4), 16) / 255,
+        parseInt(h.slice(4, 6), 16) / 255
+      ];
+    }
+
+    /* ---------- WebGL setup ---------- */
+    var gl = canvas.getContext("webgl", {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      premultipliedAlpha: false,
+      preserveDrawingBuffer: true,
+      powerPreference: "low-power"
+    }) || canvas.getContext("experimental-webgl");
+
+    var favGl16 = fav16.getContext("webgl", { alpha: false, antialias: false, preserveDrawingBuffer: true });
+    var favGl32 = fav32.getContext("webgl", { alpha: false, antialias: false, preserveDrawingBuffer: true });
+
+    if (!gl) {
+      enableFallback("WebGL unavailable — showing a CSS orb.");
+      return;
+    }
+
+    var VERT = [
+      "attribute vec2 aPos;",
+      "void main() { gl_Position = vec4(aPos, 0.0, 1.0); }"
+    ].join("\n");
+
+    /*
+      Fragment shader
+      ---------------
+      Draws a smoked-glass sphere, a violet-to-ember core, then (when uReveal > 0
+      and uFavicon < 0.5) the H and N letterforms. Letter placement comes from
+      uniforms so JS can run the orbit / merge without recompiling.
+    */
+    var FRAG = [
+      "precision mediump float;",
+      "uniform vec2 uRes;",
+      "uniform float uTime;",
+      "uniform float uAmp;",
+      "uniform float uReveal;",
+      "uniform float uFavicon;",
+      "uniform float uMerge;",
+      "uniform float uBreath;",
+      "uniform float uGlow;",
+      "uniform float uRadius;",
+      "uniform vec2 uHPos;",
+      "uniform vec2 uNPos;",
+      "uniform float uHScale;",
+      "uniform float uNScale;",
+      "uniform float uHRot;",
+      "uniform float uNRot;",
+      "uniform vec3 uGlass;",
+      "uniform vec3 uRim;",
+      "uniform vec3 uViolet;",
+      "uniform vec3 uEmber;",
+      "uniform vec3 uHot;",
+      "uniform vec3 uHFlame;",
+      "uniform vec3 uHGold;",
+      "uniform vec3 uHEmber;",
+      "uniform vec3 uNViolet;",
+      "uniform vec3 uNCyan;",
+      "uniform vec3 uNCore;",
+      "uniform vec3 uMergeGlow;",
+      "uniform vec3 uBg;",
+
+      "float hash(vec2 p) {",
+      "  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);",
+      "}",
+      "float noise(vec2 p) {",
+      "  vec2 i = floor(p);",
+      "  vec2 f = fract(p);",
+      "  f = f * f * (3.0 - 2.0 * f);",
+      "  float a = hash(i);",
+      "  float b = hash(i + vec2(1.0, 0.0));",
+      "  float c = hash(i + vec2(0.0, 1.0));",
+      "  float d = hash(i + vec2(1.0, 1.0));",
+      "  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);",
+      "}",
+      "float fbm(vec2 p) {",
+      "  float v = 0.0;",
+      "  float a = 0.5;",
+      "  for (int i = 0; i < 4; i++) {",
+      "    v += a * noise(p);",
+      "    p = p * 2.03 + vec2(1.7, 9.2);",
+      "    a *= 0.5;",
+      "  }",
+      "  return v;",
+      "}",
+      "mat2 rot(float a) {",
+      "  float c = cos(a); float s = sin(a);",
+      "  return mat2(c, -s, s, c);",
+      "}",
+      "float sdBox(vec2 p, vec2 b) {",
+      "  vec2 d = abs(p) - b;",
+      "  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);",
+      "}",
+      "float sdSeg(vec2 p, vec2 a, vec2 b) {",
+      "  vec2 pa = p - a; vec2 ba = b - a;",
+      "  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);",
+      "  return length(pa - ba * h);",
+      "}",
+      /* Bold H with a slightly heavy crossbar, readable even when small-on-orb. */
+      "float sdH(vec2 p) {",
+      "  float stem = 0.085;",
+      "  float left = sdBox(p - vec2(-0.26, 0.0), vec2(stem, 0.46));",
+      "  float right = sdBox(p - vec2(0.26, 0.0), vec2(stem, 0.46));",
+      "  float bar = sdBox(p, vec2(0.26, 0.07));",
+      "  return min(left, min(right, bar));",
+      "}",
+      /* N: two stems plus a diagonal. */
+      "float sdN(vec2 p) {",
+      "  float stem = 0.085;",
+      "  float left = sdBox(p - vec2(-0.26, 0.0), vec2(stem, 0.46));",
+      "  float right = sdBox(p - vec2(0.26, 0.0), vec2(stem, 0.46));",
+      "  float diag = sdSeg(p, vec2(-0.22, 0.40), vec2(0.22, -0.40)) - 0.075;",
+      "  return min(left, min(right, diag));",
+      "}",
+
+      "vec3 fireColor(vec2 lp, float amp) {",
+      "  vec2 q = lp * 3.4;",
+      "  q.y -= uTime * (1.4 + amp * 1.8);",
+      "  float n = fbm(q);",
+      "  float n2 = fbm(q * 1.8 + vec2(0.0, uTime * 0.7));",
+      "  float heat = clamp(n * 0.75 + n2 * 0.45 + amp * 0.25, 0.0, 1.0);",
+      "  vec3 col = mix(uHEmber, uHFlame, smoothstep(0.15, 0.55, heat));",
+      "  col = mix(col, uHGold, smoothstep(0.5, 0.85, heat));",
+      "  col = mix(col, vec3(1.0, 0.96, 0.82), smoothstep(0.82, 1.0, heat));",
+      "  return col;",
+      "}",
+
+      "vec3 lightningColor(vec2 lp, float amp) {",
+      "  vec2 q = lp * 4.2;",
+      "  float n = fbm(q + vec2(uTime * 0.35, -uTime * 0.9));",
+      "  float bolt = abs(sin((lp.x * 18.0 + n * 9.0) + uTime * (6.0 + amp * 8.0)));",
+      "  bolt = pow(1.0 - bolt, 10.0);",
+      "  float veins = pow(1.0 - abs(n * 2.0 - 1.0), 3.0);",
+      "  vec3 col = mix(uNViolet, uNCore, bolt);",
+      "  col = mix(col, uNCyan, veins * 0.65 + bolt * 0.35);",
+      "  col += uNCyan * bolt * (0.6 + amp);",
+      "  return col;",
+      "}",
+
+      "void main() {",
+      "  vec2 uv = (gl_FragCoord.xy / uRes) * 2.0 - 1.0;",
+      "  uv.x *= uRes.x / uRes.y;",
+      "  float radius = uRadius * (1.0 + uBreath);",
+      "  float r = length(uv);",
+      "  vec3 col = uBg;",
+
+      "  /* Soft outer halo so the orb reads at 16px. */",
+      "  float halo = exp(-max(r - radius, 0.0) * 9.0) * (0.18 + uAmp * 0.25 * uGlow);",
+      "  vec3 haloCol = mix(uEmber, uViolet, smoothstep(-0.2, 0.2, uv.x));",
+      "  col += haloCol * halo;",
+
+      "  if (r < radius + 0.012) {",
+      "    float z = sqrt(max(radius * radius - min(r, radius) * min(r, radius), 0.0));",
+      "    vec3 nrm = normalize(vec3(uv, z));",
+      "    vec3 light = normalize(vec3(-0.35, 0.55, 0.75));",
+      "    float diff = clamp(dot(nrm, light), 0.0, 1.0);",
+      "    float fres = pow(1.0 - clamp(nrm.z, 0.0, 1.0), 2.4);",
+      "    float spec = pow(clamp(dot(reflect(-light, nrm), vec3(0.0, 0.0, 1.0)), 0.0, 1.0), 28.0);",
+
+      "    /* Interior heat: ember on the Henad (left) side, violet on Nous (right). */",
+      "    vec2 ip = uv / radius;",
+      "    float coreR = length(ip);",
+      "    float swirl = fbm(ip * 2.2 + vec2(uTime * 0.07, -uTime * 0.05));",
+      "    float side = smoothstep(-0.55, 0.55, ip.x + (swirl - 0.5) * 0.35);",
+      "    vec3 heat = mix(uEmber, uViolet, side);",
+      "    heat = mix(uHot, heat, smoothstep(0.0, 0.55, coreR));",
+      "    float core = exp(-coreR * coreR * 2.6) * (0.55 + uAmp * uGlow);",
+      "    core *= 0.75 + 0.25 * sin(uTime * 1.7);",
+
+      "    vec3 glass = uGlass * (0.55 + 0.45 * diff);",
+      "    glass += heat * core * (0.55 + 0.45 * (1.0 - fres));",
+      "    glass += uRim * fres * 0.55;",
+      "    glass += vec3(1.0) * spec * 0.28;",
+      "    /* Smoked-glass darkening toward the limb. */",
+      "    glass *= mix(1.0, 0.42, fres);",
+      "    float edge = smoothstep(radius + 0.012, radius - 0.01, r);",
+      "    col = mix(col, glass, edge);",
+      "  }",
+
+      "  /* Black-hole merge: a dark point with a hot accretion ring. */",
+      "  if (uMerge > 0.001) {",
+      "    float hole = smoothstep(0.10 * uMerge, 0.0, r);",
+      "    float ring = exp(-pow((r - 0.07 * uMerge) * 28.0, 2.0)) * uMerge;",
+      "    col = mix(col, vec3(0.0), hole * 0.92);",
+      "    col += uMergeGlow * ring * (0.7 + uAmp);",
+      "  }",
+
+      "  /* Letters: skipped entirely for favicon pass and while fully at rest. */",
+      "  if (uFavicon < 0.5 && uReveal > 0.001) {",
+      "    vec2 hp = rot(-uHRot) * ((uv - uHPos) / max(uHScale, 0.001));",
+      "    vec2 np = rot(-uNRot) * ((uv - uNPos) / max(uNScale, 0.001));",
+      "    float hD = sdH(hp);",
+      "    float nD = sdN(np);",
+      "    float hMask = 1.0 - smoothstep(0.0, 0.035, hD);",
+      "    float nMask = 1.0 - smoothstep(0.0, 0.035, nD);",
+      "    float hGlow = exp(-max(hD, 0.0) * 14.0);",
+      "    float nGlow = exp(-max(nD, 0.0) * 14.0);",
+
+      "    /* Rising through smoked glass: letters start dim and cool, then ignite. */",
+      "    float emerge = smoothstep(0.0, 1.0, uReveal);",
+      "    float glassMute = mix(0.25, 1.0, emerge);",
+      "    vec3 hCol = fireColor(hp, uAmp) * glassMute;",
+      "    vec3 nCol = lightningColor(np, uAmp) * glassMute;",
+
+      "    col += hCol * hGlow * 0.55 * emerge;",
+      "    col += nCol * nGlow * 0.55 * emerge;",
+      "    col = mix(col, hCol, hMask * emerge);",
+      "    col = mix(col, nCol, nMask * emerge);",
+      "  }",
+
+      "  gl_FragColor = vec4(col, 1.0);",
+      "}"
+    ].join("\n");
+
+    function compile(ctx, type, src) {
+      var sh = ctx.createShader(type);
+      ctx.shaderSource(sh, src);
+      ctx.compileShader(sh);
+      if (!ctx.getShaderParameter(sh, ctx.COMPILE_STATUS)) {
+        throw new Error(ctx.getShaderInfoLog(sh) || "shader compile failed");
+      }
+      return sh;
+    }
+
+    function makeProgram(ctx) {
+      var prog = ctx.createProgram();
+      ctx.attachShader(prog, compile(ctx, ctx.VERTEX_SHADER, VERT));
+      ctx.attachShader(prog, compile(ctx, ctx.FRAGMENT_SHADER, FRAG));
+      ctx.bindAttribLocation(prog, 0, "aPos");
+      ctx.linkProgram(prog);
+      if (!ctx.getProgramParameter(prog, ctx.LINK_STATUS)) {
+        throw new Error(ctx.getProgramInfoLog(prog) || "program link failed");
+      }
+      var buf = ctx.createBuffer();
+      ctx.bindBuffer(ctx.ARRAY_BUFFER, buf);
+      ctx.bufferData(ctx.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), ctx.STATIC_DRAW);
+      var uniforms = {};
+      var names = [
+        "uRes", "uTime", "uAmp", "uReveal", "uFavicon", "uMerge", "uBreath", "uGlow", "uRadius",
+        "uHPos", "uNPos", "uHScale", "uNScale", "uHRot", "uNRot",
+        "uGlass", "uRim", "uViolet", "uEmber", "uHot",
+        "uHFlame", "uHGold", "uHEmber", "uNViolet", "uNCyan", "uNCore", "uMergeGlow", "uBg"
+      ];
+      for (var i = 0; i < names.length; i++) {
+        uniforms[names[i]] = ctx.getUniformLocation(prog, names[i]);
+      }
+      return { prog: prog, buf: buf, uniforms: uniforms };
+    }
+
+    var programs;
+    try {
+      programs = {
+        main: makeProgram(gl),
+        fav16: favGl16 ? makeProgram(favGl16) : null,
+        fav32: favGl32 ? makeProgram(favGl32) : null
+      };
+    } catch (err) {
+      enableFallback("Shader failed — showing a CSS orb. " + err.message);
+      return;
+    }
+
+    function enableFallback(msg) {
+      stage.classList.add("no-webgl");
+      fav16.style.display = "none";
+      fav32.style.display = "none";
+      document.getElementById("fav16fb").style.display = "block";
+      document.getElementById("fav32fb").style.display = "block";
+      statusEl.textContent = msg;
+    }
+
+    /* ---------- runtime state ---------- */
+    var state = {
+      time: 0,
+      amp: 0,
+      targetAmp: 0,
+      reveal: 0,
+      hover: false,
+      demo: CONFIG.demo.enabled,
+      mic: false,
+      speakingHost: "henad",
+      phase: "rest",          // rest | speak | fling | reunion | hold
+      phaseT: 0,
+      frozen: false,
+      captureName: capture
+    };
+
+    var audio = {
+      ctx: null,
+      analyser: null,
+      data: null,
+      micStream: null,
+      elementSrc: null,
+      lastSample: 0
+    };
+
+    /* Logarithmic ease: fast start, lazy finish. k is easing strength. */
+    function logEase(t, k) {
+      t = Math.min(1, Math.max(0, t));
+      k = Math.max(0.001, k);
+      return Math.log(1 + k * t) / Math.log(1 + k);
+    }
+    /* Inverse: slow start, fast finish — used so reunion begins lazily? 
+       Gravity fall-back: we want the *remaining distance* to linger, so
+       progress toward the center uses logEase (rushes in, then settles). */
+    function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+
+    function homeLetterPose(reveal) {
+      var rise = (1 - reveal) * CONFIG.letters.rise;
+      return {
+        h: { x: -0.12, y: -rise, s: 0.22 + reveal * 0.05, r: 0 },
+        n: { x: 0.13, y: -rise, s: 0.22 + reveal * 0.05, r: 0 }
+      };
+    }
+
+    function orbitPose(kind, t) {
+      var m = CONFIG.merge;
+      var radius = CONFIG.orb.radius * m.orbitRadius;
+      var turns = m.orbitTurns * Math.PI * 2;
+      if (kind === "h") {
+        var ah = m.hPolarOffset + turns * t;
+        return { x: Math.cos(ah) * radius, y: Math.sin(ah) * radius, s: 0.20, r: ah + 1.57 };
+      }
+      var an = m.nPolarOffset + turns * t;
+      return { x: Math.cos(an) * radius, y: Math.sin(an) * radius, s: 0.20, r: an + 1.57 };
+    }
+
+    function currentPoses() {
+      var home = homeLetterPose(state.reveal);
+      var m = CONFIG.merge;
+      if (state.phase === "fling") {
+        var tf = reducedMotion ? 1 : clamp(state.phaseT / m.flingMs, 0, 1);
+        var ef = 1 - Math.pow(1 - tf, 3); /* fast separation */
+        var oh = orbitPose("h", ef);
+        var on = orbitPose("n", ef);
+        return {
+          h: {
+            x: lerp(home.h.x, oh.x, ef),
+            y: lerp(home.h.y, oh.y, ef),
+            s: lerp(home.h.s, oh.s, ef),
+            r: lerp(0, oh.r * 0.15, ef)
+          },
+          n: {
+            x: lerp(home.n.x, on.x, ef),
+            y: lerp(home.n.y, on.y, ef),
+            s: lerp(home.n.s, on.s, ef),
+            r: lerp(0, on.r * 0.15, ef)
+          },
+          merge: 0
+        };
+      }
+      if (state.phase === "reunion" || state.phase === "hold") {
+        var tr = state.phase === "hold" ? 1 : clamp(state.phaseT / m.reunionMs, 0, 1);
+        /* Logarithmic gravity: letters rush inward, then linger near the point. */
+        var er = reducedMotion ? tr : logEase(tr, m.easingStrength);
+        var startH = orbitPose("h", 1);
+        var startN = orbitPose("n", 1);
+        var shrink = lerp(0.20, 0.02, er);
+        return {
+          h: { x: lerp(startH.x, 0, er), y: lerp(startH.y, 0, er), s: shrink, r: startH.r },
+          n: { x: lerp(startN.x, 0, er), y: lerp(startN.y, 0, er), s: shrink, r: startN.r },
+          merge: er
+        };
+      }
+      return { h: home.h, n: home.n, merge: 0 };
+    }
+
+    function resizeCanvas(c, ctx) {
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var w = Math.max(1, Math.floor(c.clientWidth * dpr));
+      var h = Math.max(1, Math.floor(c.clientHeight * dpr));
+      if (c === fav16) { w = 16; h = 16; }
+      if (c === fav32) { w = 32; h = 32; }
+      if (c.width !== w || c.height !== h) {
+        c.width = w;
+        c.height = h;
+      }
+      ctx.viewport(0, 0, c.width, c.height);
+    }
+
+    function setColor(ctx, loc, hex) {
+      var rgb = hexToRgb(hex);
+      ctx.uniform3f(loc, rgb[0], rgb[1], rgb[2]);
+    }
+
+    function drawPass(ctx, pack, favicon) {
+      if (!ctx || !pack) return;
+      var poses = currentPoses();
+      var C = CONFIG.colors;
+      ctx.useProgram(pack.prog);
+      ctx.bindBuffer(ctx.ARRAY_BUFFER, pack.buf);
+      ctx.enableVertexAttribArray(0);
+      ctx.vertexAttribPointer(0, 2, ctx.FLOAT, false, 0, 0);
+
+      var breathAmt = reducedMotion ? 0 : (
+        CONFIG.orb.breathAmount * Math.sin(state.time * Math.PI * 2 * CONFIG.orb.breathHz) +
+        state.amp * CONFIG.orb.ampBreath
+      );
+
+      ctx.uniform2f(pack.uniforms.uRes, ctx.drawingBufferWidth, ctx.drawingBufferHeight);
+      ctx.uniform1f(pack.uniforms.uTime, reducedMotion ? 0.0 : state.time);
+      ctx.uniform1f(pack.uniforms.uAmp, state.amp);
+      ctx.uniform1f(pack.uniforms.uReveal, favicon ? 0 : state.reveal);
+      ctx.uniform1f(pack.uniforms.uFavicon, favicon ? 1 : 0);
+      ctx.uniform1f(pack.uniforms.uMerge, favicon ? 0 : poses.merge);
+      ctx.uniform1f(pack.uniforms.uBreath, breathAmt);
+      ctx.uniform1f(pack.uniforms.uGlow, CONFIG.orb.ampGlow);
+      ctx.uniform1f(pack.uniforms.uRadius, favicon ? CONFIG.orb.faviconRadius : CONFIG.orb.radius);
+      ctx.uniform2f(pack.uniforms.uHPos, poses.h.x, poses.h.y);
+      ctx.uniform2f(pack.uniforms.uNPos, poses.n.x, poses.n.y);
+      ctx.uniform1f(pack.uniforms.uHScale, poses.h.s);
+      ctx.uniform1f(pack.uniforms.uNScale, poses.n.s);
+      ctx.uniform1f(pack.uniforms.uHRot, poses.h.r);
+      ctx.uniform1f(pack.uniforms.uNRot, poses.n.r);
+      setColor(ctx, pack.uniforms.uGlass, C.glass);
+      setColor(ctx, pack.uniforms.uRim, C.glassRim);
+      setColor(ctx, pack.uniforms.uViolet, C.coreViolet);
+      setColor(ctx, pack.uniforms.uEmber, C.coreEmber);
+      setColor(ctx, pack.uniforms.uHot, C.coreHot);
+      setColor(ctx, pack.uniforms.uHFlame, C.henadFlame);
+      setColor(ctx, pack.uniforms.uHGold, C.henadGold);
+      setColor(ctx, pack.uniforms.uHEmber, C.henadEmber);
+      setColor(ctx, pack.uniforms.uNViolet, C.nousViolet);
+      setColor(ctx, pack.uniforms.uNCyan, C.nousCyan);
+      setColor(ctx, pack.uniforms.uNCore, C.nousCore);
+      setColor(ctx, pack.uniforms.uMergeGlow, C.mergeGlow);
+      setColor(ctx, pack.uniforms.uBg, C.background);
+      ctx.drawArrays(ctx.TRIANGLE_STRIP, 0, 4);
+    }
+
+    /* ---------- audio: RMS ~30 Hz from mic or media element ---------- */
+    function ensureAudio() {
+      if (audio.ctx) return audio.ctx;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audio.ctx = new AC();
+      audio.analyser = audio.ctx.createAnalyser();
+      audio.analyser.fftSize = 1024;
+      audio.data = new Uint8Array(audio.analyser.fftSize);
+      return audio.ctx;
+    }
+
+    function rmsFromAnalyser() {
+      if (!audio.analyser) return 0;
+      audio.analyser.getByteTimeDomainData(audio.data);
+      var sum = 0;
+      for (var i = 0; i < audio.data.length; i++) {
+        var v = (audio.data[i] - 128) / 128;
+        sum += v * v;
+      }
+      return Math.sqrt(sum / audio.data.length);
+    }
+
+    function demoAmplitude(t) {
+      var d = CONFIG.demo;
+      var cycle = d.phraseMs + d.gapMs;
+      var local = (t * 1000) % cycle;
+      if (local > d.phraseMs) return 0.012;
+      var env = Math.sin((local / d.phraseMs) * Math.PI);
+      var syllable = 0.55 + 0.45 * Math.sin(t * 11.0) * Math.sin(t * 3.7);
+      return 0.03 + env * syllable * 0.16;
+    }
+
+    function sampleAmplitude(now) {
+      var hz = CONFIG.speech.sampleHz;
+      if (now - audio.lastSample < 1000 / hz) return;
+      audio.lastSample = now;
+      var rms = 0;
+      if (state.demo) {
+        rms = demoAmplitude(state.time);
+      } else if (audio.analyser && (state.mic || !document.getElementById("player").paused)) {
+        rms = rmsFromAnalyser();
+      }
+      state.targetAmp = rms;
+    }
+
+    function startHandoff() {
+      if (reducedMotion) {
+        state.phase = "reunion";
+        state.phaseT = 0;
+        state.reveal = 1;
+        return;
+      }
+      state.phase = "fling";
+      state.phaseT = 0;
+      state.reveal = 1;
+      state.speakingHost = state.speakingHost === "henad" ? "nous" : "henad";
+    }
+
+    function updatePhase(dtMs) {
+      if (state.frozen) return;
+      var m = CONFIG.merge;
+      if (state.phase === "fling" || state.phase === "reunion" || state.phase === "hold") {
+        state.phaseT += dtMs;
+        if (state.phase === "fling" && state.phaseT >= m.flingMs) {
+          state.phase = "reunion";
+          state.phaseT = 0;
+        } else if (state.phase === "reunion" && state.phaseT >= m.reunionMs) {
+          state.phase = "hold";
+          state.phaseT = 0;
+        } else if (state.phase === "hold" && state.phaseT >= m.holdMs) {
+          state.phase = state.amp >= CONFIG.speech.rmsThreshold ? "speak" : "rest";
+          state.phaseT = 0;
+        }
+        state.reveal = 1;
+        return;
+      }
+
+      var wantReveal = 0;
+      if (state.amp >= CONFIG.speech.rmsThreshold) wantReveal = 1;
+      if (CONFIG.letters.hoverReveal && state.hover) wantReveal = 1;
+      var speed = wantReveal > state.reveal ? 0.08 : 0.045;
+      if (reducedMotion) speed = 1;
+      state.reveal += (wantReveal - state.reveal) * speed;
+      state.phase = state.reveal > 0.2 ? "speak" : "rest";
+    }
+
+    function applyCapture(name) {
+      state.demo = false;
+      state.frozen = true;
+      state.hover = false;
+      document.getElementById("btnDemo").setAttribute("aria-pressed", "false");
+      document.getElementById("btnDemo").textContent = "Demo off";
+      if (name === "rest") {
+        state.amp = 0.08;
+        state.reveal = 0;
+        state.phase = "rest";
+        state.time = 1.2;
+      } else if (name === "letters") {
+        state.amp = 0.55;
+        state.reveal = 1;
+        state.phase = "speak";
+        state.time = 2.4;
+      } else if (name === "fling") {
+        state.amp = 0.7;
+        state.reveal = 1;
+        state.phase = "fling";
+        state.phaseT = CONFIG.merge.flingMs * 0.55;
+        state.time = 3.1;
+      } else if (name === "merge") {
+        state.amp = 0.62;
+        state.reveal = 1;
+        state.phase = "reunion";
+        state.phaseT = CONFIG.merge.reunionMs * 0.72;
+        state.time = 3.8;
+      }
+    }
+
+    /* ---------- UI ---------- */
+    var btnDemo = document.getElementById("btnDemo");
+    var btnMic = document.getElementById("btnMic");
+    var btnHandoff = document.getElementById("btnHandoff");
+    var player = document.getElementById("player");
+
+    btnDemo.addEventListener("click", function () {
+      state.demo = !state.demo;
+      btnDemo.setAttribute("aria-pressed", state.demo ? "true" : "false");
+      btnDemo.textContent = state.demo ? "Demo on" : "Demo off";
+    });
+
+    btnHandoff.addEventListener("click", function () {
+      startHandoff();
+    });
+
+    btnMic.addEventListener("click", function () {
+      if (state.mic) {
+        stopMic();
+        return;
+      }
+      var ctx = ensureAudio();
+      if (!ctx || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusEl.textContent = "Microphone is not available in this browser.";
+        return;
+      }
+      ctx.resume();
+      navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(function (stream) {
+        audio.micStream = stream;
+        var src = ctx.createMediaStreamSource(stream);
+        src.connect(audio.analyser);
+        state.mic = true;
+        state.demo = false;
+        btnMic.setAttribute("aria-pressed", "true");
+        btnMic.textContent = "Mic on";
+        btnDemo.setAttribute("aria-pressed", "false");
+        btnDemo.textContent = "Demo off";
+      }).catch(function () {
+        statusEl.textContent = "Microphone permission was denied.";
+      });
+    });
+
+    function stopMic() {
+      if (audio.micStream) {
+        audio.micStream.getTracks().forEach(function (t) { t.stop(); });
+        audio.micStream = null;
+      }
+      state.mic = false;
+      btnMic.setAttribute("aria-pressed", "false");
+      btnMic.textContent = "Mic off";
+    }
+
+    document.getElementById("audioFile").addEventListener("change", function (ev) {
+      var file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      player.src = URL.createObjectURL(file);
+      var ctx = ensureAudio();
+      if (!ctx) return;
+      ctx.resume();
+      if (!audio.elementSrc) {
+        audio.elementSrc = ctx.createMediaElementSource(player);
+        audio.elementSrc.connect(audio.analyser);
+        audio.analyser.connect(ctx.destination);
+      }
+      state.demo = false;
+      btnDemo.setAttribute("aria-pressed", "false");
+      btnDemo.textContent = "Demo off";
+      player.play().catch(function () {});
+    });
+
+    function bindSlider(id, valId, apply, format) {
+      var el = document.getElementById(id);
+      var lab = document.getElementById(valId);
+      el.addEventListener("input", function () {
+        apply(parseFloat(el.value));
+        lab.textContent = format(parseFloat(el.value));
+      });
+    }
+    bindSlider("slBreath", "valBreath", function (v) { CONFIG.orb.breathHz = v; }, function (v) { return v.toFixed(2) + " Hz"; });
+    bindSlider("slFling", "valFling", function (v) { CONFIG.merge.flingMs = v; }, function (v) { return Math.round(v) + " ms"; });
+    bindSlider("slReunion", "valReunion", function (v) { CONFIG.merge.reunionMs = v; }, function (v) { return Math.round(v) + " ms"; });
+    bindSlider("slEase", "valEase", function (v) { CONFIG.merge.easingStrength = v; }, function (v) { return v.toFixed(1); });
+    bindSlider("slThresh", "valThresh", function (v) { CONFIG.speech.rmsThreshold = v; }, function (v) { return v.toFixed(3); });
+    bindSlider("slGlow", "valGlow", function (v) { CONFIG.orb.ampGlow = v; }, function (v) { return v.toFixed(2); });
+
+    function setHover(on) {
+      state.hover = on;
+      hintEl.style.opacity = on ? "0" : "1";
+    }
+    stage.addEventListener("pointerenter", function () { setHover(true); });
+    stage.addEventListener("pointerleave", function () { setHover(false); });
+    stage.addEventListener("pointerdown", function () { setHover(!state.hover); });
+    stage.addEventListener("focus", function () { setHover(true); });
+    stage.addEventListener("blur", function () { setHover(false); });
+
+    /* Demo handoff clock */
+    var lastHandoff = 0;
+    var lastFrame = performance.now();
+
+    function frame(now) {
+      var dt = Math.min(50, now - lastFrame);
+      lastFrame = now;
+      if (!state.frozen) state.time += dt / 1000;
+
+      if (!state.frozen) {
+        sampleAmplitude(now);
+        var a = CONFIG.speech;
+        var coeff = state.targetAmp > state.amp ? a.attack : a.release;
+        state.amp += (state.targetAmp - state.amp) * coeff;
+      }
+
+      if (state.demo && !state.frozen && !reducedMotion) {
+        if (now - lastHandoff > CONFIG.demo.handoffEveryMs) {
+          lastHandoff = now;
+          if (state.phase !== "fling" && state.phase !== "reunion" && state.phase !== "hold") {
+            startHandoff();
+          }
+        }
+      }
+
+      updatePhase(dt);
+
+      resizeCanvas(canvas, gl);
+      drawPass(gl, programs.main, false);
+      if (favGl16 && programs.fav16) {
+        resizeCanvas(fav16, favGl16);
+        drawPass(favGl16, programs.fav16, true);
+      }
+      if (favGl32 && programs.fav32) {
+        resizeCanvas(fav32, favGl32);
+        drawPass(favGl32, programs.fav32, true);
+      }
+
+      var host = state.speakingHost === "henad" ? "Henad" : "Nous";
+      statusEl.innerHTML =
+        '<span class="hosts">Speaking host: <b class="' + state.speakingHost + '">' + host + "</b></span>" +
+        " · phase " + state.phase +
+        " · RMS " + state.amp.toFixed(3) +
+        " · reveal " + state.reveal.toFixed(2) +
+        (reducedMotion ? " · reduced motion" : "");
+
+      requestAnimationFrame(frame);
+    }
+
+    /* Screenshot / debug hook */
+    window.__logoOrb = {
+      config: CONFIG,
+      state: state,
+      startHandoff: startHandoff,
+      capture: applyCapture
+    };
+
+    if (capture) applyCapture(capture);
+    if (reducedMotion) {
+      hintEl.textContent = "Reduced motion: letters fade in on hover or speech";
+    }
+    requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>
