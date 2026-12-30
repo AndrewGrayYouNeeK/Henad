@@ -87,7 +87,7 @@ def test_cache_key_changes_when_settings_or_model_change() -> None:
 
 def test_config_yaml_uses_the_stable_voice_settings() -> None:
     cfg = load_voice_config(load_config("config/config.yaml"))
-    assert cfg.model_id == "eleven_flash_v2_5"
+    assert cfg.model_id == "eleven_v4_turbo"
     assert cfg.apply_text_normalization == "on"
     assert cfg.settings.stability == 0.75
     assert cfg.settings.similarity_boost == 0.9
@@ -147,11 +147,10 @@ def test_synthesis_sends_settings_and_joins_chunks(
     monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
     monkeypatch.setattr("src.voice.service.urllib.request.urlopen", fake_open)
     text = "Alpha sentence here. " * 80
-    audio, alignment = synthesize_speech_with_alignment(
-        text, load_voice_config({"voice": {}})
-    )
+    flash = load_voice_config({"voice": {"model_id": "eleven_flash_v2_5"}})
+    audio, alignment = synthesize_speech_with_alignment(text, flash)
     # The plain wrapper keeps returning just the clip for older callers.
-    assert synthesize_speech("One short line.", load_voice_config({"voice": {}}))
+    assert synthesize_speech("One short line.", flash)
     assert captured
     first = captured[0]
     assert first["model_id"] == "eleven_flash_v2_5"
@@ -179,6 +178,129 @@ def test_synthesis_sends_settings_and_joins_chunks(
     assert len(alignment["characters"]) == len(starts) == len(ends)
     assert starts == sorted(starts)
     assert ends[-1] > len(captured[0]["text"]) * 0.01
+
+
+def test_env_overrides_the_voice_model_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NEURAL_FORGE_VOICE_MODEL_ID", "eleven_flash_v2_5")
+    cfg = load_voice_config({"voice": {"model_id": "eleven_v4_turbo"}})
+    assert cfg.model_id == "eleven_flash_v2_5"
+
+
+def test_v4_dialogue_settings_drop_style_speed_and_speaker_boost() -> None:
+    cfg = load_voice_config({"voice": {}})
+    assert cfg.settings.as_v4_dict() == {"stability": 0.75, "similarity": 0.9}
+    assert "style" not in cfg.settings.as_v4_dict()
+    assert "speed" not in cfg.settings.as_v4_dict()
+    assert "use_speaker_boost" not in cfg.settings.as_v4_dict()
+
+
+def test_v4_turbo_uses_dialogue_websocket_and_falls_back_to_flash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import base64
+
+    sent: list[dict[str, Any]] = []
+    urls: list[str] = []
+
+    class _Socket:
+        def __init__(self) -> None:
+            self._replies = [
+                {
+                    "audio": base64.b64encode(b"ID3v4").decode(),
+                    "alignment": {
+                        "chars": ["H", "i"],
+                        "char_start_times_ms": [0, 80],
+                        "char_durations_ms": [80, 90],
+                    },
+                },
+                {
+                    "audio": base64.b64encode(b"clip").decode(),
+                    "alignment": {
+                        "chars": ["."],
+                        "char_start_times_ms": [0],
+                        "char_durations_ms": [70],
+                    },
+                },
+                {"is_final": True},
+            ]
+
+        def send(self, payload: str) -> None:
+            sent.append(json.loads(payload))
+
+        def recv(self, timeout: float) -> str:
+            del timeout
+            return json.dumps(self._replies.pop(0))
+
+        def __enter__(self) -> _Socket:
+            return self
+
+        def __exit__(self, *_args: object) -> bool:
+            return False
+
+    def fake_connect(url: str, **_kwargs: object) -> _Socket:
+        urls.append(url)
+        return _Socket()
+
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "test-key")
+    monkeypatch.setattr("src.voice.service.websocket_connect", fake_connect)
+    audio, alignment = synthesize_speech_with_alignment(
+        "Hi.", load_voice_config({"voice": {}})
+    )
+    assert audio == b"ID3v4clip"
+    assert alignment is not None
+    assert alignment["characters"] == ["H", "i", "."]
+    starts = alignment["character_start_times_seconds"]
+    assert starts[0] == 0.0
+    assert abs(starts[1] - 0.08) < 1e-9
+    assert abs(starts[2] - 0.17) < 1e-9
+    assert urls and "text-to-dialogue/stream-input" in urls[0]
+    assert "model_id=eleven_v4_turbo" in urls[0]
+    assert "sync_alignment=true" in urls[0]
+    assert sent[0]["voices"]
+    assert sent[0]["voice_settings"] == {"stability": 0.75, "similarity": 0.9}
+    assert "style" not in sent[0]["voice_settings"]
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise OSError("dialogue down")
+
+    captured: list[dict[str, Any]] = []
+
+    class _Response:
+        headers = {"request-id": "flash-1"}
+
+        def read(self) -> bytes:
+            spoken = "Hi."
+            payload = {
+                "audio_base64": base64.b64encode(b"ID3flash").decode(),
+                "alignment": {
+                    "characters": list(spoken),
+                    "character_start_times_seconds": [0.0, 0.1, 0.2],
+                    "character_end_times_seconds": [0.1, 0.2, 0.3],
+                },
+            }
+            return json.dumps(payload).encode()
+
+        def __enter__(self) -> _Response:
+            return self
+
+        def __exit__(self, *_args: object) -> bool:
+            return False
+
+    def fake_open(request: Any, timeout: float) -> _Response:
+        del timeout
+        captured.append(json.loads(request.data.decode()))
+        return _Response()
+
+    monkeypatch.setattr("src.voice.service.websocket_connect", boom)
+    monkeypatch.setattr("src.voice.service.urllib.request.urlopen", fake_open)
+    fallback_audio, fallback_alignment = synthesize_speech_with_alignment(
+        "Hi.", load_voice_config({"voice": {}})
+    )
+    assert fallback_audio == b"ID3flash"
+    assert fallback_alignment is not None
+    assert captured and captured[0]["model_id"] == "eleven_flash_v2_5"
+    assert captured[0]["voice_settings"]["style"] == 0.0
+    assert captured[0]["voice_settings"]["use_speaker_boost"] is True
 
 
 def test_concat_mp3_drops_later_id3_tags() -> None:

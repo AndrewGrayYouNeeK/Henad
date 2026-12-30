@@ -1,9 +1,8 @@
 /**
- * Henad's co-host. Two AI hosts answer every question side by side, each on a
- * different model so they genuinely think differently:
+ * Henad's co-host. Two AI hosts answer every question side by side:
  *
  * - Henad (he/him, "HEN-add"): Qwen 3.8 27B. Big picture, logic, systems.
- * - Nous (she/her): GLM-4.7 Flash (Zhipu / Z.ai), backup Gemma 4 26B (Google). Intuitive, human, creative, practical,
+ * - Nous (she/her): Qwen 3.8 27B, backup Gemma 4 26B (Google). Intuitive, human, creative, practical,
  *   empathetic. She adds to Henad when she has something useful, never contrarian.
  *
  * The co-host's name lives ONLY in CO_HOST_NAME (and the frontend's mirror in
@@ -110,18 +109,18 @@ export type HostChoice = HostId | "both";
  */
 export const HENAD_MODEL = "@cf/qwen/qwen3.8-27b";
 /**
- * Co-host model: GLM-4.7 Flash from Zhipu (Z.ai), a fast dialogue model in a
- * different family from both of Henad's models (Qwen 3.8 27B main, GPT-OSS backup).
- * Native tool calls work. Gemma 4 stays the opener and the backup.
+ * Co-host model: Qwen 3.8 27B, the same Workers AI text model Henad uses on
+ * main. Production sets it through NEURAL_FORGE_COHOST_MODEL. Gemma 4 stays
+ * the opener and the backup. Qwen thinking is turned off in chatModelExtras.
  */
-export const COHOST_MODEL = "@cf/zai-org/glm-4.7-flash";
-/** Co-host backup when GLM errors: Google's Gemma 4 26B (fast, ~3 neurons an answer). */
+export const COHOST_MODEL = "@cf/qwen/qwen3.8-27b";
+/** Co-host backup when Qwen errors: Google's Gemma 4 26B (fast, ~3 neurons an answer). */
 export const COHOST_FALLBACK_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
 /** The co-host's quick opener model (she speaks first while Henad works). */
 export const COHOST_OPENER_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
-/** Opener: Gemma 4 first (fast), GLM-4.7 Flash if Gemma errors. */
+/** Opener: Gemma 4 first (fast), Qwen 3.8 27B if Gemma errors. */
 export function resolveCohostOpenerModels(env: {
   NEURAL_FORGE_COHOST_OPENER_MODEL?: string;
   NEURAL_FORGE_COHOST_MODEL?: string;

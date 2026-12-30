@@ -65,18 +65,18 @@ function harness(mode: "debate" | "collaborative" | "synthesis", script: Script,
     chatMode: "normal",
     question: "Pay off my 6.9% car loan or invest $400 a month?",
     maxRounds: clampRounds(mode, null, false),
-    primaryModels: { henad: "@cf/qwen/qwen3.8-27b", cohost: "@cf/zai-org/glm-4.7-flash" },
+    primaryModels: { henad: "@cf/qwen/qwen3.8-27b", cohost: "@cf/qwen/qwen3.8-27b" },
     initial: async (host) => {
       initialBriefs.push(host);
-      return host === "henad" ? turn(HENAD_FIRST, "@cf/qwen/qwen3.8-27b") : turn(NOUS_FIRST, "@cf/zai-org/glm-4.7-flash");
+      return host === "henad" ? turn(HENAD_FIRST, "@cf/qwen/qwen3.8-27b") : turn(NOUS_FIRST, "@cf/qwen/qwen3.8-27b");
     },
     call: async (who, system, content) => {
       prompts.push({ who, content, system });
-      if (who === "synthesis") return call(script.synthesis ?? "not json", "@cf/zai-org/glm-4.7-flash");
+      if (who === "synthesis") return call(script.synthesis ?? "not json", "@cf/qwen/qwen3.8-27b");
       roundCalls[who] += 1;
       const round = roundCalls[who];
       const text = script.rounds?.[round]?.[who] ?? `Round ${round} from ${who}. @@{"stance":"holding"}`;
-      return call(text, who === "henad" ? "@cf/qwen/qwen3.8-27b" : "@cf/zai-org/glm-4.7-flash");
+      return call(text, who === "henad" ? "@cf/qwen/qwen3.8-27b" : "@cf/qwen/qwen3.8-27b");
     },
     divergence: async () => ({ score: ds.shift() ?? 0.1, similarity: 0.9, crossed: false, method: "embedding", neurons: 1 }),
     emit: async (event) => {
@@ -219,15 +219,15 @@ describe("runDual", () => {
       {
         initial: async (host) => {
           if (host === "henad") await new Promise((resolve) => setTimeout(resolve, 30));
-          return host === "henad" ? turn(HENAD_FIRST, "@cf/qwen/qwen3.8-27b") : turn(NOUS_FIRST, "@cf/zai-org/glm-4.7-flash");
+          return host === "henad" ? turn(HENAD_FIRST, "@cf/qwen/qwen3.8-27b") : turn(NOUS_FIRST, "@cf/qwen/qwen3.8-27b");
         },
         call: async (who, system, content) => {
           h.prompts.push({ who, content, system });
-          if (who === "synthesis") return call(GOOD_SYNTH, "@cf/zai-org/glm-4.7-flash");
+          if (who === "synthesis") return call(GOOD_SYNTH, "@cf/qwen/qwen3.8-27b");
           if (who === "henad") await new Promise((resolve) => setTimeout(resolve, 30));
           const round = content.includes("Cross-examine") || content.includes("stress-test") ? 1 : 2;
           const text = (round === 1 ? { henad: CHALLENGE_H, cohost: CHALLENGE_N } : { henad: REBUT_H, cohost: REBUT_N })[who]!;
-          return call(text, who === "henad" ? "@cf/qwen/qwen3.8-27b" : "@cf/zai-org/glm-4.7-flash");
+          return call(text, who === "henad" ? "@cf/qwen/qwen3.8-27b" : "@cf/qwen/qwen3.8-27b");
         },
       },
     );
@@ -359,7 +359,7 @@ describe("runDual", () => {
   it("records backups in metadata only", async () => {
     const h = harness("debate", { rounds: { 1: { henad: CHALLENGE_H, cohost: CHALLENGE_N }, 2: { henad: REBUT_H, cohost: REBUT_N } } }, {
       initial: async (host) =>
-        host === "henad" ? turn(HENAD_FIRST, "@cf/openai/gpt-oss-120b") : turn(NOUS_FIRST, "@cf/zai-org/glm-4.7-flash"),
+        host === "henad" ? turn(HENAD_FIRST, "@cf/openai/gpt-oss-120b") : turn(NOUS_FIRST, "@cf/qwen/qwen3.8-27b"),
     });
     const run = await runDual(h.deps);
     const henad = run.messages.find((m) => m.speaker === "henad" && m.type === "INITIAL_ANALYSIS")!;

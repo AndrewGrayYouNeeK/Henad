@@ -171,9 +171,8 @@ export function resolveLiteModels(env: {
 
 /**
  * Guest chat and the post-allowance lite lane stay on cheap models, but each
- * host keeps a distinct cheap model. Nous already uses GLM-4.7 Flash as her
- * signed-in model, so her lite lane stays GLM / Gemma. Henad's cheap Talk
- * model is Llama 3.1 8B, which is not more expensive than GLM.
+ * host keeps a distinct cheap model. Nous's lite lane stays GLM / Gemma.
+ * Henad's cheap Talk model is Llama 3.1 8B, which is not more expensive than GLM.
  */
 export function resolveLiteModelsFor(
   host: HostId,
@@ -752,7 +751,7 @@ export function chatInputs(
  * default and spends the whole token budget on hidden reasoning, so turn it off.
  */
 export function chatModelExtras(model: string): Record<string, unknown> {
-  // Qwen 3.8 27B (Henad) defaults to xhigh reasoning; turn thinking off and keep it low.
+  // Qwen 3.8 27B (Henad and Nous) defaults to xhigh reasoning; turn thinking off and keep it low.
   if (model.includes("qwen3.8") || model.includes("qwen3.8-27b")) {
     return {
       reasoning_effort: "low",
