@@ -125,7 +125,7 @@ def test_talking_shapes_always_visible_on_every_host_reply():
         and "animation: none !important" in reduced
     )
     # Cache-bust bumped for changed assets.
-    assert "app.js?v=debate-8" in html and "styles.css?v=orbs-7" in html
+    assert "app.js?v=orbs-19" in html and "styles.css?v=orbs-7" in html
     assert (
         "henad-ball.webp" in orbs
         and "nous-ball.webp" in orbs

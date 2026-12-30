@@ -110,7 +110,7 @@ def test_app_wires_overlapping_playback_with_sequential_fallback() -> None:
     assert "abortDuoStream" in app
     html = _read("index.html")
     assert "conversation.js?v=debate-8" in html
-    assert "app.js?v=debate-8" in html
+    assert "app.js?v=orbs-19" in html
 
 
 def test_karaoke_marks_the_cut_off_point_visibly() -> None:

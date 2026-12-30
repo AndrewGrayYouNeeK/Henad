@@ -196,6 +196,7 @@ function enterGuestApp() {
   guest.active = true;
   hideGuestPrompt();
   setAuthView("in");
+  enterSharedApp();
   // Fill Talk & voice for guests too: the voice choices plus a plain note that voice needs a free account.
   refreshVoiceStatus().catch(() => {});
   document.body.classList.add("guest-in");
@@ -8794,9 +8795,28 @@ function playThinkingClip(hostId) {
   }
 }
 
+let orbStageBound = false;
+
+function sizeOrbCanvas() {
+  const canvas = document.getElementById("orb-canvas");
+  if (!canvas) return;
+  if (window.henadOrbView && typeof window.henadOrbView.resize === "function") {
+    window.henadOrbView.resize();
+    return;
+  }
+  const stage = document.getElementById("orb-stage") || canvas.parentElement || canvas;
+  const canvasRect = canvas.getBoundingClientRect();
+  const stageRect = stage.getBoundingClientRect();
+  const width = canvasRect.width >= 2 ? canvasRect.width : stageRect.width;
+  const height = canvasRect.height >= 2 ? canvasRect.height : stageRect.height;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.max(2, Math.floor(width * dpr));
+  canvas.height = Math.max(2, Math.floor(height * dpr));
+}
+
 function bindOrbStage() {
   const canvas = document.getElementById("orb-canvas");
-  if (canvas && window.HenadOrbs && typeof window.HenadOrbs.mount === "function") {
+  if (!window.henadOrbView && canvas && window.HenadOrbs && typeof window.HenadOrbs.mount === "function") {
     window.henadOrbView = window.HenadOrbs.mount(canvas, {
       readAmps(readAnalyser) {
         if (window.__orbDebugAmps) return window.__orbDebugAmps;
@@ -8818,6 +8838,10 @@ function bindOrbStage() {
       },
     });
   }
+  sizeOrbCanvas();
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(sizeOrbCanvas);
+  if (orbStageBound) return;
+  orbStageBound = true;
   const stopBtn = document.getElementById("orb-stop");
   if (stopBtn) {
     stopBtn.addEventListener("click", () => {
@@ -8864,8 +8888,13 @@ function bindOrbStage() {
   });
 }
 
+function enterSharedApp() {
+  bindOrbStage();
+}
+
 function enterApp() {
   setAuthView("in");
+  enterSharedApp();
   if (window.location.pathname === "/app") window.history.replaceState({}, "", "/");
   if (gate.started) {
     consumeLandingIntent();
@@ -8875,7 +8904,6 @@ function enterApp() {
   loadDefaultDemos().catch(() => {});
   refreshAccountDependents().catch(() => {});
   refreshVoiceStatus().catch(() => {});
-  bindOrbStage();
   armTalkForPhone();
   consumeLandingIntent();
 }
