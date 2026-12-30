@@ -2595,7 +2595,7 @@ function appendSavedHostCard(row, hostId, savedText, stage) {
  * Audio graph, or a MediaElementSource on the sequential <audio> player
  * sharing that same context). Henad gets an amber diamond that pulses with
  * amplitude; Nous a rose ring whose dot orbits faster/brighter with the
- * dominant frequency. One rAF loop, fftSize 256, only while a host talks;
+ * dominant frequency. One rAF loop, fftSize 2048, only while a host talks;
  * prefers-reduced-motion gets a still shape. */
 const voiceMeter = {
   raf: 0,
@@ -2615,7 +2615,7 @@ function elementAnalyser() {
     if (!audio || !ctx || ctx.state !== "running") return null;
     voiceMeter.elementSource = ctx.createMediaElementSource(audio);
     const analyser = ctx.createAnalyser();
-    analyser.fftSize = 256;
+    analyser.fftSize = 2048;
     analyser.smoothingTimeConstant = 0.75;
     voiceMeter.elementSource.connect(analyser);
     analyser.connect(ctx.destination);
@@ -4188,7 +4188,7 @@ async function openTalkMic() {
   }
   const source = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
-  analyser.fftSize = 256;
+  analyser.fftSize = 2048;
   analyser.smoothingTimeConstant = 0.7;
   const processor = ctx.createScriptProcessor(4096, 1, 1);
   const sink = ctx.createGain();
@@ -8616,6 +8616,7 @@ function bindOrbStage() {
   if (!window.henadOrbView && canvas && window.HenadOrbs && typeof window.HenadOrbs.mount === "function") {
     window.henadOrbView = window.HenadOrbs.mount(canvas, {
       readAmps(readAnalyser) {
+        if (window.__orbDebugVoice) return window.__orbDebugVoice;
         if (window.__orbDebugAmps) return window.__orbDebugAmps;
         const henad =
           conversationPlayer && conversationPlayer.analyserFor

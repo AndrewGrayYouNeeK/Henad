@@ -83,7 +83,7 @@
         analysers = {};
         for (const key of ["henad", "cohost"]) {
           const node = ctx.createAnalyser();
-          node.fftSize = 256;
+          node.fftSize = 2048;
           node.smoothingTimeConstant = 0.75;
           node.connect(ctx.destination);
           analysers[key] = node;
