@@ -1,6 +1,6 @@
 /**
- * Henad's chat model comes from NEURAL_FORGE_AI_MODEL (production: Qwen 3.8 27B,
- * see agent/hosts.ts); PRIMARY_MODEL below is the code default and his
+ * Henad's chat model comes from NEURAL_FORGE_AI_MODEL (production: DeepSeek
+ * V4.1 Flash, see agent/hosts.ts); PRIMARY_MODEL below is the code default
  * backup (GPT-OSS 120B). The pricing notes below were written for GPT-OSS 120B.
  *
  * Workers Paid is $5/month and includes 10,000 neurons per day. Neurons past
@@ -26,7 +26,7 @@
  * itself errors. Caps are env-overridable; see `resolveAiCaps`.
  */
 
-import { CO_HOST_NAME, cohostSystemPrompt, cohostUnhingedPrompt, hostBackground, type HostId } from "../agent/hosts";
+import { CO_HOST_NAME, HENAD_MODEL, cohostSystemPrompt, cohostUnhingedPrompt, hostBackground, type HostId } from "../agent/hosts";
 import { HENAD_SMOOTH, HONESTY_RULES, HOST_REASONING_TOGETHER, NO_RANDOM_JOKES, NO_TRAINING_TALK, UNHINGED_HOST_ROAST, UNHINGED_OFF_NOTE } from "./humor";
 
 export const PRIMARY_MODEL = "@cf/openai/gpt-oss-120b";
@@ -170,10 +170,10 @@ export function resolveLiteModels(env: {
 }
 
 /**
- * Guest chat and the post-allowance lite lane stay on cheap models, but each
- * host keeps a distinct cheap model. Nous already uses GLM-4.7 Flash as her
- * signed-in model, so her lite lane stays GLM / Gemma. Henad's cheap Talk
- * model is Llama 3.1 8B, which is not more expensive than GLM.
+ * Guest chat and the post-allowance lite lane stay on each host's own
+ * cheap model. Nous already uses GLM-4.7 Flash as her signed-in model, so
+ * her lite lane stays GLM / Gemma. Henad's guest and lite lane use the
+ * same DeepSeek V4.1 Flash as his main chat.
  */
 export function resolveLiteModelsFor(
   host: HostId,
@@ -184,7 +184,7 @@ export function resolveLiteModelsFor(
 ): { primary: string; fallback: string } {
   if (host === "cohost") return resolveLiteModels(env);
   return {
-    primary: FALLBACK_MODEL,
+    primary: HENAD_MODEL,
     fallback: env.NEURAL_FORGE_LITE_FALLBACK_MODEL?.trim() || LITE_FALLBACK_MODEL,
   };
 }
@@ -759,7 +759,10 @@ export function chatModelExtras(model: string): Record<string, unknown> {
       chat_template_kwargs: { enable_thinking: false, thinking: false },
     };
   }
-  if (model.includes("deepseek")) return { chat_template_kwargs: { thinking: false } };
+  if (model.includes("deepseek")) {
+    // DeepSeek V4.1 Flash thinks at high effort unless told not to.
+    return { reasoning_effort: "none", chat_template_kwargs: { thinking: false } };
+  }
   // GLM models can spend the token budget on hidden thinking. Keep reasoning
   // low, and turn thinking off on GLM-4.7 Flash so it does not leak into the reply.
   if (model.includes("glm-4.7")) {

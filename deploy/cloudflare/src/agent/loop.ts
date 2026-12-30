@@ -57,7 +57,15 @@ import {
   type HostId,
 } from "./hosts";
 import { ownTurnOnly } from "./hostTurn";
-import { KNOWLEDGE_NOTE, collectSources, isKnowledgeTool, needsFactLookup, wantsRecent } from "./knowledge";
+import { KNOWLEDGE_NOTE, collectSources, isKnowledgeTool, isSimpleQuestion, needsFactLookup, stripSimpleCitations, wantsRecent } from "./knowledge";
+import {
+  createTalkStreamState,
+  emitTalkSentences,
+  looksLikeToolJson,
+  trimTalkTurn,
+  type TalkStreamState,
+} from "./talk";
+import { isReadableStream, readModelStream } from "../live/modelStream";
 import { checkInput, checkOutput, enforceCreatorAnswer } from "./safety";
 import { HONESTY_RULES, UNHINGED_OFF_NOTE, scrubTrainingTalk } from "../live/humor";
 import { SHORT_ANSWER_NOTE } from "./paceRouter";
@@ -184,6 +192,12 @@ export type AgentLoopDeps = {
    * normal models on any error, timeout, or empty/broken reply.
    */
   lora?: string | null;
+  /** Spoken Talk turn: cap length and, when streaming, emit sentences early. */
+  talkTurn?: boolean;
+  /** Called with each complete spoken sentence while the model is still writing. */
+  onTalkSentence?: (sentence: string) => void | Promise<void>;
+  /** Mutable Talk stream bookkeeping for one turn. */
+  talkStream?: TalkStreamState;
 };
 
 const JSON_PROTOCOL =
@@ -204,6 +218,7 @@ const JSON_PROTOCOL =
   "Charts and CSV downloads are attached to your reply automatically from the tool data, so never claim you cannot draw a chart or make a file; just make sure the data tool ran. " +
   "Facts: for current events, news, recent changes, specific people, places, dates, numbers, or anything obscure you are not sure of, call web_search (or wiki_summary for 'what is / who was') BEFORE answering, then answer with short inline source links. " +
   "Do not search for greetings, opinions, math, coding help, explanations of well-known ideas you already know well, or casual questions about you or the person. " +
+  "Simple questions such as math, greetings, and everyday how-tos get a short plain answer with no citations and no source names. Keep sources for real research questions, current events, and when they ask for sources. " +
   "\nAfter tool results are provided, talk like a person in plain language. Use only the facts they asked for. Never read a raw dump, a table, or a report aloud. " +
   "Never invent live weather or prices. Never show tool JSON, planning, checklists, or hidden reasoning to the user.";
 
@@ -576,7 +591,30 @@ async function runModelStep(
       deps.replyMode === "expert" ? 900 : deps.replyMode === "fast" ? 320 : undefined,
     replyMode: deps.replyMode ?? null,
   });
-  const raw = await deps.ai.run(model, inputs);
+  const streamTalk = Boolean(deps.talkTurn && deps.onTalkSentence);
+  if (streamTalk) inputs.stream = true;
+  let raw: unknown;
+  try {
+    raw = await deps.ai.run(model, inputs);
+  } catch (error) {
+    if (!streamTalk) throw error;
+    delete inputs.stream;
+    raw = await deps.ai.run(model, inputs);
+  }
+  if (streamTalk && isReadableStream(raw)) {
+    if (deps.talkStream) deps.talkStream.hold = "";
+    const streamed = await readModelStream(raw, async (full) => {
+      if (!deps.onTalkSentence || !deps.talkStream) return;
+      await emitTalkSentences(deps.talkStream, full, deps.onTalkSentence);
+    });
+    raw = {
+      response: streamed.text,
+      usage: streamed.usage ?? undefined,
+      ...(streamed.toolCalls.length
+        ? { choices: [{ message: { content: streamed.text, tool_calls: streamed.toolCalls } }] }
+        : {}),
+    };
+  }
   const text = extractModelText(raw);
   const calls = allowTools ? collectToolCalls(raw, text) : [];
   const promptBits = [system, question, ...toolNotes].join("\n");
@@ -908,7 +946,7 @@ function logAgentTurn(payload: Record<string, unknown>): void {
  */
 export function routeKnowledgeLookup(question: string): ParsedToolCall | null {
   const text = question.replace(/\s+/g, " ").trim();
-  if (text.length < 8 || isSmallTalk(text)) return null;
+  if (text.length < 8 || isSmallTalk(text) || isSimpleQuestion(text)) return null;
   const factual =
     /\?\s*$/.test(text) ||
     /^(who|what|when|where|which|why|how|is|are|was|were|did|does|do|can|tell me|explain|define)\b/i.test(text);
@@ -1025,6 +1063,7 @@ export function toolFitsQuestion(call: ParsedToolCall, question: string): boolea
   const args = (call.args || {}) as Record<string, unknown>;
   const series = String(args.series ?? args.model_id ?? args.starter ?? "").toLowerCase();
   if (series === "near-earth" && !/\b(near-?earth|asteroids?|neos?)\b/i.test(question)) return false;
+  if (isKnowledgeTool(call.name) && isSimpleQuestion(question)) return false;
   if (call.name === "fetch_live_data") {
     const kind = String(args.kind ?? "").toLowerCase();
     if (kind === "moon" || kind === "space" || kind === "solar") return SPACE_DATA_ASK.test(question);
@@ -1076,6 +1115,7 @@ export async function runAgentTurn(
   };
   const smallTalk = isSmallTalk(clean);
   const allowTools = !smallTalk && !deps.noTools;
+  if (deps.talkTurn && deps.onTalkSentence && !deps.talkStream) deps.talkStream = createTalkStreamState();
   const plan = allowTools ? planRequest(clean) : { steps: [clean], deliverables: [], multiStep: false };
   const multiStep = allowTools && plan.multiStep;
   const host: HostId = deps.host ?? "henad";
@@ -1509,7 +1549,7 @@ export async function runAgentTurn(
     if (!multiStep) {
       // The short tool-picking budget includes hidden reasoning, so a long answer
       // (a list, a how-to) can be cut off. Ask once more with the full answer budget.
-      if (prose && lastStepTruncated && !longAnswerUsed && !toolResults.length) {
+      if (prose && lastStepTruncated && !longAnswerUsed && !toolResults.length && !deps.talkTurn) {
         longAnswerUsed = true;
         truncatedProse = prose;
         pendingExtra = LONG_ANSWER_NOTE;
@@ -1603,6 +1643,8 @@ export async function runAgentTurn(
   if (answer) answer = trimDanglingFragment(answer, lastStepTruncated);
   if (answer) answer = stripSpeakerLabel(answer, host === "cohost" ? undefined : "henad");
   if (answer) answer = enforceFirstPerson(answer, host);
+  if (answer && isSimpleQuestion(clean) && !deps.forceSearch) answer = stripSimpleCitations(answer);
+  if (answer && deps.talkTurn) answer = trimTalkTurn(answer);
   // Drop any lines the model wrote under the other host's label (see hostTurn.ts).
   if (answer) answer = ownTurnOnly(answer, host);
   if (isDegenerateAnswer(answer) && !(deps.noTools && !answer)) {
@@ -1620,7 +1662,7 @@ export async function runAgentTurn(
       safetyCategory = verdict.category;
     }
   }
-  const sources = safetyCategory ? [] : collectSources(toolResults);
+  const sources = safetyCategory || (isSimpleQuestion(clean) && !deps.forceSearch) ? [] : collectSources(toolResults);
 
   // Honest reporting: name any requested step that never happened.
   const missingAtEnd = multiStep
@@ -1683,8 +1725,11 @@ export async function runAgentTurn(
     ...(loraUsed ? { lora: loraName } : {}),
   });
 
+  const finalAnswer = answer || (deps.noTools ? "" : "I could not produce an answer right now.");
+  if (finalAnswer) await finishTalkStream(deps, finalAnswer);
+
   return {
-    text: answer || (deps.noTools ? "" : "I could not produce an answer right now."),
+    text: finalAnswer,
     modelId,
     neurons: totalNeurons,
     toolsUsed: [...new Set(toolsUsed)],
@@ -1700,4 +1745,12 @@ export async function runAgentTurn(
     ...(safetyCategory ? { safety: safetyCategory } : {}),
     ...(loraUsed ? { lora: true } : {}),
   };
+}
+
+async function finishTalkStream(deps: AgentLoopDeps, answer: string): Promise<void> {
+  if (!deps.talkTurn || !deps.onTalkSentence || !answer || looksLikeToolJson(answer)) return;
+  const state = deps.talkStream ?? createTalkStreamState();
+  deps.talkStream = state;
+  await emitTalkSentences(state, answer, deps.onTalkSentence);
+  if (state.emitted === 0) await deps.onTalkSentence(answer);
 }

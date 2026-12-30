@@ -39,6 +39,7 @@ import {
   withTalkModel,
   COHOST_TALK_MAX_TOKENS,
   COHOST_TALK_NOTE,
+  HENAD_TALK_MAX_TOKENS,
   HENAD_TALK_NOTE,
   resolveCohostModels,
   talkModelFor,
@@ -533,13 +534,17 @@ async function answerAgentChat(
   const pace: Pace = replyMode === "expert" ? "think" : routePace(clean);
   const turnStarted = mark();
   const timing = { prep_ms: 0, model_ms: 0, tools_ms: 0 };
+  let emitTalkSentence: ((host: HostId, sentence: string) => Promise<void>) | null = null;
   const cohostModels = resolveCohostModels(env);
   const modelsFor = (host: HostId, chat?: { primary: string; fallback: string }): { primary: string; fallback: string } => {
     // Guests stay on the lite lane for every host, whatever the caller picked.
     const base = isGuest && !identity.signedIn ? resolveLiteModelsFor(host, env) : (chat ?? (host === "cohost" ? cohostModels : models));
     // Fast Talk-mode model per host (set in wrangler.jsonc vars). The host's
     // own chat model is the fallback, or its backup when it is the same model.
-    const talkModel = pace === "quick" && replyMode !== "expert" ? talkModelFor(host, env) : null;
+    const talkModel =
+      talkTurn || (pace === "quick" && replyMode !== "expert")
+        ? talkModelFor(host, env)
+        : null;
     return withTalkModel(base, talkModel);
   };
   // Fast / Expert pace shortens or lengthens the reply. The host picker still
@@ -555,7 +560,7 @@ async function answerAgentChat(
     chat?: { primary: string; fallback: string },
     maxAnswerTokens?: number,
     noTools = false,
-    opts: { isolated?: boolean; history?: HistoryMessage[] } = {},
+    opts: { isolated?: boolean; history?: HistoryMessage[]; onTalkSentence?: (sentence: string) => void | Promise<void> } = {},
   ): Promise<AgentTurnResult> => {
     if (dualLab) {
       const note = [labSystemNote(dualLab, host), labEvidence].filter(Boolean).join("\n\n");
@@ -569,6 +574,7 @@ async function answerAgentChat(
     }
     if (talkTurn && host === "henad") {
       extraSystem = extraSystem ? `${extraSystem}\n\n${HENAD_TALK_NOTE}` : HENAD_TALK_NOTE;
+      maxAnswerTokens = Math.min(maxAnswerTokens ?? HENAD_TALK_MAX_TOKENS, HENAD_TALK_MAX_TOKENS);
     }
     if (talkTurn && mode === "unhinged") {
       extraSystem = extraSystem ? `${extraSystem}\n\n${UNHINGED_HOST_ROAST_SHORT}` : UNHINGED_HOST_ROAST_SHORT;
@@ -599,6 +605,12 @@ async function answerAgentChat(
       maxModelSteps: fastMode ? 3 : undefined,
       maxToolCalls: fastMode ? 2 : undefined,
       noTools,
+      talkTurn,
+      ...(opts.onTalkSentence
+        ? { onTalkSentence: opts.onTalkSentence }
+        : emitTalkSentence
+          ? { onTalkSentence: (sentence: string) => emitTalkSentence!(host, sentence) }
+          : {}),
       // Voice adapter for plain chat (signed-in, standard turns only; never
       // guests, labs, Talk mode or a caller-picked model).
       lora:
@@ -962,6 +974,64 @@ async function answerAgentChat(
         });
       }
     }
+  }
+
+  if (talkTurn && streamReply) {
+    // NDJSON Talk stream: complete sentences go out as soon as the model
+    // finishes them, so the client can start TTS before the full reply.
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    const encoder = new TextEncoder();
+    const send = (value: unknown) => writer.write(encoder.encode(`${JSON.stringify(value)}\n`));
+    const work = (async () => {
+      try {
+        await send({
+          stage: "start",
+          thread_id: activeThreadId,
+          memory_scope: memoryScopeLabel,
+          pace,
+        });
+        emitTalkSentence = async (host, sentence) => {
+          await send({ stage: "sentence", host_id: host, host: hostName(host), voice: hostVoice(host), text: sentence });
+        };
+        let answers: HostAnswer[];
+        if (effectiveHostChoice === "both") {
+          answers = await runBoth(
+            (answer) => send(shape(answer)),
+            (value) => send(value),
+          );
+        } else {
+          const host: HostId = hostChoice === "cohost" ? "cohost" : "henad";
+          const one: HostAnswer = { host, result: await runFor(host), stage: "single" };
+          logAnswer(one);
+          await persist(one);
+          answers = [one];
+          await send(shape(one));
+        }
+        await send({
+          stage: "done",
+          thread_id: activeThreadId,
+          voice_resting: answers.some((answer) => answer.result.voiceResting),
+          timing,
+          pace,
+        });
+      } catch {
+        await send({
+          stage: "error",
+          text: "I could not reach the language model right now. Please try again in a moment.",
+        }).catch(() => undefined);
+      } finally {
+        emitTalkSentence = null;
+        await writer.close().catch(() => undefined);
+      }
+    })();
+    waitUntil?.(work);
+    return new Response(readable, {
+      headers: {
+        "Content-Type": "application/x-ndjson; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
   }
 
   if (effectiveHostChoice === "both" && streamReply) {

@@ -80,6 +80,12 @@ def test_talk_mode_speaks_only_the_final_answer() -> None:
     assert "await speakTalkTurn(answerText)" in section
     assert "await handleQuestion(question)" in section
     assert "One moment — checking…" not in section
+    # Streamed Talk starts TTS on the first complete sentence and keeps barge-in.
+    assert "async function consumeTalkStream" in source
+    assert "payload.stream = true" in source
+    assert 'entry.stage === "sentence"' in source
+    assert "function bargeInTalk" in section
+    assert "stopTalkAudio();" in section
 
 
 def test_unhinged_mode_wiring_is_unchanged_by_talk_fixes() -> None:
