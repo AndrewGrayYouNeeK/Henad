@@ -1778,13 +1778,15 @@ async function askLive(question, options) {
   const history = chatHistoryPayload();
   if (history.length) payload.history = history;
   if (currentThreadId) payload.thread_id = currentThreadId;
+  const talking = payload.talk === true;
   // Dual Thinking (Collaborative / Debate) rides on Both mode; Talk stays on the relay.
   if (payload.host === "both" && !payload.talk && window.henadDual) {
     const dualFields = window.henadDual.payload ? window.henadDual.payload() : null;
     if (dualFields) Object.assign(payload, dualFields);
   }
-  if (payload.host === "both" && window.ReadableStream && window.TextDecoder) {
+  if ((payload.host === "both" || talking) && window.ReadableStream && window.TextDecoder) {
     // Both hosts stream in: her opener first, then Henad, then her note.
+    // Talk also streams a single host so TTS can start on the first sentence.
     payload.stream = true;
     try {
       const response = await fetch("/agent/chat", {
@@ -1804,7 +1806,9 @@ async function askLive(question, options) {
           return { text: data.text || data.error || "You've used your 3 free messages.", guestLimited: true };
         }
       }
-      if (response.ok && type.includes("ndjson") && response.body) return await consumeDuoStream(response);
+      if (response.ok && type.includes("ndjson") && response.body) {
+        return talking && payload.host !== "both" ? await consumeTalkStream(response) : await consumeDuoStream(response);
+      }
       if (response.ok) {
         // Reminders, images and similar asks still come back as plain JSON.
         const data = await response.json();
@@ -2445,6 +2449,7 @@ async function consumeDuoStream(response) {
   let anyText = "";
   let failed = "";
   let dualView = null;
+  const spokenHosts = new Set();
   const handle = async (line) => {
     let entry;
     try {
@@ -2467,6 +2472,13 @@ async function consumeDuoStream(response) {
       playThinkingClip(entry.host_id === "cohost" ? "cohost" : "henad");
       return;
     }
+    if (entry.stage === "sentence" && typeof entry.text === "string" && entry.text.trim()) {
+      const hostId = entry.host_id === "cohost" ? "cohost" : "henad";
+      if (removePendingReply) removePendingReply();
+      playlist.push(entry.text, hostVoiceKey(hostId));
+      spokenHosts.add(hostId);
+      return;
+    }
     if (typeof entry.stage === "string" && entry.stage.startsWith("dual_")) {
       // Dual Thinking: each host turn is spoken as it lands (Henad™ in Henad's voice, Nous in hers),
       // through the same Talk playlist and voice caps. Synthesis is queued only when short.
@@ -2487,7 +2499,7 @@ async function consumeDuoStream(response) {
     if (!reply || !reply.text) return;
     const hostId = entry.host_id === "cohost" ? "cohost" : "henad";
     if (removePendingReply) removePendingReply();
-    if (playlist) playlist.push(reply.text, hostVoiceKey(hostId));
+    if (playlist && !spokenHosts.has(hostId)) playlist.push(reply.text, hostVoiceKey(hostId));
     if (hostId === "henad") mainText = reply.text;
     anyText = anyText || reply.text;
     if (window.henadOrbView && window.henadOrbView.setSentiment) window.henadOrbView.setSentiment(reply.text);
@@ -2529,6 +2541,90 @@ async function consumeDuoStream(response) {
   if (currentThreadId) void refreshRemoteChatHistory();
   clearNotice();
   return { streamed: true, text: mainText || anyText, spoken: playlist ? playlist.done : null };
+}
+
+/** Single-host Talk stream: speak each complete sentence as it arrives. */
+async function consumeTalkStream(response) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const playlist = createTalkPlaylist();
+  if (talk.active && talk.state === "listening") setTalkState("thinking");
+  let buffer = "";
+  let text = "";
+  let failed = "";
+  let spokeSentences = false;
+  let replyMessage = null;
+  const showText = (value) => {
+    const clean = String(value || "").trim();
+    if (!clean) return;
+    if (removePendingReply) removePendingReply();
+    if (!replyMessage) replyMessage = addReply(clean);
+    else {
+      const bubble = replyMessage.querySelector(".bubble");
+      if (bubble) bubble.textContent = clean;
+      replyMessage.dataset.speech = clean;
+    }
+  };
+  const handle = async (line) => {
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (!entry || typeof entry !== "object") return;
+    if (typeof entry.thread_id === "string" && entry.thread_id.trim()) currentThreadId = entry.thread_id.trim();
+    if (entry.stage === "error") {
+      failed = typeof entry.text === "string" ? entry.text : ASK_UNAVAILABLE;
+      return;
+    }
+    if (entry.stage === "done" || entry.stage === "start") {
+      rememberVoiceBudget(entry);
+      if (entry.timing) console.log(JSON.stringify({ event: "client.timing", ...entry.timing, pace: entry.pace }));
+      return;
+    }
+    if (entry.stage === "sentence" && typeof entry.text === "string" && entry.text.trim()) {
+      text = text ? `${text} ${entry.text.trim()}` : entry.text.trim();
+      showText(text);
+      playlist.push(entry.text, hostVoiceKey(entry.host_id === "cohost" ? "cohost" : "henad"));
+      spokeSentences = true;
+      return;
+    }
+    const reply = normalizeAskResult(entry, "");
+    if (!reply || !reply.text) return;
+    text = reply.text;
+    showText(text);
+    if (!spokeSentences) playlist.push(reply.text, hostVoiceKey(entry.host_id === "cohost" ? "cohost" : "henad"));
+  };
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (value) buffer += decoder.decode(value, { stream: true });
+      const split = window.HenadHostTurn ? window.HenadHostTurn.splitLines(buffer) : null;
+      if (split) {
+        buffer = split.rest;
+        for (const line of split.lines) await handle(line);
+      } else {
+        let newline;
+        while ((newline = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, newline).trim();
+          buffer = buffer.slice(newline + 1);
+          if (line) await handle(line);
+        }
+      }
+      if (done) break;
+    }
+    if (buffer.trim()) await handle(buffer.trim());
+  } finally {
+    playlist.close();
+  }
+  if (!text) {
+    if (removePendingReply) removePendingReply();
+    addReply(failed || ASK_UNAVAILABLE);
+  }
+  if (currentThreadId) void refreshRemoteChatHistory();
+  clearNotice();
+  return { streamed: true, text: text || failed, spoken: playlist.done };
 }
 
 /** Reopened chat: put a saved co-host reply next to the Henad reply before it. */

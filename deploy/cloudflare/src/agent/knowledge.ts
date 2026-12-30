@@ -187,9 +187,38 @@ const ABOUT_HENAD = /\b(you|your|yourself|henad)\b/i;
  * often confidently wrong on these, so the loop searches before accepting prose.
  * Pure "why/how does X work" explanations are left to the model.
  */
+/** Simple math and other questions a person would just answer, with no lookup. */
+export function isSimpleQuestion(text: string): boolean {
+  const q = text.replace(/\s+/g, " ").trim();
+  if (!q) return false;
+  if (/\b(sources?|research|evidence|citations?|cite|study|studies|paper)\b/i.test(q)) return false;
+  if (/\b(news|today|latest|currently|tonight|this week|right now)\b/i.test(q)) return false;
+  if (/^(what(?:'s| is)\s+)?[\d\s+\-*/x×÷().=]+[?.!]*$/i.test(q)) return true;
+  if (/\b\d+\s*[+\-*/x×÷]\s*\d+\b/.test(q) && q.split(/\s+/).length <= 8) return true;
+  if (/^(hey+|hi+|hello+|thanks|thank you)\b/i.test(q) && q.split(/\s+/).length <= 8) return true;
+  // Everyday how-tos a person answers from common knowledge.
+  if (/^how long (?:do|should|does) i\b/i.test(q) && !/\b(flight|drive|trip|marathon|warranty)\b/i.test(q)) return true;
+  if (FACT_ASK.test(q) || /\bwhat(?:'s| is) the capital\b/i.test(q)) return false;
+  const words = q.split(/\s+/).filter(Boolean);
+  const properNoun = /\s[A-Z][a-z]{2,}/.test(q.slice(1));
+  // Short casual chat ("I'm bored", "what should I do this morning?") stays plain.
+  if (words.length <= 12 && !properNoun) return true;
+  return false;
+}
+
+/** Drop inline citations from a simple-question answer. Research answers keep theirs. */
+export function stripSimpleCitations(text: string): string {
+  return String(text || "")
+    .replace(/\s*\(\[[^\]]+\]\((https?:\/\/[^)]+)\)\)/g, "")
+    .replace(/\s*\[[^\]]+\]\((https?:\/\/[^)]+)\)/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([.!?])/g, "$1")
+    .trim();
+}
+
 export function needsFactLookup(text: string): boolean {
   const q = text.replace(/\s+/g, " ").trim();
-  if (q.length < 10 || ABOUT_HENAD.test(q)) return false;
+  if (q.length < 10 || ABOUT_HENAD.test(q) || isSimpleQuestion(q)) return false;
   if (FACT_ASK.test(q)) return true;
   // A proper noun after the first word plus a question shape ("Tell me about the Voynich manuscript").
   const properNoun = /\s[A-Z][a-z]{2,}/.test(q.slice(1));

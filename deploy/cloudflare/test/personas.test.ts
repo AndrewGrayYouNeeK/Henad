@@ -31,7 +31,9 @@ describe("Nous dark humor", () => {
   });
 
   it("reaches Talk, opener, follow-up and tool voice in short form, and Synthesis in neutral form", () => {
-    expect(COHOST_TALK_NOTE).toContain("never over 45");
+    expect(COHOST_TALK_NOTE).toContain("40 to 60 words");
+    expect(COHOST_TALK_NOTE).toMatch(/contractions/i);
+    expect(COHOST_TALK_NOTE).toMatch(/Leave room for Henad or the listener/i);
     expect(COHOST_TALK_NOTE).toMatch(/dark and deadpan/i);
     expect(cohostOpenerBrief()).toMatch(/dark and deadpan/i);
     expect(cohostBrief("Paris is the capital.")).toMatch(/dark and deadpan/i);
@@ -53,7 +55,10 @@ describe("Henad smooth persona", () => {
     expect(agentSystemPrompt("normal", true, undefined, "henad")).toContain("laid-back, open-minded, and always smooth");
     expect(dualSystemPrompt("henad")).toMatch(/laid-back and smooth/i);
     expect(HENAD_TALK_NOTE).toMatch(/laid-back, open-minded and smooth/i);
-    expect(HENAD_TALK_NOTE).toContain("under 45 words");
+    expect(HENAD_TALK_NOTE).toContain("40 to 60 words");
+    expect(HENAD_TALK_NOTE).toMatch(/contractions/i);
+    expect(HENAD_TALK_NOTE).toMatch(/Leave room for Nous or the listener/i);
+    expect(HENAD_TALK_NOTE).toMatch(/no lists, markdown, citations/i);
     expect(NORMAL_TOOL_VOICE).toMatch(/laid-back, smooth/i);
   });
 
