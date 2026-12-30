@@ -106,6 +106,11 @@ def test_app_wires_overlapping_playback_with_sequential_fallback() -> None:
     assert "soundBlobCache" in app  # little clips fetched once per session
     # The old one-clip-at-a-time path stays as the fallback.
     assert "speakTalkSegment(item.text" in app
+    assert "debateStreamStillLive" in app
+    assert "abortDuoStream" in app
+    html = _read("index.html")
+    assert "conversation.js?v=debate-8" in html
+    assert "app.js?v=orbs-19" in html
 
 
 def test_karaoke_marks_the_cut_off_point_visibly() -> None:

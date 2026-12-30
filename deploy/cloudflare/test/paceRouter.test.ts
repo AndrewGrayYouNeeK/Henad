@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 
 import { routePace, SHORT_ANSWER_NOTE } from "../src/agent/paceRouter";
 import {
+  MAX_DEBATE_TURNS,
   conversationFollowBrief,
   conversationHosts,
   conversationOpenerBrief,
+  looksLikeAgreement,
   parseConversationReply,
 } from "../src/agent/conversationMode";
 
@@ -43,18 +45,38 @@ describe("short answer note", () => {
 });
 
 describe("conversational turns", () => {
-  it("alternates Henad then Nous for four turns", () => {
-    expect(conversationHosts("henad")).toEqual(["henad", "cohost", "henad", "cohost"]);
+  it("alternates Henad then Nous up to the debate cap", () => {
+    expect(MAX_DEBATE_TURNS).toBe(8);
+    expect(conversationHosts("henad")).toEqual([
+      "henad",
+      "cohost",
+      "henad",
+      "cohost",
+      "henad",
+      "cohost",
+      "henad",
+      "cohost",
+    ]);
     expect(conversationOpenerBrief()).toMatch(/one or two/i);
     expect(conversationFollowBrief("cohost", [{ host: "henad", text: "Pay the loan." }])).toContain("Pay the loan.");
     expect(conversationFollowBrief("cohost", [{ host: "henad", text: "Pay the loan." }])).toContain("Henad said:");
+    expect(conversationFollowBrief("cohost", [{ host: "henad", text: "Pay the loan." }])).toMatch(/deadpan/i);
+    expect(conversationFollowBrief("henad", [{ host: "cohost", text: "Keep a cushion." }])).toMatch(/bold and funny/i);
     expect(conversationFollowBrief("cohost", [{ host: "cohost", text: "Keep a cushion." }])).toContain("You said:");
     expect(conversationFollowBrief("henad", [{ host: "henad", text: "Pay the loan." }])).not.toContain("Henad:");
-    expect(parseConversationReply("[SKIP] nothing to add")).toEqual({ skip: true, text: "" });
+    expect(parseConversationReply("[SKIP] nothing to add")).toEqual({ skip: true, agree: false, text: "" });
     expect(parseConversationReply("Yeah, and keep a cushion.")).toEqual({
       skip: false,
+      agree: false,
       text: "Yeah, and keep a cushion.",
     });
+    expect(parseConversationReply("[AGREE] You're right.")).toEqual({
+      skip: false,
+      agree: true,
+      text: "You're right.",
+    });
+    expect(looksLikeAgreement("You're right.")).toBe(true);
+    expect(looksLikeAgreement("You're right, but keep a cushion.")).toBe(false);
   });
 });
 

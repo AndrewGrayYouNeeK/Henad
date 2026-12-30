@@ -147,7 +147,7 @@ describe("/agent/chat reply_mode", () => {
     expect(hosts[1]!.host_id).toBe("cohost");
     expect(hosts[1]!.text).toContain("cushion");
     expect(hosts.length).toBeGreaterThanOrEqual(2);
-    expect(hosts.length).toBeLessThanOrEqual(4);
+    expect(hosts.length).toBeLessThanOrEqual(8);
   });
 
   it("Fast lets Nous disagree in her own short turn", async () => {

@@ -11,6 +11,7 @@ import { hostIdentityInstruction } from "../src/agent/hosts";
 import { runAgentTurn } from "../src/agent/loop";
 import { sanitizeAgentAnswer } from "../src/agent/protocol";
 import { resolveSession } from "../src/auth/session";
+import { HENAD_MODEL } from "../src/agent/hosts";
 import { FALLBACK_MODEL, LITE_MODEL, resolveLiteModelsFor, runChatModel, userContent } from "../src/live/ai";
 import { handleLive } from "../src/live/handle";
 import { HENAD_SMOOTH, UNHINGED_OFF_NOTE } from "../src/live/humor";
@@ -75,7 +76,7 @@ async function ask(env: AgentEnv, body: Record<string, unknown>, ip = "203.0.113
 describe("guest and lite models stay cheap and host-specific", () => {
   it("gives Henad and Nous distinct cheap models", () => {
     expect(resolveLiteModelsFor("henad")).toEqual({
-      primary: FALLBACK_MODEL,
+      primary: HENAD_MODEL,
       fallback: "@cf/google/gemma-4-26b-a4b-it",
     });
     expect(resolveLiteModelsFor("cohost").primary).toBe(LITE_MODEL);
@@ -88,9 +89,9 @@ describe("guest and lite models stay cheap and host-specific", () => {
     const env = { AI: ai, WORKSPACES_DB: new SqliteD1(), NEURAL_FORGE: {} } as unknown as AgentEnv;
     await ask(env, { question: "hey how are you", host: "both" }, "203.0.113.41");
     const models = new Set(ai.calls.map((call) => call.model).filter((model) => !model.includes("guard") && !model.includes("bge")));
-    expect(models.has(FALLBACK_MODEL)).toBe(true);
+    expect(models.has(HENAD_MODEL)).toBe(true);
     expect(models.has(LITE_MODEL)).toBe(true);
-    expect([...models].some((model) => model.includes("qwen") || model.includes("gpt-oss"))).toBe(false);
+    expect([...models].some((model) => model.includes("qwen") || model.includes("gpt-oss") || model.includes("llama-3.1-8b"))).toBe(false);
   });
 });
 
@@ -120,7 +121,7 @@ describe("Fast and Expert respect the host picker", () => {
     expect(hosts[0]!.host_id).toBe("henad");
     expect(hosts.some((h) => h.host_id === "cohost")).toBe(true);
     expect(hosts.length).toBeGreaterThanOrEqual(2);
-    expect(hosts.length).toBeLessThanOrEqual(4);
+    expect(hosts.length).toBeLessThanOrEqual(8);
   });
 });
 

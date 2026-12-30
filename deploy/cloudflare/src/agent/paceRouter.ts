@@ -32,7 +32,7 @@ export function routePace(question: string): Pace {
 
 /** Short-answer line appended after every host prompt, including hash-locked Unhinged. */
 export const SHORT_ANSWER_NOTE =
-  "Short by default: answer in one or two sentences, only what was asked, then stop. No side topics, no lists, no follow-up offers. If they ask why, how, or to go deeper, add one more layer. Controversial, political, or conspiracy questions still get both sides fairly, kept short unless they ask for more. Honesty, safety, and every fact stay exact.";
+  "Short by default: answer in one or two sentences, only what was asked, then stop. No side topics, no lists, no follow-up offers. Simple questions such as math or everyday facts get one short sentence and no citations or source names. If they ask why, how, or to go deeper, add one more layer. Controversial, political, or conspiracy questions still get both sides fairly, kept short unless they ask for more. Research questions, current events, and asks for sources still cite sources. Honesty, safety, and every fact stay exact.";
 
 export const CONVERSATION_TURN_NOTE =
   "This is a spoken back-and-forth. One or two short sentences. Add something new or react to what was just said. If nothing is left, reply with exactly: [SKIP] nothing to add";

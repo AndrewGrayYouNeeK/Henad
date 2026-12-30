@@ -2,7 +2,7 @@
  * Henad's co-host. Two AI hosts answer every question side by side, each on a
  * different model so they genuinely think differently:
  *
- * - Henad (he/him, "HEN-add"): Qwen 3.8 27B. Big picture, logic, systems.
+ * - Henad (he/him, "HEN-add"): DeepSeek V4.1 Flash. Big picture, logic, systems.
  * - Nous (she/her): GLM-4.7 Flash (Zhipu / Z.ai), backup Gemma 4 26B (Google). Intuitive, human, creative, practical,
  *   empathetic. She adds to Henad when she has something useful, never contrarian.
  *
@@ -105,13 +105,13 @@ export function hostBackground(host: HostId): string {
 export type HostChoice = HostId | "both";
 
 /**
- * Henad's model: Qwen 3.8 27B. Production sets it through NEURAL_FORGE_AI_MODEL
- * in wrangler.jsonc. GPT-OSS 120B stays the backup.
+ * Henad's model: DeepSeek V4.1 Flash. Production sets it through
+ * NEURAL_FORGE_AI_MODEL in wrangler.jsonc. GPT-OSS 120B stays the backup.
  */
-export const HENAD_MODEL = "@cf/qwen/qwen3.8-27b";
+export const HENAD_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 /**
  * Co-host model: GLM-4.7 Flash from Zhipu (Z.ai), a fast dialogue model in a
- * different family from both of Henad's models (Qwen 3.8 27B main, GPT-OSS backup).
+ * different family from both of Henad's models (DeepSeek V4.1 Flash main, GPT-OSS backup).
  * Native tool calls work. Gemma 4 stays the opener and the backup.
  */
 export const COHOST_MODEL = "@cf/zai-org/glm-4.7-flash";
@@ -411,16 +411,20 @@ export function cohostOpenerBrief(): string {
  * conversational so the back-and-forth feels like people talking.
  */
 export const COHOST_TALK_NOTE =
-  `Talk mode: this reply is spoken out loud. Use one or two short sentences (under 35 words, never over 45), plain talk with no lists, markdown, links or emoji, like you are chatting with a friend. ${NOUS_DARK_HUMOR_SHORT} Humor only if it lands naturally; never a random joke or a joke label.` +
+  `Talk mode: this reply is spoken out loud. Answer in one or two short casual sentences, with contractions and natural spoken phrasing, about 40 to 60 words at most. No lists, markdown, citations, links, emoji, or source names. Leave room for Henad or the listener to jump in. ${NOUS_DARK_HUMOR_SHORT} Humor only if it lands naturally; never a random joke or a joke label.` +
   " React to what Henad actually said; never disagree just to disagree, and never declare a winner. No stage directions or bracketed sounds.";
 
 /** Henad's matching Talk-mode note: short spoken turns, human occasionally. */
 export const HENAD_TALK_NOTE =
-  `Talk mode: this reply is spoken out loud. Keep it to one or two short sentences (under 45 words), plain talk with no lists, markdown, links or emoji, like a real back-and-forth. ${HENAD_SMOOTH_SHORT}` +
+  `Talk mode: this reply is spoken out loud. Answer in one or two short casual sentences, with contractions and natural spoken phrasing, about 40 to 60 words at most. No lists, markdown, citations, links, emoji, or source names. Leave room for Nous or the listener to jump in. ${HENAD_SMOOTH_SHORT}` +
   " Address Nous and the listener directly; if you two disagree, say so plainly and let it stand — never declare a winner. No stage directions or bracketed sounds.";
 
+/** Output-token cap for a spoken Talk turn (about 40–60 words). */
+export const TALK_MAX_TOKENS = 96;
 /** Output-token cap for the co-host's Talk turns (about two short spoken sentences). */
-export const COHOST_TALK_MAX_TOKENS = 160;
+export const COHOST_TALK_MAX_TOKENS = TALK_MAX_TOKENS;
+/** Output-token cap for Henad's Talk turns. */
+export const HENAD_TALK_MAX_TOKENS = TALK_MAX_TOKENS;
 
 /** Output-token cap for Nous's Fast-mode follow-up (a nod or a short take). */
 export const FAST_COHOST_MAX_TOKENS = 140;

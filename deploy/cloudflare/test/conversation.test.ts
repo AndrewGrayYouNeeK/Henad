@@ -31,6 +31,7 @@ const conversation = require("../../../frontend/conversation.js") as {
     sounds: { start: number; role: string }[];
   };
   MAX_CONCURRENT: number;
+  debateStreamLive: (speechLive: boolean) => boolean;
 };
 const karaoke = require("../../../frontend/karaoke.js") as Record<string, unknown>;
 
@@ -47,6 +48,13 @@ const exchange = (seed: string) =>
     ],
     { seed },
   );
+
+describe("debate stream barge-in", () => {
+  it("stops the debate stream as soon as speech is no longer live", () => {
+    expect(conversation.debateStreamLive(true)).toBe(true);
+    expect(conversation.debateStreamLive(false)).toBe(false);
+  });
+});
 
 describe("human conversation sound library", () => {
   it("covers the full range with several variants each", () => {
