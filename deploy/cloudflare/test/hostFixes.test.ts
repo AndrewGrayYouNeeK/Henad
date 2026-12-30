@@ -120,7 +120,7 @@ describe("Fast and Expert respect the host picker", () => {
     expect(hosts[0]!.host_id).toBe("henad");
     expect(hosts.some((h) => h.host_id === "cohost")).toBe(true);
     expect(hosts.length).toBeGreaterThanOrEqual(2);
-    expect(hosts.length).toBeLessThanOrEqual(4);
+    expect(hosts.length).toBeLessThanOrEqual(8);
   });
 });
 

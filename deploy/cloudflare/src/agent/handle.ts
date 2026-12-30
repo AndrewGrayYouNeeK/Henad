@@ -52,6 +52,7 @@ import {
   conversationFollowBrief,
   conversationHosts,
   conversationOpenerBrief,
+  debateAborted,
   parseConversationReply,
 } from "./conversationMode";
 import { elapsed, logTiming, mark } from "./timing";
@@ -721,10 +722,12 @@ async function answerAgentChat(
 
   /**
    * Default conversational Both: Henad answers short, then the hosts
-   * alternate up to four short turns. Later turns add something new or
-   * react. [SKIP] ends the exchange early. First turn may use tools;
-   * later turns do not. Quick pace uses Talk models; think uses the
-   * stronger host models.
+   * debate up to MAX_DEBATE_TURNS short turns. Later turns add a new
+   * point, push back, or react. [AGREE] / a plain agreement ends the
+   * exchange after that spoken turn; [SKIP] ends it with nothing more.
+   * Barge-in (client abort) stops the debate immediately. First turn may
+   * use tools; later turns do not. Quick pace uses Talk models; think
+   * uses the stronger host models.
    */
   const runConversational = async (
     emit: (answer: HostAnswer) => Promise<void>,
@@ -744,6 +747,7 @@ async function answerAgentChat(
     }
     const hosts = conversationHosts("henad");
     for (let i = 0; i < hosts.length; i += 1) {
+      if (debateAborted(request.signal)) break;
       const host = hosts[i]!;
       const modelAt = mark();
       try {
@@ -753,11 +757,28 @@ async function answerAgentChat(
             : await runFor(host, conversationFollowBrief(host, prior), undefined, CONVERSATION_MAX_TOKENS, true);
         timing.model_ms += elapsed(modelAt);
         if (result.toolsUsed && result.toolsUsed.length) timing.tools_ms += elapsed(modelAt);
+        if (debateAborted(request.signal)) {
+          if (result.text && !result.capped && !result.safety && !result.limited) {
+            const parsed = i === 0 ? { skip: false, agree: false, text: result.text } : parseConversationReply(result.text);
+            if (!parsed.skip) {
+              prior.push({ host, text: parsed.text });
+              await push({
+                host,
+                result: { ...result, text: parsed.text },
+                stage: i === 0 ? "main" : "follow",
+                cohostMode: host === "cohost" ? "add" : undefined,
+              });
+            }
+          } else if (i === 0 && result.text) {
+            await push({ host, result, stage: "main" });
+          }
+          break;
+        }
         if (!result.text || result.capped || result.safety || result.limited) {
           if (i === 0) await push({ host, result, stage: "main" });
           break;
         }
-        const parsed = i === 0 ? { skip: false, text: result.text } : parseConversationReply(result.text);
+        const parsed = i === 0 ? { skip: false, agree: false, text: result.text } : parseConversationReply(result.text);
         if (parsed.skip) {
           logAnswer({ host, result, stage: "follow" });
           break;
@@ -769,7 +790,9 @@ async function answerAgentChat(
           stage: i === 0 ? "main" : "follow",
           cohostMode: host === "cohost" ? "add" : undefined,
         });
+        if (parsed.agree) break;
       } catch {
+        if (debateAborted(request.signal)) break;
         if (i === 0) throw new Error("first host failed");
         break;
       }
@@ -992,10 +1015,12 @@ async function answerAgentChat(
           pace,
         });
       } catch {
-        await send({
-          stage: "error",
-          text: "I could not reach the language model right now. Please try again in a moment.",
-        }).catch(() => undefined);
+        if (!debateAborted(request.signal)) {
+          await send({
+            stage: "error",
+            text: "I could not reach the language model right now. Please try again in a moment.",
+          }).catch(() => undefined);
+        }
       } finally {
         await writer.close().catch(() => undefined);
       }
