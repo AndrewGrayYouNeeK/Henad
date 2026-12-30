@@ -394,6 +394,11 @@
     };
   }
 
+  /** Keep streaming debate turns only while this reply is still the live one. */
+  function debateStreamLive(speechLive) {
+    return speechLive === true;
+  }
+
   return {
     SOUND_LIBRARY,
     SOUND_KINDS,
@@ -408,5 +413,6 @@
     buildSchedule,
     normalizeCue,
     MAX_CONCURRENT,
+    debateStreamLive,
   };
 });

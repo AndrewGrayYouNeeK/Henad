@@ -1789,11 +1789,14 @@ async function askLive(question, options) {
     // Talk also streams a single host so TTS can start on the first sentence.
     payload.stream = true;
     try {
+      abortDuoStream();
+      duoStreamAbort = new AbortController();
       const response = await fetch("/agent/chat", {
         method: "POST",
         credentials: "same-origin",
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(payload),
+        signal: duoStreamAbort.signal,
       });
       const type = response.headers.get("Content-Type") || "";
       applyGuestRemainingHeader(response);
@@ -1821,7 +1824,10 @@ async function askLive(question, options) {
         const normalized = normalizeAskResult(data, facts);
         if (normalized) return normalized;
       }
-    } catch {
+    } catch (error) {
+      if (error && error.name === "AbortError") {
+        return { text: "", streamed: true, aborted: true };
+      }
       // Fall through to the plain request below.
     }
     delete payload.stream;
@@ -2445,8 +2451,29 @@ function createTalkPlaylist() {
   };
 }
 
+/** Abort the in-flight Both/debate stream (barge-in or a new question). */
+let duoStreamAbort = null;
+function abortDuoStream() {
+  if (!duoStreamAbort) return;
+  try {
+    duoStreamAbort.abort();
+  } catch {
+    // Already aborted.
+  }
+  duoStreamAbort = null;
+}
+
+function debateStreamStillLive(mine) {
+  const live = speechIsLive(mine);
+  if (window.HenadConversation && typeof window.HenadConversation.debateStreamLive === "function") {
+    return window.HenadConversation.debateStreamLive(live);
+  }
+  return live;
+}
+
 /** Read the NDJSON "both" stream: render (and speak) each answer as it lands. */
 async function consumeDuoStream(response) {
+  const mine = talk.active ? talk.turn : speechGen;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const view = createDuoView();
@@ -2526,15 +2553,35 @@ async function consumeDuoStream(response) {
   };
   try {
     for (;;) {
+      if (!debateStreamStillLive(mine)) {
+        try {
+          await reader.cancel();
+        } catch {
+          // Stream already closed.
+        }
+        break;
+      }
       const { value, done } = await reader.read();
+      if (!debateStreamStillLive(mine)) {
+        try {
+          await reader.cancel();
+        } catch {
+          // Stream already closed.
+        }
+        break;
+      }
       if (value) buffer += decoder.decode(value, { stream: true });
       const split = window.HenadHostTurn ? window.HenadHostTurn.splitLines(buffer) : null;
       if (split) {
         buffer = split.rest;
-        for (const line of split.lines) await handle(line);
+        for (const line of split.lines) {
+          if (!debateStreamStillLive(mine)) break;
+          await handle(line);
+        }
       } else {
         let newline;
         while ((newline = buffer.indexOf("\n")) >= 0) {
+          if (!debateStreamStillLive(mine)) break;
           const line = buffer.slice(0, newline).trim();
           buffer = buffer.slice(newline + 1);
           if (line) await handle(line);
@@ -2542,10 +2589,19 @@ async function consumeDuoStream(response) {
       }
       if (done) break;
     }
-    if (buffer.trim()) await handle(buffer.trim());
+    if (debateStreamStillLive(mine) && buffer.trim()) await handle(buffer.trim());
+  } catch {
+    // Barge-in or a new question cancels the fetch; keep turns already shown.
   } finally {
     if (window.henadDualSpeak) window.henadDualSpeak = undefined;
     if (playlist) playlist.close();
+    duoStreamAbort = null;
+  }
+  const aborted = !debateStreamStillLive(mine);
+  if (aborted) {
+    if (removePendingReply) removePendingReply();
+    if (currentThreadId) void refreshRemoteChatHistory();
+    return { streamed: true, aborted: true, text: mainText || anyText, spoken: playlist ? playlist.done : null };
   }
   if (playlist) await playlist.done;
   if (window.HenadBong) await window.HenadBong.playHit();
@@ -2857,6 +2913,7 @@ let speechGen = 0;
 
 function beginReplySpeech() {
   speechGen += 1;
+  abortDuoStream();
   if (ambient) ambient.reset();
   // Retry voice each question; 401 / 402 / 429 will turn it off again if needed.
   talk.voiceOff = false;
@@ -2911,6 +2968,7 @@ async function handleQuestion(question) {
     removePendingReply = null;
     if (reply && reply.streamed) {
       // Already shown (and, in Talk, spoken) as it streamed.
+      if (reply.aborted) return reply.text || "";
       if (isGuest() && guest.remaining === 0) showGuestPrompt();
       return reply.spoken ? { spoken: reply.spoken, text: reply.text } : reply.text || "";
     }
@@ -3948,6 +4006,7 @@ function bargeInTalk() {
   stopTalkAudio();
   talk.turn += 1;
   speechGen += 1;
+  abortDuoStream();
   setTalkState("listening");
 }
 
