@@ -1812,6 +1812,7 @@ async function askLive(question, options) {
       if (response.ok) {
         // Reminders, images and similar asks still come back as plain JSON.
         const data = await response.json();
+        if (window.HenadBong) window.HenadBong.noteState(data);
         if (data && typeof data.thread_id === "string" && data.thread_id.trim()) currentThreadId = data.thread_id.trim();
         // Dual / Both JSON still has a lead `text`. Handle those shapes before
         // treating the body as a single-host reply, or Nous never gets spoken.
@@ -1835,6 +1836,7 @@ async function askLive(question, options) {
       currentThreadId = agentResult.thread_id.trim();
       void refreshRemoteChatHistory();
     }
+    if (window.HenadBong) window.HenadBong.noteState(agentResult);
     const duoOrDual = await duoOrDualFromJson(agentResult);
     if (duoOrDual) return duoOrDual;
     if (agentResult && agentResult.dual_notice && window.henadDual) {
@@ -2342,9 +2344,15 @@ async function showDuoReply(replies) {
   if (segments.some((seg) => seg.text)) {
     const mine = talk.active ? talk.turn : speechGen;
     if (talk.active && talk.state === "listening") setTalkState("thinking");
-    spoken = speakTalkTurn(segments).catch(() => {
-      if (talk.active && mine === talk.turn) startListening();
-    });
+    spoken = speakTalkTurn(segments)
+      .then(async () => {
+        if (window.HenadBong) await window.HenadBong.playHit();
+      })
+      .catch(() => {
+        if (talk.active && mine === talk.turn) startListening();
+      });
+  } else if (window.HenadBong) {
+    spoken = window.HenadBong.playHit();
   }
   segments.spoken = spoken;
   return segments;
@@ -2465,7 +2473,12 @@ async function consumeDuoStream(response) {
     }
     if (entry.stage === "done" || entry.stage === "start") {
       rememberVoiceBudget(entry);
+      if (window.HenadBong) window.HenadBong.noteState(entry);
       if (entry.timing) console.log(JSON.stringify({ event: "client.timing", ...entry.timing, pace: entry.pace }));
+      return;
+    }
+    if (entry.stage === "bong_hit") {
+      if (window.HenadBong) window.HenadBong.noteState(entry);
       return;
     }
     if (entry.stage === "thinking") {
@@ -2534,6 +2547,8 @@ async function consumeDuoStream(response) {
     if (window.henadDualSpeak) window.henadDualSpeak = undefined;
     if (playlist) playlist.close();
   }
+  if (playlist) await playlist.done;
+  if (window.HenadBong) await window.HenadBong.playHit();
   if (!view.element && !(dualView && dualView.element && dualView.element.querySelector(".dt-takes, .dt-synth"))) {
     if (removePendingReply) removePendingReply();
     addReply(failed || ASK_UNAVAILABLE);
@@ -2580,7 +2595,12 @@ async function consumeTalkStream(response) {
     }
     if (entry.stage === "done" || entry.stage === "start") {
       rememberVoiceBudget(entry);
+      if (window.HenadBong) window.HenadBong.noteState(entry);
       if (entry.timing) console.log(JSON.stringify({ event: "client.timing", ...entry.timing, pace: entry.pace }));
+      return;
+    }
+    if (entry.stage === "bong_hit") {
+      if (window.HenadBong) window.HenadBong.noteState(entry);
       return;
     }
     if (entry.stage === "sentence" && typeof entry.text === "string" && entry.text.trim()) {
@@ -2592,7 +2612,8 @@ async function consumeTalkStream(response) {
     }
     const reply = normalizeAskResult(entry, "");
     if (!reply || !reply.text) return;
-    text = reply.text;
+    // A bong command streams both hosts even when Talk is on a single picker.
+    text = !spokeSentences && text && text !== reply.text ? `${text} ${reply.text}` : reply.text;
     showText(text);
     if (!spokeSentences) playlist.push(reply.text, hostVoiceKey(entry.host_id === "cohost" ? "cohost" : "henad"));
   };
@@ -2618,6 +2639,8 @@ async function consumeTalkStream(response) {
   } finally {
     playlist.close();
   }
+  await playlist.done;
+  if (window.HenadBong) await window.HenadBong.playHit();
   if (!text) {
     if (removePendingReply) removePendingReply();
     addReply(failed || ASK_UNAVAILABLE);
@@ -2929,9 +2952,13 @@ async function handleQuestion(question) {
     if (replyText && !isGuest() && (!talk.active || talk.state === "listening")) {
       const mine = talk.active ? talk.turn : speechGen;
       if (talk.active && talk.state === "listening") setTalkState("thinking");
-      speakTalkTurn(replyText).catch(() => {
-        if (talk.active && mine === talk.turn) startListening();
-      });
+      speakTalkTurn(replyText)
+        .then(async () => {
+          if (window.HenadBong) await window.HenadBong.playHit();
+        })
+        .catch(() => {
+          if (talk.active && mine === talk.turn) startListening();
+        });
     }
     return replyText;
   } catch (error) {
@@ -3766,14 +3793,20 @@ async function fetchVoiceClip(spoken, voice, unit) {
     try {
       const payload = await response.json();
       if (payload && typeof payload.audio_base64 === "string") {
-        return { blob: audioBlobFromBase64(payload.audio_base64), alignment: payload.alignment || null };
+        const raw = audioBlobFromBase64(payload.audio_base64);
+        const blob = window.HenadBong && window.HenadBong.prepareClip ? await window.HenadBong.prepareClip(raw, voice) : raw;
+        return { blob, alignment: payload.alignment || null };
       }
     } catch {
       return { status: 0 };
     }
     return { status: 0 };
   }
-  return { blob: await response.blob(), alignment: null };
+  const blob = await response.blob();
+  if (window.HenadBong && window.HenadBong.prepareClip) {
+    return { blob: await window.HenadBong.prepareClip(blob, voice), alignment: null };
+  }
+  return { blob, alignment: null };
 }
 
 /** Merge cues that arrived with the generated messages into the local plan. */
@@ -3835,7 +3868,12 @@ async function speakConversationTurn(segments, mine, unit) {
       if (got.status === 401 || got.status === 402 || got.status === 429) return "fallback";
       return "fallback";
     }
-    clips.push({ ...line, blob: got.blob, alignment: got.alignment });
+    clips.push({
+      ...line,
+      blob: got.blob,
+      alignment: got.alignment,
+      playbackRate: window.HenadBong ? window.HenadBong.playbackRateFor(line.host === "cohost" ? "female" : "gq") : 1,
+    });
   }
   if (talk.active) setTalkState("speaking");
   else setHenadMotion("talking");
@@ -4710,6 +4748,9 @@ async function speakVoiceChunkNow(text, voice, last, element, unit, turnStart = 
       return "error";
     }
   }
+  if (blob && window.HenadBong && window.HenadBong.prepareClip) {
+    blob = await window.HenadBong.prepareClip(blob, voice);
+  }
   if (!speechIsLive(mine)) return "stale";
   // The clip is ready and the previous host has finished: this is the gap where a room sound may play.
   if (turnStart) {
@@ -4724,6 +4765,13 @@ async function speakVoiceChunkNow(text, voice, last, element, unit, turnStart = 
   audio.src = objectUrl;
   audio.playbackRate = TALK_PLAYBACK_RATE;
   audio.defaultPlaybackRate = TALK_PLAYBACK_RATE;
+  if (window.HenadBong) {
+    const highRate = window.HenadBong.playbackRateFor(voice);
+    if (highRate !== 1) {
+      audio.playbackRate = highRate;
+      audio.defaultPlaybackRate = highRate;
+    }
+  }
   // Highlight from fetch-time on; the loop finds the reply card even if it
   // is still rendering, and clears when this clip ends or is stopped.
   startVoiceHighlight(audio, text, voice, alignment, element);

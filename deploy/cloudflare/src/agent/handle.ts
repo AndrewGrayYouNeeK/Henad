@@ -49,6 +49,18 @@ import {
 } from "./hosts";
 import { routePace, type Pace } from "./paceRouter";
 import {
+  beginBongHigh,
+  bongTurnNote,
+  consumeBongExchange,
+  detectBongCommand,
+  handoffLine,
+  loadBongState,
+  otherHost,
+  pickAskLine,
+  publicBongState,
+  type BongState,
+} from "./bong";
+import {
   CONVERSATION_MAX_TOKENS,
   conversationFollowBrief,
   conversationHosts,
@@ -531,6 +543,18 @@ async function answerAgentChat(
     }
   }
 
+  const bongCommand = detectBongCommand(clean, hostChoice);
+  let bongLive: BongState = {
+    highHost: null,
+    remaining: 0,
+    behavior: null,
+    lastHenad: null,
+    lastCohost: null,
+  };
+  if (!bongCommand) {
+    bongLive = await loadBongState(env.WORKSPACES_DB, identity.scope);
+  }
+
   const pace: Pace = replyMode === "expert" ? "think" : routePace(clean);
   const turnStarted = mark();
   const timing = { prep_ms: 0, model_ms: 0, tools_ms: 0 };
@@ -578,6 +602,10 @@ async function answerAgentChat(
     }
     if (talkTurn && mode === "unhinged") {
       extraSystem = extraSystem ? `${extraSystem}\n\n${UNHINGED_HOST_ROAST_SHORT}` : UNHINGED_HOST_ROAST_SHORT;
+    }
+    const highNote = bongTurnNote(host, bongLive);
+    if (highNote) {
+      extraSystem = extraSystem ? `${extraSystem}\n\n${highNote}` : highNote;
     }
     if (fastMode) {
       maxAnswerTokens = Math.min(maxAnswerTokens ?? FAST_MAX_OUTPUT_TOKENS, FAST_MAX_OUTPUT_TOKENS);
@@ -901,7 +929,7 @@ async function answerAgentChat(
   // The Dual Thinking allowance below (5 member runs a day, the guest trial and the
   // AI usage caps) still decides whether it runs; if not, the plain answer comes
   // back with a notice and is labelled Independent.
-  if (hostChoice === "both" && dualMode) {
+  if (!bongCommand && hostChoice === "both" && dualMode) {
     const allowance = await reserveDualRun({
       db: env.WORKSPACES_DB,
       owner: identity.owner || identity.ownerAccount,
@@ -977,6 +1005,85 @@ async function answerAgentChat(
     }
   }
 
+  const cannedAnswer = (host: HostId, text: string, stage: Stage): HostAnswer => ({
+    host,
+    stage,
+    result: {
+      text,
+      modelId: "",
+      neurons: 0,
+      toolsUsed: [],
+      voiceResting: false,
+      voiceMessage: null,
+    },
+  });
+
+  const finishBongTurn = async () => {
+    const spoken = publicBongState(bongLive);
+    if (bongLive.highHost && bongLive.remaining > 0) {
+      bongLive = await consumeBongExchange(env.WORKSPACES_DB!, identity.scope, bongLive);
+    }
+    return spoken;
+  };
+
+  if (bongCommand) {
+    const ask = pickAskLine(bongCommand.host);
+    const passer = otherHost(bongCommand.host);
+    const first = cannedAnswer(bongCommand.host, ask, "main");
+    const second = cannedAnswer(passer, handoffLine(), "follow");
+    logAnswer(first);
+    logAnswer(second);
+    await persist(first);
+    await persist(second);
+    const started = await beginBongHigh(env.WORKSPACES_DB!, identity.scope, bongCommand.host);
+    const bongPayload = {
+      hit: true,
+      play_sound: true,
+      high_host: started.highHost,
+      remaining: started.remaining,
+      behavior: started.behavior,
+      rasp: false,
+      playback_rate: 1,
+    };
+    const hosts = [shape(first), shape(second)];
+    if (streamReply) {
+      const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+      const writer = writable.getWriter();
+      const encoder = new TextEncoder();
+      const send = (value: unknown) => writer.write(encoder.encode(`${JSON.stringify(value)}\n`));
+      const work = (async () => {
+        try {
+          await send({ stage: "start", thread_id: activeThreadId, memory_scope: memoryScopeLabel, bong: bongPayload });
+          await send(shape(first));
+          await send(shape(second));
+          await send({ stage: "bong_hit" });
+          await send({ stage: "done", thread_id: activeThreadId, bong: bongPayload });
+        } catch {
+          await send({ stage: "error", text: "I could not reach the language model right now. Please try again in a moment." }).catch(
+            () => undefined,
+          );
+        } finally {
+          await writer.close().catch(() => undefined);
+        }
+      })();
+      waitUntil?.(work);
+      return new Response(readable, {
+        headers: {
+          "Content-Type": "application/x-ndjson; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    return json({
+      ...shape(first),
+      hosts,
+      text: ask,
+      thread_id: activeThreadId,
+      memory_scope: memoryScopeLabel,
+      bong: bongPayload,
+    });
+  }
+
   if (talkTurn && streamReply) {
     // NDJSON Talk stream: complete sentences go out as soon as the model
     // finishes them, so the client can start TTS before the full reply.
@@ -986,11 +1093,13 @@ async function answerAgentChat(
     const send = (value: unknown) => writer.write(encoder.encode(`${JSON.stringify(value)}\n`));
     const work = (async () => {
       try {
+        const bongNow = publicBongState(bongLive);
         await send({
           stage: "start",
           thread_id: activeThreadId,
           memory_scope: memoryScopeLabel,
           pace,
+          ...(bongNow ? { bong: bongNow } : {}),
         });
         emitTalkSentence = async (host, sentence) => {
           await send({ stage: "sentence", host_id: host, host: hostName(host), voice: hostVoice(host), text: sentence });
@@ -1009,12 +1118,14 @@ async function answerAgentChat(
           answers = [one];
           await send(shape(one));
         }
+        const bongSpoken = await finishBongTurn();
         await send({
           stage: "done",
           thread_id: activeThreadId,
           voice_resting: answers.some((answer) => answer.result.voiceResting),
           timing,
           pace,
+          ...(bongSpoken ? { bong: bongSpoken } : {}),
         });
       } catch {
         await send({
@@ -1043,24 +1154,28 @@ async function answerAgentChat(
     const send = (value: unknown) => writer.write(encoder.encode(`${JSON.stringify(value)}\n`));
     const work = (async () => {
       try {
+        const bongNow = publicBongState(bongLive);
         await send({
           stage: "start",
           thread_id: activeThreadId,
           memory_scope: memoryScopeLabel,
           pace,
           ...(dualLab ? { dual_lab: dualLab } : {}),
+          ...(bongNow ? { bong: bongNow } : {}),
         });
         if (dualNoticeText) await send({ stage: "dual_notice", notice: dualNoticeText });
         const answers = await runBoth(
           (answer) => send(shape(answer)),
           (value) => send(value),
         );
+        const bongSpoken = await finishBongTurn();
         await send({
           stage: "done",
           thread_id: activeThreadId,
           voice_resting: answers.some((answer) => answer.result.voiceResting),
           timing,
           pace,
+          ...(bongSpoken ? { bong: bongSpoken } : {}),
         });
       } catch {
         await send({
@@ -1115,6 +1230,8 @@ async function answerAgentChat(
       // Voice rests for the pair if either host's budget says so.
       body.voice_resting = answers.some((answer) => answer.result.voiceResting);
     }
+    const bongSpoken = await finishBongTurn();
+    if (bongSpoken) body.bong = bongSpoken;
     return json(body);
   } catch {
     return json({
