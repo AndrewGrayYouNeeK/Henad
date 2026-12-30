@@ -15,6 +15,7 @@ export type ModelStreamRead = {
   text: string;
   usage: Record<string, unknown> | null;
   toolCalls: StreamToolCall[];
+  finishReason: string | null;
 };
 
 export function isReadableStream(value: unknown): value is ReadableStream<Uint8Array> {
@@ -47,6 +48,17 @@ function mergeToolCalls(current: StreamToolCall[], incoming: StreamToolCall[]): 
   return next.filter(Boolean);
 }
 
+function finishReasonFrom(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as Record<string, unknown>;
+  const choices = record.choices;
+  if (Array.isArray(choices) && choices[0] && typeof choices[0] === "object") {
+    const reason = (choices[0] as { finish_reason?: unknown }).finish_reason;
+    if (typeof reason === "string" && reason) return reason;
+  }
+  return typeof record.finish_reason === "string" && record.finish_reason ? record.finish_reason : null;
+}
+
 function deltaFromEvent(payload: unknown): { text: string; usage: Record<string, unknown> | null; toolCalls: StreamToolCall[] } {
   if (!payload || typeof payload !== "object") return { text: "", usage: null, toolCalls: [] };
   const record = payload as Record<string, unknown>;
@@ -55,16 +67,17 @@ function deltaFromEvent(payload: unknown): { text: string; usage: Record<string,
   const choices = record.choices;
   if (Array.isArray(choices) && choices[0] && typeof choices[0] === "object") {
     const choice = choices[0] as {
-      delta?: { content?: unknown; reasoning?: unknown; tool_calls?: unknown };
-      message?: { content?: unknown; tool_calls?: unknown };
+      delta?: { content?: unknown; reasoning?: unknown; reasoning_content?: unknown; tool_calls?: unknown };
+      message?: { content?: unknown; reasoning?: unknown; tool_calls?: unknown };
       text?: unknown;
     };
     const calls = [...toolCallsFrom(choice.delta?.tool_calls), ...toolCallsFrom(choice.message?.tool_calls), ...topCalls];
+    // Hidden reasoning is never spoken or shown. Only visible content counts.
     const delta = choice.delta?.content;
     if (typeof delta === "string") return { text: delta, usage, toolCalls: calls };
     if (typeof choice.message?.content === "string") return { text: choice.message.content, usage, toolCalls: calls };
     if (typeof choice.text === "string") return { text: choice.text, usage, toolCalls: calls };
-    if (calls.length) return { text: "", usage, toolCalls: calls };
+    return { text: "", usage, toolCalls: calls };
   }
   if (typeof record.response === "string") return { text: record.response, usage, toolCalls: topCalls };
   if (typeof record.delta === "string") return { text: record.delta, usage, toolCalls: topCalls };
@@ -116,6 +129,7 @@ export async function readModelStream(
   let mode: "delta" | "replace" = "delta";
   let usage: Record<string, unknown> | null = null;
   let toolCalls: StreamToolCall[] = [];
+  let finishReason: string | null = null;
   const consume = async (line: string) => {
     const payload = parseStreamLine(line);
     if (!payload) return;
@@ -125,6 +139,8 @@ export async function readModelStream(
     mode = next.mode;
     if (next.usage) usage = next.usage;
     toolCalls = mergeToolCalls(toolCalls, next.toolCalls);
+    const reason = finishReasonFrom(payload);
+    if (reason) finishReason = reason;
     if (delta && onText && !toolCalls.length) await onText(text, delta);
   };
   try {
@@ -144,5 +160,5 @@ export async function readModelStream(
   } finally {
     reader.releaseLock();
   }
-  return { text: text.trim(), usage, toolCalls };
+  return { text: text.trim(), usage, toolCalls, finishReason };
 }

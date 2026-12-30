@@ -17,6 +17,7 @@ import {
   takeCompleteTalkSentences,
   trimTalkTurn,
 } from "../src/agent/talk";
+import { extractModelText } from "../src/live/ai";
 import { parseStreamLine, readModelStream } from "../src/live/modelStream";
 import { resolveSession } from "../src/auth/session";
 import { SqliteD1 } from "./helpers/sqliteD1";
@@ -106,13 +107,36 @@ describe("Workers AI stream reader", () => {
     expect(out.toolCalls[0]?.function?.name).toBe("fetch_live_data");
     expect(out.toolCalls[0]?.function?.arguments).toBe('{"kind":"weather"}');
   });
+
+  it("never treats hidden reasoning as spoken text and records finish_reason length", async () => {
+    const stream = sseStream([
+      'data: {"choices":[{"delta":{"reasoning":"Let me count the tokens first."}}]}\n',
+      'data: {"choices":[{"delta":{"reasoning_content":"Still thinking."},"finish_reason":null}]}\n',
+      'data: {"choices":[{"delta":{"content":""},"finish_reason":"length"}]}\n',
+      "data: [DONE]\n",
+    ]);
+    const seen: string[] = [];
+    const out = await readModelStream(stream, (full) => {
+      seen.push(full);
+    });
+    expect(seen).toEqual([]);
+    expect(out.text).toBe("");
+    expect(out.finishReason).toBe("length");
+    expect(
+      extractModelText({
+        choices: [{ finish_reason: "length", message: { content: "", reasoning: "Hidden plan." } }],
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("Talk stream route", () => {
   it("sends the first sentence before the finished Talk reply", async () => {
     member();
+    const seen: Array<{ model: string; inputs: Record<string, unknown> }> = [];
     const ai = {
       async run(model: string, inputs: Record<string, unknown>) {
+        seen.push({ model, inputs });
         if (model.includes("guard")) return { response: "safe" };
         if (inputs.stream) {
           return sseStream([
@@ -152,6 +176,98 @@ describe("Talk stream route", () => {
     const done = events.find((event) => event.stage === "single");
     expect(String(done?.text || "")).toMatch(/Yeah, four/);
     expect(String(done?.text || "").split(/\s+/).length).toBeLessThanOrEqual(60);
+    const talkCall = seen.find((call) => call.model === HENAD_MODEL && call.inputs.stream);
+    expect(talkCall?.inputs.chat_template_kwargs).toEqual({ thinking: false });
+    expect(talkCall?.inputs.reasoning_effort).toBe("none");
+  });
+
+  it("retries the fallback when DeepSeek returns empty content after finish_reason length", async () => {
+    const seen: string[] = [];
+    const result = await runAgentTurn("What is 2+2?", "normal", [], {
+      ai: {
+        run: async (model: string) => {
+          seen.push(model);
+          if (model.includes("deepseek")) {
+            return {
+              choices: [{ finish_reason: "length", message: { content: "", reasoning: "I should answer with four." } }],
+            };
+          }
+          return { response: "Yeah, four." };
+        },
+      } as never,
+      db: {
+        prepare() {
+          const ok = async () => ({ results: [{ requests: 0, neurons: 0 }], meta: { changes: 1 } });
+          return { bind: () => ({ all: ok, run: ok, first: async () => ({ requests: 0, neurons: 0 }) }), all: ok, run: ok };
+        },
+      } as never,
+      ip: "1.2.3.4",
+      owner: true,
+      safety: false,
+      talkTurn: true,
+      extraSystem: HENAD_TALK_NOTE,
+      maxAnswerTokens: TALK_MAX_TOKENS,
+      models: { primary: HENAD_MODEL, fallback: "@cf/openai/gpt-oss-120b" },
+      toolContext: {
+        question: "What is 2+2?",
+        visitor: {},
+        fetchContainer: async () => ({ status: 503, json: {} }),
+        authHeaders: {},
+        memoryScope: "ip:t",
+      } as never,
+    });
+    expect(seen.some((model) => model.includes("deepseek"))).toBe(true);
+    expect(seen.some((model) => model.includes("gpt-oss"))).toBe(true);
+    expect(result.text).toMatch(/four/i);
+    expect(result.text).not.toMatch(/Hidden|reasoning|I should answer/i);
+    expect(result.modelId).toContain("gpt-oss");
+  });
+
+  it("does not speak a reasoning-only Talk stream and falls back once", async () => {
+    member();
+    const seen: string[] = [];
+    const ai = {
+      async run(model: string, inputs: Record<string, unknown>) {
+        seen.push(model);
+        if (model.includes("guard")) return { response: "safe" };
+        if (model.includes("deepseek") && inputs.stream) {
+          return sseStream([
+            'data: {"choices":[{"delta":{"reasoning":"Working through the sum."}}]}\n',
+            'data: {"choices":[{"delta":{"content":""},"finish_reason":"length"}]}\n',
+            "data: [DONE]\n",
+          ]);
+        }
+        if (model.includes("deepseek")) {
+          return { choices: [{ finish_reason: "length", message: { content: "", reasoning: "Working through the sum." } }] };
+        }
+        return { response: "Yeah, four." };
+      },
+    };
+    const env = {
+      AI: ai,
+      WORKSPACES_DB: new SqliteD1(),
+      NEURAL_FORGE: {},
+      NEURAL_FORGE_AI_MODEL: HENAD_MODEL,
+      NEURAL_FORGE_AI_FALLBACK_MODEL: "@cf/openai/gpt-oss-120b",
+      NEURAL_FORGE_TALK_MODEL_HENAD: HENAD_MODEL,
+    } as unknown as AgentEnv;
+    const response = await handleAgent(
+      new Request("https://henad.youneek.dev/agent/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.78" },
+        body: JSON.stringify({ question: "What is 2+2?", host: "henad", talk: true, stream: true }),
+      }),
+      env,
+      { waitUntil: () => undefined },
+    );
+    const events = (await response.text())
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { stage?: string; text?: string });
+    const spoken = events.map((event) => String(event.text || "")).join(" ");
+    expect(spoken).toMatch(/four/i);
+    expect(spoken).not.toMatch(/Working through the sum|reasoning/i);
+    expect(seen.some((model) => model.includes("gpt-oss"))).toBe(true);
   });
 
   it("caps a Talk answer even when the model writes a long reply", async () => {

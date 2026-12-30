@@ -688,7 +688,8 @@ export function extractModelText(result: unknown): string | null {
     }
     const choices = record.choices;
     if (Array.isArray(choices) && choices[0] && typeof choices[0] === "object") {
-      const message = (choices[0] as { message?: { content?: unknown } }).message;
+      const message = (choices[0] as { message?: { content?: unknown; reasoning?: unknown } }).message;
+      // Never treat the hidden `reasoning` field as the user-facing answer.
       if (typeof message?.content === "string" && message.content.trim()) {
         return visibleAnswer(message.content, pieces.reasoning) || null;
       }
@@ -740,18 +741,22 @@ export function chatInputs(
     max_tokens: maxTokens,
   };
   inputs.temperature = mode === "unhinged" ? UNHINGED_TEMPERATURE : NORMAL_TEMPERATURE;
-  Object.assign(inputs, chatModelExtras(model));
-  if (replyMode === "expert" && inputs.reasoning_effort === "low") {
+  Object.assign(inputs, chatModelExtras(model, replyMode === "expert" ? "research" : "off"));
+  if (replyMode === "expert" && inputs.reasoning_effort === "low" && !model.includes("deepseek")) {
     inputs.reasoning_effort = "medium";
   }
   return inputs;
 }
 
+/** DeepSeek thinking stays off unless a deeper Expert/research answer asks for it. */
+export type DeepseekThinking = "off" | "research";
+
 /**
  * Per-model extras for chat-completions models. DeepSeek V4.1 Flash thinks by
- * default and spends the whole token budget on hidden reasoning, so turn it off.
+ * default and spends the whole token budget on hidden reasoning, so turn it off
+ * for Talk, the guest lite lane, and ordinary text chat.
  */
-export function chatModelExtras(model: string): Record<string, unknown> {
+export function chatModelExtras(model: string, thinking: DeepseekThinking = "off"): Record<string, unknown> {
   // Qwen 3.8 27B (Henad) defaults to xhigh reasoning; turn thinking off and keep it low.
   if (model.includes("qwen3.8") || model.includes("qwen3.8-27b")) {
     return {
@@ -760,7 +765,11 @@ export function chatModelExtras(model: string): Record<string, unknown> {
     };
   }
   if (model.includes("deepseek")) {
-    // DeepSeek V4.1 Flash thinks at high effort unless told not to.
+    // Live owner probes: thinking:false (~1.0s, complete replies) beat
+    // reasoning_effort none alone, and default thinking emptied 96-token Talk turns.
+    if (thinking === "research") {
+      return { reasoning_effort: "low", chat_template_kwargs: { thinking: true } };
+    }
     return { reasoning_effort: "none", chat_template_kwargs: { thinking: false } };
   }
   // GLM models can spend the token budget on hidden thinking. Keep reasoning

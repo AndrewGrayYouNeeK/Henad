@@ -87,6 +87,36 @@ describe("two hosts", () => {
       reasoning_effort: "none",
       chat_template_kwargs: { thinking: false },
     });
+    expect(chatInputs(HENAD_MODEL, "s", "q", "normal", "expert")).toMatchObject({
+      reasoning_effort: "low",
+      chat_template_kwargs: { thinking: true },
+    });
+    expect(
+      buildAgentInputs({
+        model: HENAD_MODEL,
+        system: "s",
+        question: "q",
+        history: [],
+        toolNotes: [],
+        mode: "normal",
+        allowTools: false,
+        replyMode: "expert",
+        talkTurn: true,
+      }).chat_template_kwargs,
+    ).toEqual({ thinking: false });
+    expect(
+      buildAgentInputs({
+        model: HENAD_MODEL,
+        system: "s",
+        question: "q",
+        history: [],
+        toolNotes: [],
+        mode: "normal",
+        allowTools: false,
+        replyMode: "expert",
+        liteLane: true,
+      }).chat_template_kwargs,
+    ).toEqual({ thinking: false });
     expect(chatInputs("@cf/qwen/qwen3.8-27b", "s", "q", "normal")).toMatchObject({
       reasoning_effort: "low",
       chat_template_kwargs: { enable_thinking: false, thinking: false },

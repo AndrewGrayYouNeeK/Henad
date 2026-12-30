@@ -606,6 +606,7 @@ async function answerAgentChat(
       maxToolCalls: fastMode ? 2 : undefined,
       noTools,
       talkTurn,
+      liteLane: Boolean(isGuest && !identity.signedIn),
       ...(opts.onTalkSentence
         ? { onTalkSentence: opts.onTalkSentence }
         : emitTalkSentence

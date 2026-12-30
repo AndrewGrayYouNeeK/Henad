@@ -198,6 +198,8 @@ export type AgentLoopDeps = {
   onTalkSentence?: (sentence: string) => void | Promise<void>;
   /** Mutable Talk stream bookkeeping for one turn. */
   talkStream?: TalkStreamState;
+  /** Guest chat or the daily-cap lite lane: keep DeepSeek thinking off. */
+  liteLane?: boolean;
 };
 
 const JSON_PROTOCOL =
@@ -416,6 +418,10 @@ export function buildAgentInputs(options: {
   answerBudget?: number;
   /** Fast / Expert pace; Expert asks supporting models for deeper reasoning. */
   replyMode?: ReplyMode | null;
+  /** Spoken Talk turns keep DeepSeek thinking off even in Expert. */
+  talkTurn?: boolean;
+  /** Guest / daily-cap lite lane keeps DeepSeek thinking off. */
+  liteLane?: boolean;
 }): Record<string, unknown> {
   const { model, system, question, history, toolNotes, mode, allowTools } = options;
   const prior = historyForModel(history, options.host);
@@ -457,8 +463,10 @@ export function buildAgentInputs(options: {
   };
   if (allowTools) inputs.tools = toolsForChatCompletions();
   inputs.temperature = mode === "unhinged" ? 0.9 : NORMAL_TEMPERATURE;
-  Object.assign(inputs, chatModelExtras(model));
-  if (options.replyMode === "expert" && inputs.reasoning_effort === "low") {
+  const deepseekThinking =
+    options.replyMode === "expert" && !options.talkTurn && !options.liteLane ? "research" : "off";
+  Object.assign(inputs, chatModelExtras(model, deepseekThinking));
+  if (options.replyMode === "expert" && inputs.reasoning_effort === "low" && !model.includes("deepseek")) {
     inputs.reasoning_effort = "medium";
   }
   return inputs;
@@ -590,6 +598,8 @@ async function runModelStep(
     answerBudget:
       deps.replyMode === "expert" ? 900 : deps.replyMode === "fast" ? 320 : undefined,
     replyMode: deps.replyMode ?? null,
+    talkTurn: Boolean(deps.talkTurn),
+    liteLane: Boolean(deps.liteLane),
   });
   const streamTalk = Boolean(deps.talkTurn && deps.onTalkSentence);
   if (streamTalk) inputs.stream = true;
@@ -610,9 +620,15 @@ async function runModelStep(
     raw = {
       response: streamed.text,
       usage: streamed.usage ?? undefined,
-      ...(streamed.toolCalls.length
-        ? { choices: [{ message: { content: streamed.text, tool_calls: streamed.toolCalls } }] }
-        : {}),
+      choices: [
+        {
+          finish_reason: streamed.finishReason,
+          message: {
+            content: streamed.text,
+            ...(streamed.toolCalls.length ? { tool_calls: streamed.toolCalls } : {}),
+          },
+        },
+      ],
     };
   }
   const text = extractModelText(raw);
@@ -640,7 +656,7 @@ async function runModelWithFallback(
   multiStep = false,
 ): Promise<ModelStep> {
   try {
-    return await runModelStep(
+    const primary = await runModelStep(
       deps,
       models.primary,
       system,
@@ -650,6 +666,22 @@ async function runModelWithFallback(
       mode,
       allowTools,
       multiStep,
+    );
+    if (usableModelStep(primary, Boolean(deps.talkTurn)) || models.fallback === models.primary) return primary;
+    if (deps.talkStream) {
+      deps.talkStream.hold = "";
+      deps.talkStream.emitted = 0;
+      deps.talkStream.words = 0;
+    }
+    console.error(
+      JSON.stringify({
+        message: "agent.primary_failed",
+        event: "agent.primary_failed",
+        model: models.primary,
+        error: hitTokenCap(primary.raw) ? "empty content after finish_reason length" : "empty model response",
+        status: null,
+        fallback: models.fallback,
+      }),
     );
   } catch (error) {
     if (models.fallback === models.primary) throw error;
@@ -664,18 +696,28 @@ async function runModelWithFallback(
         fallback: models.fallback,
       }),
     );
-    return runModelStep(
-      deps,
-      models.fallback,
-      system,
-      question,
-      history,
-      toolNotes,
-      mode,
-      allowTools,
-      multiStep,
-    );
   }
+  return runModelStep(
+    deps,
+    models.fallback,
+    system,
+    question,
+    history,
+    toolNotes,
+    mode,
+    allowTools,
+    multiStep,
+  );
+}
+
+/** Tool calls are usable even with empty prose. Empty or reasoning-only text is not. */
+function usableModelStep(step: ModelStep, talkTurn = false): boolean {
+  if (step.calls.length) return true;
+  const text = String(step.text || "").trim();
+  if (!text) return false;
+  // A Talk turn that hit the token cap mid-sentence is not speakable.
+  if (talkTurn && hitTokenCap(step.raw) && !/[.!?…]["'”’)\]]*$/.test(text)) return false;
+  return true;
 }
 
 /** User-facing copy for failed tools — never leak tool names or raw errors. */
@@ -1157,6 +1199,7 @@ export async function runAgentTurn(
         models.fallback = deps.liteModels?.fallback?.trim() || liteModels.fallback;
         modelId = models.primary;
         lite = true;
+        deps.liteLane = true;
       }
       if (reserved.firstLite) liteFirst = true;
     }
