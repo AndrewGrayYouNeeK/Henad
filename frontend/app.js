@@ -1537,6 +1537,26 @@ function chatMode() {
   return unhingedOn ? "unhinged" : "normal";
 }
 
+/* Owner-only Nous adult mode. Off by default; the server is the real gate. */
+let nousAdultOn = false;
+let nousAdultAge = false;
+
+function adultModeOn() {
+  return Boolean(nousAdultOn && !isNativeApp() && isVerifiedOwner());
+}
+
+function applyAdultPayload(payload) {
+  if (!adultModeOn() || !payload) return payload;
+  payload.adult = true;
+  payload.host = "cohost";
+  delete payload.dual;
+  delete payload.dual_preset;
+  delete payload.dual_rounds;
+  delete payload.dual_lab;
+  delete payload.stream;
+  return payload;
+}
+
 /* ------------------------------------------------------------ reply pace */
 
 /* Grok-style Fast / Expert switch. Fast shortens the selected host's answer;
@@ -1765,6 +1785,7 @@ async function askLive(question, options) {
   const payload = { question, mode: chatMode(), reply_mode: selectedReplyMode() };
   if (facts) payload.facts = facts;
   payload.host = selectedHost();
+  applyAdultPayload(payload);
   if (talkAskPending) {
     // Lets the server use a per-host Talk model when one is configured.
     payload.talk = true;
@@ -1775,6 +1796,7 @@ async function askLive(question, options) {
   if (window.henadFeatures && typeof window.henadFeatures.chatExtras === "function") {
     Object.assign(payload, window.henadFeatures.chatExtras());
   }
+  applyAdultPayload(payload);
   const history = chatHistoryPayload();
   if (history.length) payload.history = history;
   if (currentThreadId) payload.thread_id = currentThreadId;
@@ -1854,6 +1876,9 @@ async function askLive(question, options) {
   try {
     const livePayload = { question, mode: chatMode(), reply_mode: selectedReplyMode(), host: selectedHost() };
     if (facts) livePayload.facts = facts;
+    if (adultModeOn()) {
+      return { text: "Adult mode stays on the private Nous chat.", failed: true };
+    }
     const result = await fetchJson("/live/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -6989,8 +7014,14 @@ function renderOwnerTools() {
   const list = document.getElementById("owner-tool-list");
   if (!box || !list) return;
   list.replaceChildren();
-  if (!isVerifiedOwner() || !toolsApi.TOOL_REGISTRY) {
+  if (!isVerifiedOwner()) {
     box.hidden = true;
+    void renderAdultOwnerTools();
+    return;
+  }
+  if (!toolsApi.TOOL_REGISTRY) {
+    box.hidden = false;
+    void renderAdultOwnerTools();
     return;
   }
   box.hidden = false;
@@ -7007,6 +7038,59 @@ function renderOwnerTools() {
     });
     list.append(item);
   }
+  void renderAdultOwnerTools();
+}
+
+async function renderAdultOwnerTools() {
+  const box = document.getElementById("nous-adult-owner");
+  const toggle = document.getElementById("nous-adult-toggle");
+  const age = document.getElementById("nous-adult-age");
+  const status = document.getElementById("nous-adult-status");
+  if (!box || !toggle) return;
+  if (!isVerifiedOwner() || isNativeApp()) {
+    box.hidden = true;
+    nousAdultOn = false;
+    window.henadAdultMode = false;
+    return;
+  }
+  box.hidden = false;
+  try {
+    const result = await fetchJson("/owner/nous-adult");
+    nousAdultOn = Boolean(result && result.enabled);
+    nousAdultAge = Boolean(result && result.ageConfirmed);
+  } catch {
+    nousAdultOn = false;
+  }
+  window.henadAdultMode = adultModeOn();
+  toggle.setAttribute("aria-checked", nousAdultOn ? "true" : "false");
+  toggle.textContent = nousAdultOn ? "Adult mode on" : "Adult mode off";
+  if (age) {
+    age.checked = nousAdultAge;
+    age.disabled = nousAdultAge;
+  }
+  if (status) status.textContent = nousAdultOn ? "On for private Nous chat on the web." : "Off.";
+}
+
+async function setAdultMode(on) {
+  const age = document.getElementById("nous-adult-age");
+  const status = document.getElementById("nous-adult-status");
+  if (on && !(age && age.checked) && !nousAdultAge) {
+    if (status) status.textContent = "Confirm you are 18 or older first.";
+    return;
+  }
+  try {
+    const result = await fetchJson("/owner/nous-adult", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(on ? { enabled: true, age_confirmed: true } : { enabled: false }),
+    });
+    nousAdultOn = Boolean(result && result.enabled);
+    nousAdultAge = Boolean(result && result.ageConfirmed);
+  } catch (error) {
+    nousAdultOn = false;
+    if (status) status.textContent = (error && error.message) || "Could not update adult mode.";
+  }
+  await renderAdultOwnerTools();
 }
 
 function renderToolsMenu() {
@@ -7386,6 +7470,10 @@ if (syntheticTrain) {
 document.getElementById("unhinged-toggle").addEventListener("click", () => {
   setChatMode(chatMode() === "unhinged" ? "normal" : "unhinged");
 });
+const adultToggle = document.getElementById("nous-adult-toggle");
+if (adultToggle) {
+  adultToggle.addEventListener("click", () => void setAdultMode(!nousAdultOn));
+}
 document.getElementById("talk-toggle").addEventListener("click", onTalkClick);
 
 document.getElementById("chat-form").addEventListener("submit", (event) => {

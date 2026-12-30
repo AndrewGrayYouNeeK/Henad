@@ -11,6 +11,14 @@
   let isOwner = false;
   let probe = null;
 
+  function adultLane() {
+    return Boolean(window.henadAdultMode);
+  }
+
+  function examplesPath() {
+    return adultLane() ? "/owner/nous-adult/examples" : "/owner/training/examples";
+  }
+
   async function call(url, options) {
     const response = await fetch(url, {
       credentials: "same-origin",
@@ -127,9 +135,9 @@
         return;
       }
       save.disabled = true;
-      const result = await call("/owner/training/examples", {
+      const result = await call(examplesPath(), {
         method: "POST",
-        body: JSON.stringify({ source: "save", host, messages: turnsToMessages([[question, answer]]) }),
+        body: JSON.stringify({ source: "save", host, tags: adultLane() ? ["adult"] : undefined, messages: turnsToMessages([[question, answer]]) }),
       });
       save.disabled = false;
       if (result.ok) {
@@ -143,9 +151,9 @@
     bad.addEventListener("click", async () => {
       bad.disabled = true;
       const question = promptFor(message) || "(no question)";
-      const result = await call("/owner/training/examples", {
+      const result = await call(examplesPath(), {
         method: "POST",
-        body: JSON.stringify({ source: "bad", label: "rejected", host, messages: turnsToMessages([[question, answer]]) }),
+        body: JSON.stringify({ source: "bad", label: "rejected", host, tags: adultLane() ? ["adult"] : undefined, messages: turnsToMessages([[question, answer]]) }),
       });
       if (!result.ok) {
         bad.disabled = false;
@@ -345,7 +353,7 @@
       const payload = { messages: turnsToMessages(turns), tags: tags.value() };
       const result = opts.editId
         ? await call(`/owner/training/examples/${opts.editId}`, { method: "PUT", body: JSON.stringify(payload) })
-        : await call("/owner/training/examples", { method: "POST", body: JSON.stringify({ ...payload, source: opts.source || "manual", host, pair_id: opts.pairId || undefined }) });
+        : await call(examplesPath(), { method: "POST", body: JSON.stringify({ ...payload, source: opts.source || "manual", host, pair_id: opts.pairId || undefined, tags: adultLane() ? ["adult"] : payload.tags }) });
       save.disabled = false;
       if (!result.ok) {
         note.hidden = false;
@@ -387,6 +395,7 @@
       el("a", { class: "btn secondary btn-small", href: "/owner/training/export?label=good&host=henad", download: "examples-henad.jsonl", text: "Export Henad JSONL" }),
       el("a", { class: "btn secondary btn-small", href: "/owner/training/export?label=good&host=nous", download: "examples-nous.jsonl", text: "Export Nous JSONL" }),
       el("a", { class: "btn secondary btn-small", href: "/owner/training/export?label=rejected", download: "rejected.jsonl", text: "Export rejected" }),
+      el("a", { class: "btn secondary btn-small", href: "/owner/nous-adult/export", download: "examples-nous-adult.jsonl", text: "Export Nous adult JSONL" }),
     ]);
     body.append(counts, exportRow, filters, search, list);
     let rows = [];

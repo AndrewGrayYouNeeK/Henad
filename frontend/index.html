@@ -1685,6 +1685,18 @@
             <h3>Owner tools</h3>
             <p class="hint">Only you can see this.</p>
             <div id="owner-tool-list" class="owner-tool-list"></div>
+            <div id="nous-adult-owner" class="nous-adult-owner" hidden>
+              <h3>Nous adult mode</h3>
+              <p class="hint">Private web-only mode. Off unless you turn it on. Not available in the iPhone or Android apps.</p>
+              <label class="nous-adult-age">
+                <input id="nous-adult-age" type="checkbox" />
+                I confirm I am 18 or older.
+              </label>
+              <button id="nous-adult-toggle" class="btn secondary" type="button" role="switch" aria-checked="false">
+                Adult mode off
+              </button>
+              <p id="nous-adult-status" class="hint" role="status"></p>
+            </div>
           </div>
           <button id="sign-out-btn" class="btn secondary" type="button">
             Sign out

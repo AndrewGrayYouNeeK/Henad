@@ -11,6 +11,7 @@ import { handleChangesRoute } from "./owner/changes";
 import { handleOwnerRoute } from "./owner/usage";
 import { handleModelLabRoute } from "./owner/modelLab";
 import { handleTrainingRoute } from "./owner/training";
+import { handleAdultRoute } from "./owner/adultMode";
 
 import { BINDINGS_HOST, containerEnv } from "./containerEnv";
 import { isAllowedObjectKey } from "./objectKey";
@@ -440,6 +441,8 @@ export default {
     if (authResponse) return authResponse;
     const trainingResponse = await handleTrainingRoute(request, env);
     if (trainingResponse) return trainingResponse;
+    const adultResponse = await handleAdultRoute(request, env);
+    if (adultResponse) return adultResponse;
     const ownerResponse = await handleOwnerRoute(request, env);
     if (ownerResponse) return ownerResponse;
     const changesResponse = await handleChangesRoute(request, env);

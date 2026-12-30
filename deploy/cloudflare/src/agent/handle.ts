@@ -114,6 +114,14 @@ import {
   updateProject,
 } from "./projects";
 import {
+  adultFewShotBlock,
+  adultForbidden,
+  adultRequested,
+  looksLikeAdultRefusal,
+  requireAdultAccess,
+  resolveAdultModels,
+} from "../owner/adultMode";
+import {
   acknowledgeAlertEvent,
   createAlertRule,
   deleteAlertRule,
@@ -378,6 +386,7 @@ async function answerAgentChat(
   webSearch = false,
   dualLab: DualLab | null = null,
   investigation: InvestigationEvidence | null = null,
+  adult = false,
 ): Promise<Response> {
   const clean = question.replace(/\s+/g, " ").trim();
   if (!clean) {
@@ -390,6 +399,12 @@ async function answerAgentChat(
     });
   }
   const identity = await identityFor(request, env);
+  if (adult) {
+    hostChoice = "cohost";
+    dualMode = null;
+    dualPreset = null;
+    dualLab = null;
+  }
   if (dualLab) {
     // Labs are Independent turns: both hosts, each on their own, so the
     // side-by-side screen compares two genuinely separate answers.
@@ -437,7 +452,7 @@ async function answerAgentChat(
   // Daily caps are per account once signed in (IP only for anonymous calls).
   const ip = capKey(identity, clientIp(request));
   // Memory is per signed-in account only, and the account can turn it off.
-  const memoryOn = identity.signedIn && (await memoryEnabled(env.WORKSPACES_DB, identity.scope));
+  const memoryOn = !adult && identity.signedIn && (await memoryEnabled(env.WORKSPACES_DB, identity.scope));
   // Memory sharing controls: each host only gets the saved facts the person
   // shares with that host (default: both, which is how memory always worked).
   const userMemory: Record<HostId, string> = {
@@ -464,7 +479,7 @@ async function answerAgentChat(
 
   // Durable memory shared by both hosts loads first on every new conversation
   // (guests included); the per-user memory above keeps its own block after it.
-  const durable = await loadDurableMemory(env.WORKSPACES_DB);
+  const durable = adult ? { full: "", short: "" } : await loadDurableMemory(env.WORKSPACES_DB);
   // Everything after the per-host memory (custom instructions, project and
   // file context) is the same for both hosts.
   let memoryPrompt = "";
@@ -494,9 +509,13 @@ async function answerAgentChat(
 
   // Custom instructions and the chat's project (instructions + project files),
   // per signed-in account only. Never for guests.
-  if (identity.signedIn) {
+  if (identity.signedIn && !adult) {
     const personal = await personalContextBlock(env.WORKSPACES_DB, identity.scope, activeThreadId);
     if (personal.block) memoryPrompt = memoryPrompt + "\n\n" + personal.block;
+  }
+  if (adult) {
+    const fewShot = await adultFewShotBlock(env.WORKSPACES_DB);
+    if (fewShot) memoryPrompt = memoryPrompt ? `${memoryPrompt}\n\n${fewShot}` : fewShot;
   }
 
   const reminderAsk = fileIds.length ? null : reminderIntent(clean);
@@ -534,7 +553,9 @@ async function answerAgentChat(
   const turnStarted = mark();
   const timing = { prep_ms: 0, model_ms: 0, tools_ms: 0 };
   const cohostModels = resolveCohostModels(env);
+  const adultModels = resolveAdultModels(env);
   const modelsFor = (host: HostId, chat?: { primary: string; fallback: string }): { primary: string; fallback: string } => {
+    if (adult && host === "cohost") return { primary: adultModels.primary, fallback: adultModels.fallback };
     // Guests stay on the lite lane for every host, whatever the caller picked.
     const base = isGuest && !identity.signedIn ? resolveLiteModelsFor(host, env) : (chat ?? (host === "cohost" ? cohostModels : models));
     // Fast Talk-mode model per host (set in wrangler.jsonc vars). The host's
@@ -563,7 +584,7 @@ async function answerAgentChat(
     }
     // Talk is spoken aloud: the co-host keeps every turn to two short sentences.
     const talkCohost = talkTurn && host === "cohost";
-    if (talkCohost) {
+    if (talkCohost && !adult) {
       extraSystem = extraSystem ? `${extraSystem}\n\n${COHOST_TALK_NOTE}` : COHOST_TALK_NOTE;
       maxAnswerTokens = Math.min(maxAnswerTokens ?? COHOST_TALK_MAX_TOKENS, COHOST_TALK_MAX_TOKENS);
     }
@@ -573,7 +594,7 @@ async function answerAgentChat(
     if (talkTurn && mode === "unhinged") {
       extraSystem = extraSystem ? `${extraSystem}\n\n${UNHINGED_HOST_ROAST_SHORT}` : UNHINGED_HOST_ROAST_SHORT;
     }
-    if (fastMode) {
+    if (fastMode && !adult) {
       maxAnswerTokens = Math.min(maxAnswerTokens ?? FAST_MAX_OUTPUT_TOKENS, FAST_MAX_OUTPUT_TOKENS);
     } else if (expertMode && maxAnswerTokens === undefined) {
       maxAnswerTokens = EXPERT_AGENT_MAX_TOKENS;
@@ -599,10 +620,11 @@ async function answerAgentChat(
       maxModelSteps: fastMode ? 3 : undefined,
       maxToolCalls: fastMode ? 2 : undefined,
       noTools,
+      ...(adult && host === "cohost" ? { adultMode: true } : {}),
       // Voice adapter for plain chat (signed-in, standard turns only; never
       // guests, labs, Talk mode or a caller-picked model).
       lora:
-        !chat && !dualLab && !talkTurn && !(isGuest && !identity.signedIn)
+        !adult && !chat && !dualLab && !talkTurn && !(isGuest && !identity.signedIn)
           ? loraNameFor(host, env)
           : null,
       toolContext: {
@@ -674,6 +696,7 @@ async function answerAgentChat(
         model_id: answer.result.modelId,
         capped: Boolean(answer.result.capped),
         ...(answer.cohostMode ? { cohost_mode: answer.cohostMode } : {}),
+        ...(adult ? { adult: true } : {}),
       }),
     );
 
@@ -1015,7 +1038,18 @@ async function answerAgentChat(
       answers = await runBoth(async () => undefined);
     } else {
       const host: HostId = hostChoice === "cohost" ? "cohost" : "henad";
-      const one: HostAnswer = { host, result: await runFor(host), stage: "single" };
+      let result = await runFor(host);
+      if (adult && host === "cohost" && looksLikeAdultRefusal(result.text)) {
+        for (const model of adultModels.chain.slice(1)) {
+          const retry = await runFor(host, undefined, { primary: model, fallback: adultModels.fallback });
+          if (!looksLikeAdultRefusal(retry.text)) {
+            result = retry;
+            break;
+          }
+          result = retry;
+        }
+      }
+      const one: HostAnswer = { host, result, stage: "single" };
       logAnswer(one);
       await persist(one);
       answers = [one];
@@ -1870,6 +1904,16 @@ export async function handleAgent(
     const identity = env.WORKSPACES_DB ? await identityFor(request, env) : null;
     const isGuest = Boolean(identity && !identity.signedIn);
     const guestBox: { decision?: GuestDecision } = {};
+    const wantsAdult = adultRequested(body, url);
+    if (wantsAdult) {
+      const access = await requireAdultAccess(request, env.WORKSPACES_DB);
+      if (access instanceof Response) return access;
+      const host = hostChoiceFrom(body?.host ?? url.searchParams.get("host"));
+      const dual = presetFrom(body?.dual_preset ?? body?.dual)?.base ?? dualModeFrom(body?.dual);
+      if (host !== "cohost" || dual || labFrom(body?.dual_lab) || body?.stream === true) {
+        return adultForbidden("Adult mode is only for a private Nous chat.");
+      }
+    }
     const response = await answerAgentChat(
       request,
       env,
@@ -1880,19 +1924,20 @@ export async function handleAgent(
       ctx?.waitUntil?.bind(ctx),
       fileIdsFrom(body),
       typeof body?.tz === "string" ? body.tz : null,
-      hostChoiceFrom(body?.host ?? url.searchParams.get("host")),
+      wantsAdult ? "cohost" : hostChoiceFrom(body?.host ?? url.searchParams.get("host")),
       body?.talk === true,
-      body?.stream === true,
-      presetFrom(body?.dual_preset ?? body?.dual)?.base ?? dualModeFrom(body?.dual),
+      wantsAdult ? false : body?.stream === true,
+      wantsAdult ? null : presetFrom(body?.dual_preset ?? body?.dual)?.base ?? dualModeFrom(body?.dual),
       body?.dual_rounds ?? null,
-      presetFrom(body?.dual_preset ?? body?.dual),
+      wantsAdult ? null : presetFrom(body?.dual_preset ?? body?.dual),
       isGuest,
       guestBox,
       replyModeFrom(url, body),
       projectIdFrom(body),
       body?.web_search === true,
-      labFrom(body?.dual_lab),
+      wantsAdult ? null : labFrom(body?.dual_lab),
       investigationEvidenceFrom(body?.investigation),
+      wantsAdult,
     );
     if (!isGuest || !guestBox.decision) return response;
     const headers = new Headers(response.headers);

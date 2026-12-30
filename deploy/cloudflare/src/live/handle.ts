@@ -1,4 +1,5 @@
 import { capKey, resolveSession } from "../auth/session";
+import { adultRequested, requireAdultAccess } from "../owner/adultMode";
 import { visitorFromCf, type CfIncoming } from "./geo";
 import { answerWeather } from "./weather";
 import { answerQuote } from "./markets";
@@ -191,6 +192,11 @@ export async function handleLive(request: Request, env: LiveEnv): Promise<Respon
   }
   if (path === "/live/ask") {
     if (request.method !== "POST" && request.method !== "GET") return json({ error: "Method not allowed." }, 405);
+    if (adultRequested(body, url)) {
+      const access = await requireAdultAccess(request, env.WORKSPACES_DB);
+      if (access instanceof Response) return access;
+      return json({ error: "Adult mode is only for a private Nous chat.", detail: "Adult mode is only for a private Nous chat." }, 403);
+    }
     return answerAsk(request, env, question, modeFrom(url, body), factsFrom(url, body), replyModeFrom(url, body), hostFrom(url, body));
   }
   return json({ error: "Not found." }, 404);

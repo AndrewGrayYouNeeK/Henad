@@ -29,6 +29,12 @@
   opacity: 0.5;
 }
 
+/* App Store guideline 1.1.4: explicit sexual content stays off the native apps. */
+.native-app #nous-adult-owner,
+.native-app #nous-adult-toggle {
+  display: none !important;
+}
+
 .native-offline {
   position: fixed;
   top: max(10px, env(safe-area-inset-top, 0px));

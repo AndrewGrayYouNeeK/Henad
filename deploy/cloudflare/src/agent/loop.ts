@@ -62,6 +62,7 @@ import { checkInput, checkOutput, enforceCreatorAnswer } from "./safety";
 import { HONESTY_RULES, UNHINGED_OFF_NOTE, scrubTrainingTalk } from "../live/humor";
 import { SHORT_ANSWER_NOTE } from "./paceRouter";
 import { HENAD_UNHINGED_GILLIS_STYLE } from "../live/unhingedStyle";
+import { nousAdultSystemPrompt } from "../owner/adultMode";
 import {
   buildArtifacts,
   checklistNote,
@@ -178,6 +179,11 @@ export type AgentLoopDeps = {
    * read current-turn content back through a tool. See `dual/independent.ts`.
    */
   isolated?: boolean;
+  /**
+   * Owner-only Nous adult mode. Replaces the regular co-host prompt for this
+   * turn. Never set for Henad, Both, Dual, guests, or the native app.
+   */
+  adultMode?: boolean;
   /**
    * The host's voice adapter name (HENAD_LORA_NAME / NOUS_LORA_NAME). When set,
    * plain conversational turns try the adapter first and fall back to the
@@ -1083,7 +1089,11 @@ export async function runAgentTurn(
   const finalText = (raw: unknown) => finalAnswerText(raw, host);
   const extraSystem = deps.extraSystem?.trim() ? `\n\n${deps.extraSystem.trim()}` : "";
   const paceNote = replyModeNote(deps.replyMode ?? null);
-  const system = `${promptForModel(agentSystemPrompt(mode, allowTools, deps.memoryPrompt, host), host, models.primary)}\n\n${todayNote(deps.now)}${extraSystem}${paceNote ? `\n\n${paceNote}` : ""}`;
+  const adult = Boolean(deps.adultMode) && host === "cohost";
+  const basePrompt = adult
+    ? nousAdultSystemPrompt()
+    : agentSystemPrompt(mode, allowTools, deps.memoryPrompt, host);
+  const system = `${promptForModel(basePrompt, host, models.primary)}\n\n${todayNote(deps.now)}${extraSystem}${paceNote ? `\n\n${paceNote}` : ""}`;
   const toolNotes: string[] = [];
   const toolLog: Array<Record<string, unknown>> = [];
   const toolsUsed: string[] = [];
@@ -1193,6 +1203,7 @@ export async function runAgentTurn(
   if (
     loraName &&
     !lite &&
+    !adult &&
     mode === "normal" &&
     !deps.forceSearch &&
     !deps.noTools &&

@@ -172,6 +172,21 @@
   document.documentElement.classList.add("native-app");
   refreshStorefront();
 
+  /* Identify the native shell on every request so the Worker can refuse
+   * owner-only adult mode even if someone forges the UI. */
+  try {
+    var origFetch = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      init = init ? Object.assign({}, init) : {};
+      var headers = new Headers(init.headers || (input && typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined));
+      if (!headers.has("X-Henad-Client")) headers.set("X-Henad-Client", "native");
+      init.headers = headers;
+      return origFetch(input, init);
+    };
+  } catch (err) {
+    /* Chat still works; the server also checks User-Agent when it can. */
+  }
+
   /* ---- offline banner -------------------------------------------------- */
   var banner = null;
   function showOffline(offline) {
