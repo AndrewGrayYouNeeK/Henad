@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import secrets
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,10 +27,18 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import stripe
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect as websocket_connect
 
 from src.accounts.actor import Actor
-from src.voice.alignment import merge_alignments, parse_alignment
+from src.voice.alignment import (
+    merge_alignments,
+    merge_dialogue_alignments,
+    parse_alignment,
+    parse_dialogue_alignment,
+)
 from src.voice.config import (
+    FALLBACK_MODEL_ID,
     UNIT_CEILINGS,
     VoiceConfig,
     VoicePlan,
@@ -74,6 +83,7 @@ PLAN_USAGE_KIND = "plan"
 _ELEVENLABS_URL = (
     "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/with-timestamps"
 )
+_DIALOGUE_WS_URL = "wss://api.elevenlabs.io/v1/text-to-dialogue/stream-input"
 _OUTPUT_FORMAT = "mp3_44100_128"
 _SYNTHESIS_TIMEOUT_SECONDS = 60
 
@@ -166,26 +176,24 @@ def upstream_failure(exc: BaseException) -> str:
     return f"{type(exc).__name__}"
 
 
-def synthesize_speech_with_alignment(
-    text: str, cfg: VoiceConfig
-) -> tuple[bytes, dict[str, Any] | None]:
-    """Call text-to-speech once per chunk and keep its character timing.
+def _uses_v4_dialogue(model_id: str) -> bool:
+    """Eleven v4 Turbo is served on the Text to Dialogue WebSocket."""
+    return str(model_id or "").startswith("eleven_v4")
 
-    The with-timestamps reply carries the audio plus the start/end time of
-    every spoken character, on the same call and the same character bill —
-    no second call is made for timing. Long replies are split on sentence
-    boundaries. Each chunk is synthesized with the surrounding text and the
-    previous request ids, then joined into one MP3 so the caller still
-    receives a single clip, with the chunk timings merged onto one timeline.
-    A chunk that returns no timing makes the whole clip untimed, and the
-    page estimates word timing from the clip length instead.
-    """
-    key = api_key()
-    if key is None:
-        raise WorkspaceError(
-            503,
-            "Henad's voice is not configured. Everything on the site stays free to read.",
-        )
+
+def _unavailable(reason: str) -> WorkspaceError:
+    logger.warning("voice synthesis failed: %s", reason)
+    return WorkspaceError(
+        502,
+        "Henad's voice is temporarily unavailable. Text on the site is unaffected.",
+        upstream=reason,
+    )
+
+
+def _synthesize_http_timestamps(
+    text: str, cfg: VoiceConfig, key: str
+) -> tuple[bytes, dict[str, Any] | None]:
+    """Flash and other TTS models: HTTP with-timestamps, one call per chunk."""
     chunks = split_for_speech(text)
     if not chunks:
         raise WorkspaceError(422, "Text to speak must not be empty.")
@@ -228,13 +236,7 @@ def synthesize_speech_with_alignment(
             TimeoutError,
             OSError,
         ) as exc:
-            reason = upstream_failure(exc)
-            logger.warning("voice synthesis failed: %s", reason)
-            raise WorkspaceError(
-                502,
-                "Henad's voice is temporarily unavailable. Text on the site is unaffected.",
-                upstream=reason,
-            ) from exc
+            raise _unavailable(upstream_failure(exc)) from exc
         try:
             payload = json.loads(payload_raw.decode("utf-8"))
             encoded = payload.get("audio_base64") if isinstance(payload, dict) else None
@@ -258,6 +260,142 @@ def synthesize_speech_with_alignment(
         if isinstance(request_id, str) and request_id.strip():
             request_ids.append(request_id.strip())
     return concat_mp3(parts), merge_alignments(alignments)
+
+
+def _synthesize_v4_dialogue(
+    text: str, cfg: VoiceConfig, key: str
+) -> tuple[bytes, dict[str, Any] | None]:
+    """Eleven v4 Turbo over the Text to Dialogue WebSocket, with timestamps.
+
+    Docs place ``eleven_v4_turbo`` on this socket, not on the TTS
+    with-timestamps or TTS stream endpoints. ``sync_alignment=true`` returns
+    character timing on each audio chunk. Style, speed, and speaker boost
+    are omitted; v4 accepts stability and similarity only.
+    """
+    spoken = text.strip()
+    if not spoken:
+        raise WorkspaceError(422, "Text to speak must not be empty.")
+    query = urllib.parse.urlencode(
+        {
+            "model_id": cfg.model_id,
+            "output_format": _OUTPUT_FORMAT,
+            "sync_alignment": "true",
+            "apply_text_normalization": cfg.apply_text_normalization,
+        }
+    )
+    url = f"{_DIALOGUE_WS_URL}?{query}"
+    parts: list[bytes] = []
+    alignments: list[dict[str, Any] | None] = []
+    deadline = time.monotonic() + _SYNTHESIS_TIMEOUT_SECONDS
+    try:
+        with websocket_connect(
+            url,
+            additional_headers={"xi-api-key": key},
+            open_timeout=_SYNTHESIS_TIMEOUT_SECONDS,
+            close_timeout=5,
+        ) as socket:
+            socket.send(
+                json.dumps(
+                    {
+                        "voices": [cfg.voice_id],
+                        "voice_settings": cfg.settings.as_v4_dict(),
+                    }
+                )
+            )
+            socket.send(
+                json.dumps(
+                    {
+                        "inputs": [
+                            {
+                                "text": spoken,
+                                "voice_id": cfg.voice_id,
+                                "new_turn": False,
+                            }
+                        ],
+                        "flush": True,
+                    }
+                )
+            )
+            socket.send(json.dumps({"close_socket": True}))
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("dialogue synthesis timed out")
+                raw = socket.recv(timeout=remaining)
+                if isinstance(raw, bytes):
+                    raw = raw.decode("utf-8")
+                message = json.loads(raw)
+                if not isinstance(message, dict):
+                    raise ValueError("dialogue reply was not an object")
+                if message.get("error") or (
+                    message.get("code") and message.get("message")
+                ):
+                    code = str(message.get("error") or message.get("code") or "")
+                    safe = "".join(
+                        ch for ch in code[:60] if ch.isalnum() or ch in " _-."
+                    )
+                    raise _unavailable(f"dialogue {safe}".strip())
+                encoded = message.get("audio")
+                if isinstance(encoded, str) and encoded:
+                    parts.append(base64.b64decode(encoded, validate=True))
+                    alignments.append(
+                        parse_dialogue_alignment(message.get("alignment"))
+                    )
+                if message.get("is_final"):
+                    break
+    except WorkspaceError:
+        raise
+    except (
+        TimeoutError,
+        OSError,
+        ValueError,
+        json.JSONDecodeError,
+        WebSocketException,
+    ) as exc:
+        raise _unavailable(f"{type(exc).__name__}") from exc
+    audio = b"".join(parts)
+    if not audio:
+        raise WorkspaceError(
+            502,
+            "Henad's voice returned no audio. Text on the site is unaffected.",
+        )
+    return audio, merge_dialogue_alignments(alignments)
+
+
+def synthesize_speech_with_alignment(
+    text: str, cfg: VoiceConfig
+) -> tuple[bytes, dict[str, Any] | None]:
+    """Synthesize one reply and keep its character timing.
+
+    Eleven v4 Turbo uses the Text to Dialogue WebSocket with
+    ``sync_alignment``. Other models, including the Flash fallback, use the
+    HTTP with-timestamps endpoint. If the configured model errors, the call
+    retries once on ``eleven_flash_v2_5`` so voice never goes silent.
+    A chunk or clip that returns no timing stays untimed, and the page
+    estimates word timing from the clip length instead.
+    """
+    key = api_key()
+    if key is None:
+        raise WorkspaceError(
+            503,
+            "Henad's voice is not configured. Everything on the site stays free to read.",
+        )
+    try:
+        if _uses_v4_dialogue(cfg.model_id):
+            return _synthesize_v4_dialogue(text, cfg, key)
+        return _synthesize_http_timestamps(text, cfg, key)
+    except WorkspaceError as exc:
+        if cfg.model_id == FALLBACK_MODEL_ID or exc.status in {422, 503}:
+            raise
+        logger.warning(
+            "voice model %s failed (%s); retrying once on %s",
+            cfg.model_id,
+            exc.upstream or exc.detail,
+            FALLBACK_MODEL_ID,
+        )
+        return _synthesize_http_timestamps(
+            text, replace(cfg, model_id=FALLBACK_MODEL_ID), key
+        )
 
 
 def synthesize_speech(text: str, cfg: VoiceConfig) -> bytes:

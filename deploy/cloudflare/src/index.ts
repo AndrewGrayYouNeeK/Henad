@@ -78,6 +78,7 @@ interface Env {
   ELEVENLABS_API_KEY?: string;
   FORGE_VOICE_ID?: string;
   NEURAL_FORGE_VOICE_ID?: string;
+  NEURAL_FORGE_VOICE_MODEL_ID?: string;
   NEURAL_FORGE_AI_MODEL?: string;
   NEURAL_FORGE_AI_FALLBACK_MODEL?: string;
   NEURAL_FORGE_LITE_MODEL?: string;

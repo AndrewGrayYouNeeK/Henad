@@ -18,6 +18,11 @@ GQ_KEY = "gq"
 ALT_KEY = "female"
 
 VOICE_ID_ENV = "NEURAL_FORGE_VOICE_ID"
+MODEL_ID_ENV = "NEURAL_FORGE_VOICE_MODEL_ID"
+# Both hosts speak with Eleven v4 Turbo. Flash v2.5 is the one-shot fallback
+# if a v4 Turbo request errors, so voice never goes silent.
+DEFAULT_MODEL_ID = "eleven_v4_turbo"
+FALLBACK_MODEL_ID = "eleven_flash_v2_5"
 FREE_CHARS_ENV = "NEURAL_FORGE_VOICE_FREE_CHARS"
 ENABLED_ENV = "NEURAL_FORGE_VOICE_ENABLED"
 PLAN_CHARS_ENV = "NEURAL_FORGE_VOICE_PLAN_CHARS"
@@ -164,6 +169,17 @@ class VoiceSettings:
             "speed": self.speed,
         }
 
+    def as_v4_dict(self) -> dict[str, Any]:
+        """Eleven v4 accepts stability and similarity only.
+
+        Style, speed, and speaker boost are not v4 settings. Similarity is
+        named ``similarity`` on the Text to Dialogue API.
+        """
+        return {
+            "stability": self.stability,
+            "similarity": self.similarity_boost,
+        }
+
     def cache_token(self) -> str:
         boost = "1" if self.use_speaker_boost else "0"
         return (
@@ -179,7 +195,7 @@ class VoiceConfig:
     voice_id: str = DEFAULT_VOICE_ID
     alt_voice_id: str = DEFAULT_ALT_VOICE_ID
     alt_voice_name: str = DEFAULT_ALT_VOICE_NAME
-    model_id: str = "eleven_flash_v2_5"
+    model_id: str = DEFAULT_MODEL_ID
     free_chars: int = 5_000
     # Global ElevenLabs budget guard (characters actually sent, cached
     # replays excluded). The monthly cap grows with paying subscribers:
@@ -497,7 +513,10 @@ def load_voice_config(config: dict[str, Any] | None = None) -> VoiceConfig:
         str(section.get("alt_voice_name", DEFAULT_ALT_VOICE_NAME)).strip()
         or DEFAULT_ALT_VOICE_NAME
     )
-    model_id = str(section.get("model_id", "eleven_flash_v2_5")).strip()
+    model_id = str(section.get("model_id", DEFAULT_MODEL_ID)).strip()
+    env_model_id = os.environ.get(MODEL_ID_ENV, "").strip()
+    if env_model_id:
+        model_id = env_model_id
     normalization = str(section.get("apply_text_normalization", "on")).strip().lower()
     if normalization not in {"on", "off", "auto"}:
         raise ValueError("voice.apply_text_normalization must be on, off, or auto.")
@@ -510,7 +529,7 @@ def load_voice_config(config: dict[str, Any] | None = None) -> VoiceConfig:
         voice_id=voice_id,
         alt_voice_id=alt_voice_id,
         alt_voice_name=alt_voice_name,
-        model_id=model_id or "eleven_flash_v2_5",
+        model_id=model_id or DEFAULT_MODEL_ID,
         free_chars=free_chars,
         global_base_pool=_int_value(
             "global_base_pool", section.get("global_base_pool", 1_250_000), 0

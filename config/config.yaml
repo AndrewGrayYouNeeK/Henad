@@ -93,7 +93,7 @@ voice:
   # Out-of-allowance dog barks. On hold (Andrew, Dec 14, 2026): with false the first
   # playful reply is the skit, then voice locks. true brings back barks, then skit, then lock.
   degraded_barks: false
-  model_id: eleven_flash_v2_5
+  model_id: eleven_v4_turbo
   # Natural conversational pace for Henad and Nous: high stability + similarity,
   # no style exaggeration, speaker boost on, synthesis at the ElevenLabs default
   # 1.0, and the player stays at 1.0 so the clip is not sped up or slowed down.
