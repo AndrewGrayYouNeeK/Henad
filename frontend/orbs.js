@@ -445,11 +445,33 @@
       return rmsFromTimeDomain(timeData[key]);
     }
 
+    function stageBox() {
+      const canvasRect =
+        typeof canvas.getBoundingClientRect === "function"
+          ? canvas.getBoundingClientRect()
+          : { width: canvas.clientWidth || 0, height: canvas.clientHeight || 0 };
+      let width = canvasRect.width;
+      let height = canvasRect.height;
+      if (width < 2 || height < 2) {
+        const stage =
+          (typeof canvas.closest === "function" && canvas.closest("#orb-stage")) ||
+          canvas.parentElement;
+        if (stage && typeof stage.getBoundingClientRect === "function") {
+          const stageRect = stage.getBoundingClientRect();
+          if (width < 2) width = stageRect.width;
+          if (height < 2) height = stageRect.height;
+        }
+      }
+      return { width, height };
+    }
+
     function resize() {
-      const rect = canvas.getBoundingClientRect();
+      const box = stageBox();
       const dpr = Math.min(2, (typeof devicePixelRatio === "number" && devicePixelRatio) || 1);
-      canvas.width = Math.max(2, Math.floor(rect.width * dpr));
-      canvas.height = Math.max(2, Math.floor(rect.height * dpr));
+      const nextW = Math.max(2, Math.floor((box.width || 0) * dpr));
+      const nextH = Math.max(2, Math.floor((box.height || 0) * dpr));
+      if (canvas.width !== nextW) canvas.width = nextW;
+      if (canvas.height !== nextH) canvas.height = nextH;
     }
 
     function tick(now) {
@@ -460,15 +482,29 @@
     }
 
     resize();
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(resize);
     if (typeof addEventListener === "function") addEventListener("resize", resize);
+    let observer = null;
+    if (typeof ResizeObserver === "function") {
+      observer = new ResizeObserver(resize);
+      observer.observe(canvas);
+      const stage =
+        (typeof canvas.closest === "function" && canvas.closest("#orb-stage")) ||
+        canvas.parentElement;
+      if (stage && stage !== canvas) observer.observe(stage);
+    }
     raf = requestAnimationFrame(tick);
     return {
       sim,
       renderer,
+      resize,
       setSentiment: (text) => sim.setSentiment(text),
       stop() {
         if (raf) cancelAnimationFrame(raf);
         raf = 0;
+        if (typeof removeEventListener === "function") removeEventListener("resize", resize);
+        if (observer) observer.disconnect();
+        observer = null;
       },
     };
   }
