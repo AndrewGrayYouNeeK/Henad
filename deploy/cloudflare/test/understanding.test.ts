@@ -48,7 +48,8 @@ describe("default prompt: understanding, openness, creator", () => {
     expect(agentSystemPrompt("normal", true, undefined, "cohost")).toContain(
       "When numbers would make it clearer, use a data tool so a chart is attached.",
     );
-    expect(normal).toContain("go exactly one layer deeper");
+    expect(normal).toContain("go one layer deeper");
+    expect(normal).toContain("one or two short sentences");
     expect(normal).toContain("never dodge or refuse mainstream, controversial, political, or conspiracy topics");
     expect(normal).toContain("Andrew Gray, founder, owner and CEO of YouNeeK");
     expect(normal).toContain("web_search");

@@ -109,6 +109,13 @@ function fakeAi() {
         if (all.includes("DISAGREE_PLEASE")) return { response: "[TAKE] I'd build the cushion first, then decide." };
         return { response: "[AGREE] Yeah, Henad's got that one right." };
       }
+      if (all.includes("If you have nothing new, reply with exactly: [SKIP]")) {
+        if (all.includes("DISAGREE_PLEASE")) return { response: "I'd build the cushion first, then decide." };
+        if (all.includes("The conversation so far") && all.includes("Yeah, and keep a cash cushion.")) {
+          return { response: "[SKIP] nothing to add" };
+        }
+        return { response: "Yeah, and keep a cash cushion." };
+      }
       return { response: "Pay the loan first; it is a guaranteed return.", usage: { prompt_tokens: 100, completion_tokens: 20 } };
     },
   };
@@ -128,26 +135,29 @@ async function ask(env: AgentEnv, body: Record<string, unknown>) {
 }
 
 describe("/agent/chat reply_mode", () => {
-  it("Fast answers with Henad first, then a one-line Nous agreement", async () => {
+  it("Fast answers with Henad first, then Nous, and stops when nothing is left", async () => {
     member();
     const ai = fakeAi();
     const env = { AI: ai, WORKSPACES_DB: new SqliteD1(), NEURAL_FORGE: {} } as unknown as AgentEnv;
     const body = await ask(env, { reply_mode: "fast", host: "both" });
     expect(body.reply_mode).toBe("fast");
     const hosts = body.hosts as Array<{ host_id: string; mode?: string; text: string }>;
-    expect(hosts.map((h) => h.host_id)).toEqual(["henad", "cohost"]);
+    expect(hosts[0]!.host_id).toBe("henad");
     expect(hosts[0]!.text).toContain("Pay the loan");
-    expect(hosts[1]).toMatchObject({ mode: "add", text: "Yeah, Henad's got that one right." });
+    expect(hosts[1]!.host_id).toBe("cohost");
+    expect(hosts[1]!.text).toContain("cushion");
+    expect(hosts.length).toBeGreaterThanOrEqual(2);
+    expect(hosts.length).toBeLessThanOrEqual(4);
   });
 
-  it("Fast shows Nous's own short answer when she disagrees", async () => {
+  it("Fast lets Nous disagree in her own short turn", async () => {
     member();
     const ai = fakeAi();
     const env = { AI: ai, WORKSPACES_DB: new SqliteD1(), NEURAL_FORGE: {} } as unknown as AgentEnv;
     const body = await ask(env, { reply_mode: "fast", host: "both", question: "DISAGREE_PLEASE Should I pay off my car loan early?" });
     const hosts = body.hosts as Array<{ host_id: string; mode?: string; text: string }>;
-    expect(hosts.map((h) => h.host_id)).toEqual(["henad", "cohost"]);
-    expect(hosts[1]).toMatchObject({ mode: "take" });
+    expect(hosts[0]!.host_id).toBe("henad");
+    expect(hosts[1]!.host_id).toBe("cohost");
     expect(hosts[1]!.text).toContain("cushion");
   });
 

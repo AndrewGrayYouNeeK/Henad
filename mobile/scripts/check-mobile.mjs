@@ -53,11 +53,12 @@ check(infoPlist.includes("$(PRODUCT_MODULE_NAME).SceneDelegate"), "iOS Info.plis
 check(!infoPlist.includes("UISceneStoryboardFile"), "iOS Info.plist: omit UISceneStoryboardFile when SceneDelegate creates the window");
 check(infoPlist.includes("Henad"), "iOS Info.plist: missing Henad display name");
 const appDelegate = read("ios/App/App/AppDelegate.swift");
-check(appDelegate.includes("AVAudioSession") && appDelegate.includes(".playback"), "iOS: AppDelegate must set the .playback audio session (lock-screen voice)");
+check(appDelegate.includes("AVAudioSession") && appDelegate.includes(".playAndRecord"), "iOS: AppDelegate must set the .playAndRecord audio session (Talk mic + voice)");
+check(read("ios/App/App/MainViewController.swift").includes("mediaTypesRequiringUserActionForPlayback"), "iOS: WebView must allow audio without a tap");
 check(appDelegate.includes("configurationForConnecting"), "iOS: AppDelegate must vend the UIScene configuration");
 const sceneDelegate = read("ios/App/App/SceneDelegate.swift");
 check(sceneDelegate.includes("MainViewController()"), "iOS: SceneDelegate must instantiate MainViewController");
-check(sceneDelegate.includes("configureAudioSession"), "iOS: SceneDelegate must re-assert the playback audio session");
+check(sceneDelegate.includes("configureAudioSession"), "iOS: SceneDelegate must re-assert the audio session");
 check(existsSync(join(root, "ios/App/App/Assets.xcassets/AppIcon.appiconset/Contents.json")), "iOS: AppIcon asset catalog missing");
 
 // US-only "Subscribe on the web" link: native storefront plugin is present,

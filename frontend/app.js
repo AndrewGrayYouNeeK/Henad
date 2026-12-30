@@ -486,7 +486,7 @@ function addReply(text, chartSpec, hostId = "henad") {
   message.dataset.host = host;
   const tag = document.createElement("div");
   tag.className = "host-reply-tag";
-  tag.append(hostMeter(host));
+  // Ring and diamond meters are gone; the orbs carry speaking motion.
   message.prepend(tag);
   pulseReplying(message);
   if (chartSpec) {
@@ -2194,7 +2194,7 @@ function buildHostCard(hostId, modelId) {
   const name = document.createElement("span");
   name.className = "host-name";
   name.textContent = hostLabel(hostId);
-  head.append(hostAvatar(hostId), name, hostMeter(hostId));
+  head.append(hostAvatar(hostId), name);
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   const actions = document.createElement("div");
@@ -2334,13 +2334,15 @@ async function showDuoReply(replies) {
     });
   }
   clearNotice();
+  let spoken = Promise.resolve();
   if (segments.some((seg) => seg.text)) {
     const mine = talk.active ? talk.turn : speechGen;
     if (talk.active && talk.state === "listening") setTalkState("thinking");
-    speakTalkTurn(segments).catch(() => {
+    spoken = speakTalkTurn(segments).catch(() => {
       if (talk.active && mine === talk.turn) startListening();
     });
   }
+  segments.spoken = spoken;
   return segments;
 }
 
@@ -2364,6 +2366,11 @@ function createTalkPlaylist() {
       resolve();
     }
   };
+  const prefetch = (item) => {
+    if (!item || item.clipPromise) return;
+    const spoken = speechPlainText(item.text);
+    item.clipPromise = fetchVoiceClip(spoken, item.voice, ensureUnit()).catch(() => ({ status: 0 }));
+  };
   const done = (async () => {
     for (;;) {
       if (!speechIsLive(mine)) return;
@@ -2375,14 +2382,13 @@ function createTalkPlaylist() {
         });
         continue;
       }
-      // Give a second host's line a brief moment to land so the pair can
-      // play as one overlapping conversation instead of two separate clips.
-      if (!closed && items.length === 1 && conversationPlayer) {
-        await new Promise((resolve) => window.setTimeout(resolve, 450));
-        if (!speechIsLive(mine)) return;
-      }
+      items.forEach(prefetch);
+      const first = items[0];
+      if (first && first.clipPromise) await first.clipPromise;
+      if (!speechIsLive(mine)) return;
+      // If the next line's audio is already in, play the pair with a light handoff overlap.
       if (items.length >= 2 && conversationPlayer) {
-        const batch = items.splice(0, items.length);
+        const batch = items.splice(0, Math.min(items.length, 2));
         const outcome = await speakConversationTurn(
           batch.map((queued) => ({ text: queued.text, voice: queued.voice, element: queued.element || null })),
           mine,
@@ -2391,7 +2397,6 @@ function createTalkPlaylist() {
         if (!speechIsLive(mine)) return;
         if (outcome === "conversation") continue;
         if (outcome === "stale") return;
-        // Fall back to playing the batch one clip at a time.
         let batchOutcome = "ended";
         for (const queued of batch) {
           batchOutcome = await speakTalkSegment(queued.text, queued.voice, false, queued.element || null, ensureUnit());
@@ -2405,8 +2410,6 @@ function createTalkPlaylist() {
       const item = items.shift();
       const outcome = await speakTalkSegment(item.text, item.voice, false, item.element || null, ensureUnit());
       if (!speechIsLive(mine)) return;
-      // Voice ran out (no-voice / stale) or kept failing: stop. One bad clip must not
-      // silence the rest of a Dual Thinking run, so a lone error moves on to the next turn.
       if (outcome === "error" && talk.voiceFailStreak < VOICE_FAIL_LIMIT) continue;
       if (outcome !== "ended" && outcome !== "skipped") return;
     }
@@ -2415,7 +2418,11 @@ function createTalkPlaylist() {
   return {
     setUnitKind(kind) { if (!unit && VOICE_UNIT_CEILINGS[kind]) unitKind = kind; },
     push(text, voice, element) {
-      if (typeof text === "string" && text.trim()) items.push({ text, voice, element: element || null });
+      if (typeof text === "string" && text.trim()) {
+        const item = { text, voice, element: element || null };
+        items.push(item);
+        prefetch(item);
+      }
       poke();
     },
     close() {
@@ -2453,6 +2460,11 @@ async function consumeDuoStream(response) {
     }
     if (entry.stage === "done" || entry.stage === "start") {
       rememberVoiceBudget(entry);
+      if (entry.timing) console.log(JSON.stringify({ event: "client.timing", ...entry.timing, pace: entry.pace }));
+      return;
+    }
+    if (entry.stage === "thinking") {
+      playThinkingClip(entry.host_id === "cohost" ? "cohost" : "henad");
       return;
     }
     if (typeof entry.stage === "string" && entry.stage.startsWith("dual_")) {
@@ -2478,6 +2490,7 @@ async function consumeDuoStream(response) {
     if (playlist) playlist.push(reply.text, hostVoiceKey(hostId));
     if (hostId === "henad") mainText = reply.text;
     anyText = anyText || reply.text;
+    if (window.henadOrbView && window.henadOrbView.setSentiment) window.henadOrbView.setSentiment(reply.text);
     await view.add(entry.stage, {
       ...reply,
       hostId,
@@ -2683,6 +2696,8 @@ function startVoiceMeter(hostId, card) {
 function markSpeakingHost(voice) {
   document.body.classList.toggle("talk-henad", voice === "gq");
   document.body.classList.toggle("talk-cohost", voice === "female");
+  document.body.classList.toggle("orb-henad-talking", voice === "gq");
+  document.body.classList.toggle("orb-nous-talking", voice === "female");
   const log = chatLog();
   if (!log) return;
   log.querySelectorAll(".host-card.is-talking, .host-reply.is-talking").forEach((card) => card.classList.remove("is-talking"));
@@ -2735,7 +2750,20 @@ function speechIsLive(mine) {
   return talk.active ? mine === talk.turn : mine === speechGen;
 }
 
+let firstAudioClock = 0;
+
+function markTurnAudioStart() {
+  firstAudioClock = Date.now();
+}
+
+function logFirstAudio() {
+  if (!firstAudioClock) return;
+  console.log(JSON.stringify({ event: "client.timing", first_audio_ms: Date.now() - firstAudioClock }));
+  firstAudioClock = 0;
+}
+
 async function handleQuestion(question) {
+  markTurnAudioStart();
   if (isGuest()) {
     if (guest.remaining != null && guest.remaining <= 0) {
       showGuestPrompt();
@@ -2774,10 +2802,18 @@ async function handleQuestion(question) {
       return reply.text || "";
     }
     if (Array.isArray(reply.duo) && reply.duo.length) {
-      return await showDuoReply(reply.duo);
+      const segments = await showDuoReply(reply.duo);
+      if (talk.active) {
+        return { spoken: segments.spoken || Promise.resolve(), text: segments.map((seg) => seg.text).join(" ") };
+      }
+      return segments;
     }
     if (reply.hostId === "cohost") {
-      return await showDuoReply([reply]);
+      const segments = await showDuoReply([reply]);
+      if (talk.active) {
+        return { spoken: segments.spoken || Promise.resolve(), text: segments.map((seg) => seg.text).join(" ") };
+      }
+      return segments;
     }
     const replyMessage = addReply(reply.text, reply.chart);
     showToolsUsed(replyMessage, reply.toolsUsed);
@@ -3369,8 +3405,8 @@ function setTalkPreference(value) {
 }
 
 function shouldAutoArmTalk() {
-  // Desktop stays manual. Phones default on unless the user turned Talk off.
-  return isPhoneSurface() && talkPreference() !== "off";
+  // Open like a voice app: start Talk unless the user disconnected.
+  return talkPreference() !== "off";
 }
 
 function isTalkOffControl(target) {
@@ -3480,16 +3516,19 @@ function armTalkForPhone() {
   talk.armed = true;
   setTalkState("armed");
   bindTalkAutoStart();
-  // Never open the mic on load or sign-in: only a real tap (the overlay button or a
-  // trusted pointerdown) may start Talk.
+  // Native app: try to start immediately. Safari web falls back to one tap.
+  if (isAppWrapper()) {
+    startTalkFromGesture();
+    return;
+  }
   showTalkStartOverlay();
 }
 
 // Play host clips at the synthesized pace; pitch stays put.
 const TALK_PLAYBACK_RATE = 1.0;
 
-/* One audio queue for both hosts: one clip at a time, and the mic plus speech
-   recognition are muted for as long as any host is playing (talk-queue.js). */
+/* One audio queue for both hosts. Speech recognition stays off while a host
+   talks, but the mic stays live so the user can barge in (talk-queue.js). */
 const talkAudioQueue = window.HenadTalkQueue.createAudioQueue({
   onPlaybackStart: () => setTalkMicMuted(true),
   onPlaybackEnd: () => setTalkMicMuted(false),
@@ -3683,7 +3722,7 @@ async function speakConversationTurn(segments, mine, unit) {
     element: seg.element || null,
     cue: seg.cue || null,
   }));
-  if (lines.length < 2 || !window.HenadConversation || !conversationPlayer) return "fallback";
+  if (lines.length < 1 || !window.HenadConversation || !conversationPlayer) return "fallback";
   if (!speechIsLive(mine) || talk.voiceOff || voiceLimitedNow() || (unit && degradedUnits.has(unit.id))) return "fallback";
   const plans = window.HenadConversation.planConversation(lines, {
     seed: `${mine}:${lines.map((l) => l.text).join("|")}`,
@@ -3727,6 +3766,7 @@ async function speakConversationTurn(segments, mine, unit) {
           if (event.type === "sound") {
             showHostReaction(event.by, event.skeptical ? `${event.display}…` : event.display);
           } else if (event.type === "line-start") {
+            logFirstAudio();
             markSpeakingHost(event.host === "cohost" ? "female" : "gq");
           } else if (event.type === "interrupted") {
             showHostReaction(event.by, "—");
@@ -3748,15 +3788,33 @@ async function speakConversationTurn(segments, mine, unit) {
 function setTalkMicMuted(muted) {
   const mic = talk.mic;
   if (mic) {
-    if (muted) resetTalkGate(mic);
+    // Keep the mic tracks live so the user can cut a host off mid-sentence.
     try {
-      for (const track of mic.stream.getAudioTracks()) track.enabled = !muted;
+      for (const track of mic.stream.getAudioTracks()) track.enabled = true;
     } catch {
       // Track already stopped.
+    }
+    mic.barge = Boolean(muted);
+    mic.bargeVoicedMs = 0;
+    if (muted) {
+      mic.gate = true;
+      mic.speaking = false;
+      mic.voicedMs = 0;
+      mic.preroll = [];
     }
   }
   // The built-in recognizer must not run while a host is talking.
   if (muted) abortTalkRecognition();
+}
+
+/** User speech while a host is talking: stop the host immediately. */
+function bargeInTalk() {
+  if (!talk.active || !talkAudioQueue.isPlaying()) return;
+  if (typeof talkAudioQueue.markBargeIn === "function") talkAudioQueue.markBargeIn();
+  stopTalkAudio();
+  talk.turn += 1;
+  speechGen += 1;
+  setTalkState("listening");
 }
 
 function ensureTalkPlayer() {
@@ -3926,10 +3984,28 @@ function talkChunkRms(data) {
 
 function onTalkAudio(event) {
   const mic = talk.mic;
-  if (!mic || !mic.gate || !talk.active || talkAudioQueue.isPlaying()) return;
+  if (!mic || !talk.active) return;
   const data = new Float32Array(event.inputBuffer.getChannelData(0));
   const frameMs = (data.length / mic.rate) * 1000;
   const rms = talkChunkRms(data);
+  if (talkAudioQueue.isPlaying()) {
+    mic.gate = true;
+    // Barge-in: louder and a bit longer than normal VAD so host echo does not trip it.
+    const bargeThreshold = Math.min(0.12, Math.max(0.045, (mic.floor || 0.01) * 5));
+    mic.bargeVoicedMs = rms > bargeThreshold ? (mic.bargeVoicedMs || 0) + frameMs : 0;
+    if (mic.bargeVoicedMs >= 220) {
+      bargeInTalk();
+      mic.gate = true;
+      mic.speaking = true;
+      mic.capturedAt = Date.now();
+      mic.chunks = [data];
+      mic.speechMs = frameMs;
+      mic.silentMs = 0;
+      mic.bargeVoicedMs = 0;
+    }
+    return;
+  }
+  if (!mic.gate) return;
   // Learn the room's background level in the first moments of each turn.
   if (mic.floorMs < 400 && !mic.speaking) {
     mic.floor = mic.floorMs === 0 ? rms : Math.min(mic.floor, rms);
@@ -4110,14 +4186,18 @@ async function openTalkMic() {
     // Some browsers resume on their own once audio is flowing.
   }
   const source = ctx.createMediaStreamSource(stream);
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 256;
+  analyser.smoothingTimeConstant = 0.7;
   const processor = ctx.createScriptProcessor(4096, 1, 1);
   const sink = ctx.createGain();
   sink.gain.value = 0;
   processor.onaudioprocess = onTalkAudio;
+  source.connect(analyser);
   source.connect(processor);
   processor.connect(sink);
   sink.connect(ctx.destination);
-  const mic = { ctx, stream, source, processor, sink, rate: ctx.sampleRate };
+  const mic = { ctx, stream, source, processor, sink, analyser, rate: ctx.sampleRate };
   resetTalkGate(mic);
   talk.mic = mic;
   return mic;
@@ -4147,12 +4227,21 @@ function closeTalkMic() {
 function startListening(options = {}) {
   if (!talk.active) return;
   if (talkAudioQueue.isPlaying()) {
-    // Never open the mic over a host's voice; listen once the clip ends.
+    // Keep the mic live so the user can barge in; finish listening setup after.
+    if (talk.mic) {
+      talk.mic.gate = true;
+      talk.mic.barge = true;
+    }
     talkAudioQueue.idle().then(() => startListening(options));
     return;
   }
   window.clearTimeout(talk.restartTimer);
   if (talk.mic) {
+    // A barge-in capture is already underway; do not wipe it when playback ends.
+    if (talk.mic.speaking && talk.mic.chunks && talk.mic.chunks.length) {
+      setTalkState("listening");
+      return;
+    }
     stopTalkAudio();
     abortTalkRecognition();
     setTalkState("listening");
@@ -4436,6 +4525,7 @@ async function speakVoiceChunkNow(text, voice, last, element, unit, turnStart = 
   if (talk.active) setTalkState("speaking");
   else setHenadMotion("talking");
   let response = null;
+  const ttsStarted = Date.now();
   // A flaky upstream clip gets one more try before it counts as a failure.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -4455,6 +4545,7 @@ async function speakVoiceChunkNow(text, voice, last, element, unit, turnStart = 
     if (attempt === 0) await new Promise((resolve) => window.setTimeout(resolve, VOICE_RETRY_MS));
     if (!speechIsLive(mine)) return "stale";
   }
+  console.log(JSON.stringify({ event: "client.timing", tts_ms: Date.now() - ttsStarted }));
   if (!response) {
     talk.voiceFailStreak += 1;
     tellTalkVoiceIssue(TALK_VOICE_FAILED);
@@ -4542,6 +4633,7 @@ async function speakVoiceChunkNow(text, voice, last, element, unit, turnStart = 
   startVoiceHighlight(audio, text, voice, alignment, element);
   let played;
   try {
+    logFirstAudio();
     played = await talkAudioQueue.play(() => waitForTalkPlayback(audio));
   } finally {
     clearVoiceHighlight();
@@ -8483,6 +8575,92 @@ function afterSignIn(account) {
   enterApp();
 }
 
+function playThinkingClip(hostId) {
+  const host = hostId === "cohost" ? "nous" : "henad";
+  const src = `/assets/thinking/${host}-1.wav`;
+  try {
+    const audio = new Audio(src);
+    audio.volume = 0.85;
+    const played = audio.play();
+    if (played && typeof played.catch === "function") played.catch(() => {});
+    if (window.henadOrbView && window.henadOrbView.setSentiment) {
+      window.henadOrbView.setSentiment("Hmm, let me think...");
+    }
+  } catch {
+    // A missing thinking clip must never block the answer.
+  }
+}
+
+function bindOrbStage() {
+  const canvas = document.getElementById("orb-canvas");
+  if (canvas && window.HenadOrbs && typeof window.HenadOrbs.mount === "function") {
+    window.henadOrbView = window.HenadOrbs.mount(canvas, {
+      readAmps(readAnalyser) {
+        if (window.__orbDebugAmps) return window.__orbDebugAmps;
+        const henad =
+          conversationPlayer && conversationPlayer.analyserFor
+            ? readAnalyser(conversationPlayer.analyserFor("henad"), "henad")
+            : 0;
+        const nous =
+          conversationPlayer && conversationPlayer.analyserFor
+            ? readAnalyser(conversationPlayer.analyserFor("cohost"), "nous")
+            : 0;
+        let mic = 0;
+        try {
+          if (talk.mic && talk.mic.analyser) mic = readAnalyser(talk.mic.analyser, "mic");
+        } catch {
+          mic = 0;
+        }
+        return { henad, nous, mic };
+      },
+    });
+  }
+  const stopBtn = document.getElementById("orb-stop");
+  if (stopBtn) {
+    stopBtn.addEventListener("click", () => {
+      if (conversationPlayer && conversationPlayer.stop) conversationPlayer.stop();
+      stopTalkAudio();
+    });
+  }
+  const disconnectBtn = document.getElementById("orb-disconnect");
+  if (disconnectBtn) {
+    disconnectBtn.addEventListener("click", () => {
+      disarmTalk({ persist: true });
+    });
+  }
+  const historyBtn = document.getElementById("orb-history");
+  const overlay = document.getElementById("history-overlay");
+  const slot = document.getElementById("history-log-slot");
+  const closeBtn = document.getElementById("history-close");
+  const log = document.getElementById("chat-log");
+  const stage = document.getElementById("chat-stage");
+  function openHistory() {
+    if (!overlay || !slot || !log) return;
+    slot.append(log);
+    overlay.hidden = false;
+    if (window.henadTraining && typeof window.henadTraining.decorateReply === "function") {
+      log.querySelectorAll(".message.assistant, .host-card").forEach((message) => {
+        window.henadTraining.decorateReply(message, message.dataset.replyText || "");
+      });
+    }
+  }
+  function closeHistory() {
+    if (!overlay || !stage || !log) return;
+    overlay.hidden = true;
+    stage.append(log);
+  }
+  if (historyBtn) historyBtn.addEventListener("click", openHistory);
+  if (closeBtn) closeBtn.addEventListener("click", closeHistory);
+  if (overlay) {
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) closeHistory();
+    });
+  }
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && overlay && !overlay.hidden) closeHistory();
+  });
+}
+
 function enterApp() {
   setAuthView("in");
   if (window.location.pathname === "/app") window.history.replaceState({}, "", "/");
@@ -8494,6 +8672,7 @@ function enterApp() {
   loadDefaultDemos().catch(() => {});
   refreshAccountDependents().catch(() => {});
   refreshVoiceStatus().catch(() => {});
+  bindOrbStage();
   armTalkForPhone();
   consumeLandingIntent();
 }

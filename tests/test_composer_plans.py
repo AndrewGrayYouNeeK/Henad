@@ -93,15 +93,15 @@ def test_personal_model_is_badged_switchable_and_resettable():
 def test_speaking_meter_is_per_host_and_analyser_driven():
     app = _read("app.js")
     player = _read("overlap-player.js")
-    css = _read("styles.css")
-    assert "voice-meter-${id}" in app and "voice-meter-shape" in app
+    orbs = _read("orbs.js")
+    html = _read("index.html")
     assert "createAnalyser" in player and "analyserFor" in player
     assert "createMediaElementSource" in app
-    assert "getByteTimeDomainData" in app and "getByteFrequencyData" in app
+    assert "getByteTimeDomainData" in orbs
     assert "prefersReducedMotion" in app
-    assert ".voice-meter-henad" in css and "#f0c27a" in css  # Henad amber diamond
-    assert ".voice-meter-cohost" in css and "#e8a0b8" in css  # Nous rose ring
-    assert ".is-talking .voice-meter-henad.is-synth" in css
+    assert 'id="orb-canvas"' in html
+    assert "HenadOrbs.mount" in app
+    assert "orb-disconnect" in html and "orb-history" in html
 
 
 def test_talking_shapes_always_visible_on_every_host_reply():
@@ -110,25 +110,14 @@ def test_talking_shapes_always_visible_on_every_host_reply():
     app = _read("app.js")
     css = _read("styles.css")
     html = _read("index.html")
-    # Shape box is visible at rest (no display: none) and bigger than the old 11-13px.
-    meter_rule = css.split(".voice-meter {", 1)[1].split("}", 1)[0]
-    assert "display: none" not in meter_rule
-    assert "width: 28px" in meter_rule
-    henad = css.split(".voice-meter-henad .voice-meter-shape {", 1)[1].split("}", 1)[0]
-    assert "width: 16px" in henad
-    nous = css.split(".voice-meter-cohost .voice-meter-shape {", 1)[1].split("}", 1)[0]
-    assert "width: 20px" in nous
-    # Plain single-host replies get the host's shape too, and can be marked talking.
-    add_reply = app.split("function addReply(", 1)[1].split("\nfunction ", 1)[0]
-    assert "hostMeter(host)" in add_reply and "host-reply" in add_reply
-    assert ".host-reply.is-talking" in app
-    # Lively motion while replying (is-speaking) or a clip plays without an analyser.
-    assert ".is-speaking .voice-meter-henad .voice-meter-shape" in css
-    assert ".is-speaking .voice-meter-cohost .voice-meter-dot" in css
-    assert '"is-synth"' in app and "@keyframes vm-henad-pulse" in css
-    # meterLevel(null) returns a level object so .toFixed() never crashes.
+    orbs = _read("orbs.js")
+    assert (
+        "hostMeter(host)"
+        not in app.split("function addReply(", 1)[1].split("\nfunction ", 1)[0]
+    )
+    assert "rmsFromTimeDomain" in orbs
+    assert "prefers-reduced-motion" in _read("orbs.css")
     assert re.search(r"if \(!analyser\) return \{ amp: 0, freq: 0 \};", app)
-    assert "if (!analyser) return 0;" not in app
     # Reduced motion: animations off.
     reduced = css.split("@keyframes vm-nous-orbit", 1)[1]
     assert (
@@ -136,7 +125,13 @@ def test_talking_shapes_always_visible_on_every_host_reply():
         and "animation: none !important" in reduced
     )
     # Cache-bust bumped for changed assets.
-    assert "app.js?v=guest-1" in html and "styles.css?v=shapes-1" in html
+    assert "app.js?v=orbs-15" in html and "styles.css?v=orbs-7" in html
+    assert (
+        "logo-keyed.webp" in orbs
+        and "henad-h.webp" in orbs
+        and "nous-n.webp" in orbs
+        and "swirl.webp" in orbs
+    )
 
 
 def test_train_area_is_calm_and_type_is_smaller():

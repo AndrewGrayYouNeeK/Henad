@@ -66,7 +66,7 @@
       return;
     }
     addMenuItems();
-    document.querySelectorAll("#chat-log .message.assistant, #chat-log .host-card").forEach((message) => decorate(message));
+    document.querySelectorAll("#chat-log .message.assistant, #chat-log .host-card, #history-log-slot .message.assistant, #history-log-slot .host-card").forEach((message) => decorate(message));
   }
 
   /* ------------------------------------------------------ reply buttons */

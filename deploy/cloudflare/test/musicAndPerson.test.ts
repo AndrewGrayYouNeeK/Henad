@@ -3,6 +3,7 @@ import {
   ANDREW_MUSIC_FACTS,
   cohostHistoryLine,
   cohostSystemPrompt,
+  enforceFirstPerson,
   firstPersonRule,
   henadHistoryLine,
   stripSpeakerLabel,
@@ -31,7 +32,7 @@ function expectMusicAndFirstPerson(prompt: string, host: "henad" | "cohost") {
   for (const bit of MUSIC_BITS) expect(prompt).toContain(bit);
   expect(prompt).toContain(ANDREW_MUSIC_FACTS);
   expect(prompt).toContain(firstPersonRule(host));
-  expect(prompt).toMatch(/Speak in first person about yourself: I, me, my/);
+  expect(prompt).toMatch(/speak in first person about yourself: I, me, my/i);
 }
 
 describe("music with Andrew and first-person speech", () => {
@@ -58,11 +59,20 @@ describe("music with Andrew and first-person speech", () => {
   });
 
   it("keeps history tags from teaching a host to echo its own name", () => {
-    expect(henadHistoryLine("[Nous] I would wait.")).toBe("Nous: I would wait.");
+    expect(henadHistoryLine("[Nous] I would wait.")).toBe("Nous said: I would wait.");
     expect(henadHistoryLine("[Henad] I would buy.")).toBe("I would buy.");
     expect(henadHistoryLine("Henad: I would buy.")).toBe("I would buy.");
     expect(cohostHistoryLine("[Nous] my line")).toBe("my line");
-    expect(cohostHistoryLine("Driving is cheaper.")).toBe("Henad: Driving is cheaper.");
+    expect(cohostHistoryLine("Driving is cheaper.")).toBe("Henad said: Driving is cheaper.");
+  });
+
+  it("rewrites a host talking about itself in the third person", () => {
+    expect(enforceFirstPerson("Henad thinks the rent is the constraint.", "henad")).toBe("I think the rent is the constraint.");
+    expect(enforceFirstPerson("Henad's take is wait.", "henad")).toBe("my take is wait.");
+    expect(enforceFirstPerson("Nous thinks you should wait.", "cohost")).toBe("I think you should wait.");
+    expect(enforceFirstPerson("Henad said: I would buy.", "henad")).toBe("I would buy.");
+    expect(enforceFirstPerson("Henad thinks you should wait.", "cohost")).toBe("Henad thinks you should wait.");
+    expect(sanitizeAgentAnswer("Henad thinks cash is fine.", "henad")).toBe("I think cash is fine.");
   });
 
   it("strips leaked self speaker labels from both hosts", () => {

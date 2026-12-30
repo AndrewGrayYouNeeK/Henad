@@ -120,7 +120,8 @@ def test_grok_style_shell_fits_one_screen_with_tools_in_a_drawer() -> None:
         for line in html.splitlines()
         if 'rel="stylesheet"' in line and "/assets/" in line
     ]
-    assert "/assets/layout-grok.css" in links[-1]
+    assert "/assets/orbs.css" in links[-1]
+    assert any("/assets/layout-grok.css" in line for line in links)
     # The workspace board lives in the Tools drawer, not beside the chat.
     panel = html.split('id="panel-right"', 1)[1].split("</aside>", 1)[0]
     assert 'id="workspace-board"' in panel

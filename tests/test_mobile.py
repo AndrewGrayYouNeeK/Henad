@@ -42,7 +42,7 @@ def test_ios_project_identity_team_and_audio():
     assert "$(PRODUCT_MODULE_NAME).SceneDelegate" in plist
     assert "UISceneStoryboardFile" not in plist
     delegate = read(MOBILE / "ios/App/App/AppDelegate.swift")
-    assert ".playback" in delegate  # lock-screen voice, ignores silent switch
+    assert ".playAndRecord" in delegate  # Talk mic and host voices share the session
     assert "configurationForConnecting" in delegate
     scene = read(MOBILE / "ios/App/App/SceneDelegate.swift")
     assert "MainViewController()" in scene

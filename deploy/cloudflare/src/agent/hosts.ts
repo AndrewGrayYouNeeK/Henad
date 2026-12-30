@@ -37,16 +37,63 @@ export const ANDREW_MUSIC_FACTS =
 export function firstPersonRule(host: HostId): string {
   if (host === "cohost") {
     return (
-      `Speak in first person about yourself: I, me, my. Never refer to yourself as ${CO_HOST_NAME} in the third person, ` +
+      `Always speak in first person about yourself: I, me, my. Never refer to yourself as ${CO_HOST_NAME} in the third person, ` +
       `and never prefix or repeat your own name as a speaker label such as "${CO_HOST_NAME}:". ` +
-      `You may call Henad "Henad", "he", or "him". History tags like "[${CO_HOST_NAME}]" or "Henad:" are only for reading who spoke; never copy them into your reply.`
+      `Address Henad as "you" or "Henad". History notes like "Henad said:" are only for reading who spoke; never copy them into your reply.`
     );
   }
   return (
-    `Speak in first person about yourself: I, me, my. Never refer to yourself as Henad in the third person, ` +
+    `Always speak in first person about yourself: I, me, my. Never refer to yourself as Henad in the third person, ` +
     `and never prefix or repeat your own name as a speaker label such as "Henad:". ` +
-    `You may call ${CO_HOST_NAME} "${CO_HOST_NAME}", "she", or "her". History tags like "[${CO_HOST_NAME}]" or "${CO_HOST_NAME}:" are only for reading who spoke; never copy them into your reply.`
+    `Address ${CO_HOST_NAME} as "you" or "${CO_HOST_NAME}". History notes like "${CO_HOST_NAME} said:" are only for reading who spoke; never copy them into your reply.`
   );
+}
+
+const FIRST_PERSON_VERBS: Record<string, string> = {
+  thinks: "think",
+  think: "think",
+  believes: "believe",
+  believe: "believe",
+  feels: "feel",
+  feel: "feel",
+  says: "say",
+  said: "said",
+  would: "would",
+  will: "will",
+  can: "can",
+  could: "could",
+  should: "should",
+  is: "am",
+  was: "was",
+  has: "have",
+  have: "have",
+  does: "do",
+  did: "did",
+  wants: "want",
+  want: "want",
+  knows: "know",
+  know: "know",
+  means: "mean",
+  mean: "mean",
+};
+
+/**
+ * Tiny guard after the model writes: drop a self speaker label and rewrite
+ * third-person self-reference ("Henad thinks") into first person. The other
+ * host's name is left alone so they can still talk about each other.
+ */
+export function enforceFirstPerson(text: string, host: HostId): string {
+  let value = stripSpeakerLabel(String(text || ""), host);
+  const name = host === "cohost" ? CO_HOST_NAME : String.raw`Henad(?:™)?`;
+  value = value.replace(new RegExp(String.raw`^\s*(?:${name})\s+said:\s*`, "i"), "").trim();
+  const verbs = Object.keys(FIRST_PERSON_VERBS).join("|");
+  value = value.replace(new RegExp(String.raw`\b(?:${name})\s+(${verbs})\b`, "gi"), (_, verb: string) => {
+    const mapped = FIRST_PERSON_VERBS[verb.toLowerCase()] || verb.toLowerCase();
+    return `I ${mapped}`;
+  });
+  value = value.replace(new RegExp(String.raw`\b(?:${name})'s\b`, "gi"), "my");
+  value = value.replace(new RegExp(String.raw`\b(?:${name})\s+here\b`, "gi"), "I");
+  return value.trim();
 }
 
 /** Music facts plus the first-person rule, for any host prompt. */
@@ -213,11 +260,11 @@ export function cohostSystemPrompt(): string {
     `Your name is ${n}. Never call yourself Henad. ` +
     `${hostIdentityInstruction("cohost")} ` +
     `${hostBackground("cohost")} ` +
-    "Chat history: your own earlier lines are plain; lines starting \"Henad:\" are Henad's. Build on what was said and never repeat yourself. Never start a reply with a speaker label or a tag. " +
+    "Chat history: your own earlier lines are plain; lines starting \"Henad said:\" are Henad's. Build on what was said and never repeat yourself. Never start a reply with a speaker label or a tag. Speak as I, and call Henad you or Henad. " +
     "Write every reply fresh: never reuse a stock line, and do not copy the example below word for word. " +
     "Example of the voice (style only):\n" +
     "User: is coffee good for you\n" +
-    `Assistant: For most people, yes, two or three cups is linked to living longer. But listen to your body: if it makes you jittery or wrecks your sleep, that's your answer, not the study. Coffee is a great employee and a terrible boss.\n` +
+    `Assistant: For most people, yes — two or three cups is fine. If it wrecks your sleep, that's your answer.\n` +
     `${NOUS_PRONOUN_LINE} ` +
     COHOST_HARD_LIMITS
   );
@@ -364,13 +411,13 @@ export function cohostOpenerBrief(): string {
  * conversational so the back-and-forth feels like people talking.
  */
 export const COHOST_TALK_NOTE =
-  `Talk mode: this reply is spoken out loud. Use at most two short sentences (under 35 words, never over 45), plain talk with no lists, markdown, links or emoji, like you are chatting with a friend. ${NOUS_DARK_HUMOR_SHORT} Humor only if it lands naturally; never a random joke or a joke label.` +
-  " Sound human occasionally, not every turn: a filler (\"Um, \"), a false start you correct (\"it's— well, actually...\"), a thinking pause (\"Hmm, let me think...\") or a trailing-off ending is welcome when it fits the feeling; vary it and never repeat the same one twice running. React to what Henad actually said; never disagree just to disagree, and never declare a winner. No stage directions or bracketed sounds.";
+  `Talk mode: this reply is spoken out loud. Use one or two short sentences (under 35 words, never over 45), plain talk with no lists, markdown, links or emoji, like you are chatting with a friend. ${NOUS_DARK_HUMOR_SHORT} Humor only if it lands naturally; never a random joke or a joke label.` +
+  " React to what Henad actually said; never disagree just to disagree, and never declare a winner. No stage directions or bracketed sounds.";
 
 /** Henad's matching Talk-mode note: short spoken turns, human occasionally. */
 export const HENAD_TALK_NOTE =
-  `Talk mode: this reply is spoken out loud. Keep it to a few short sentences (under 45 words), plain talk with no lists, markdown, links or emoji, like a real back-and-forth. ${HENAD_SMOOTH_SHORT}` +
-  " Sound human occasionally, not every turn: a filler (\"Well, \"), a false start you correct (\"that's— hold on, actually...\"), a thinking pause (\"Hmm, let me think...\") or trailing off is welcome when it fits; vary it and never repeat the same one twice running. Address Nous and the listener directly; if you two disagree, say so plainly and let it stand — never declare a winner. No stage directions or bracketed sounds.";
+  `Talk mode: this reply is spoken out loud. Keep it to one or two short sentences (under 45 words), plain talk with no lists, markdown, links or emoji, like a real back-and-forth. ${HENAD_SMOOTH_SHORT}` +
+  " Address Nous and the listener directly; if you two disagree, say so plainly and let it stand — never declare a winner. No stage directions or bracketed sounds.";
 
 /** Output-token cap for the co-host's Talk turns (about two short spoken sentences). */
 export const COHOST_TALK_MAX_TOKENS = 160;
@@ -434,7 +481,9 @@ export function cohostHistoryLine(content: string): string {
   if (tag.test(text)) return text.replace(tag, "");
   const named = new RegExp(String.raw`^${CO_HOST_NAME}\s*:\s*`, "i");
   if (named.test(text)) return text.replace(named, "");
-  return `Henad: ${text}`;
+  const said = /^Henad\s+said:\s*/i;
+  if (said.test(text)) return text;
+  return `Henad said: ${text}`;
 }
 
 /**
@@ -448,9 +497,11 @@ export function henadHistoryLine(content: string): string {
   const selfNamed = /^\s*Henad\s*:\s*/i;
   if (selfNamed.test(text)) return text.replace(selfNamed, "");
   const nousTag = new RegExp(String.raw`^\[${CO_HOST_NAME}\]\s*`, "i");
-  if (nousTag.test(text)) return `${CO_HOST_NAME}: ${text.replace(nousTag, "")}`;
+  if (nousTag.test(text)) return `${CO_HOST_NAME} said: ${text.replace(nousTag, "")}`;
   const nousNamed = new RegExp(String.raw`^${CO_HOST_NAME}\s*:\s*`, "i");
-  if (nousNamed.test(text)) return text;
+  if (nousNamed.test(text)) return `${CO_HOST_NAME} said: ${text.replace(nousNamed, "")}`;
+  const nousSaid = new RegExp(String.raw`^${CO_HOST_NAME}\s+said:\s*`, "i");
+  if (nousSaid.test(text)) return text;
   return text;
 }
 

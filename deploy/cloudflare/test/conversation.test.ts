@@ -53,7 +53,7 @@ describe("human conversation sound library", () => {
     const kinds = Object.keys(conversation.SOUND_LIBRARY);
     for (const kind of [
       "breath", "sigh", "uh", "um", "hmm", "mmhm", "right", "oh", "huh", "ahh",
-      "whoa", "chuckle", "laugh", "scoff", "tsk", "yeah", "thinking", "well",
+      "whoa", "chuckle", "laugh", "scoff", "tsk", "yeah", "thinking", "well", "gasp",
       "mm", "nah", "ugh", "exhale", "comeon", "eh", "waitwhat", "nonono", "okaay",
     ]) {
       expect(kinds).toContain(kind);
@@ -70,7 +70,7 @@ describe("conversation cue planning", () => {
     expect(exchange("seed-1")).toEqual(exchange("seed-1"));
   });
 
-  it("stays occasional across many exchanges", () => {
+  it("cuts the speaking host off and still reacts while the other host talks", () => {
     let interrupts = 0;
     let overlaps = 0;
     let backchannels = 0;
@@ -81,15 +81,14 @@ describe("conversation cue planning", () => {
       interrupts += plan.filter((p) => p.interruptsPrev).length;
       overlaps += plan.filter((p) => p.overlapSec > 0).length;
       backchannels += plan.reduce((n, p) => n + p.backchannels.length, 0);
+      expect(plan.filter((p) => p.interruptsPrev).length).toBeLessThanOrEqual(1);
     }
-    expect(interrupts / 200).toBeLessThan(0.6); // at most one per exchange, not every exchange
-    expect(overlaps / lines).toBeGreaterThan(0.02);
-    expect(overlaps / lines).toBeLessThan(0.35);
-    expect(backchannels / lines).toBeGreaterThan(0.05);
-    expect(backchannels / lines).toBeLessThan(0.6);
+    expect(interrupts).toBe(200);
+    expect(overlaps / lines).toBeGreaterThan(0.3);
+    expect(backchannels / lines).toBeGreaterThan(0.7);
   });
 
-  it("never interrupts without a disagreement line", () => {
+  it("cuts a long line when the other host jumps in, even without a disagreement", () => {
     for (let i = 0; i < 100; i += 1) {
       const plan = conversation.planConversation(
         [
@@ -100,7 +99,8 @@ describe("conversation cue planning", () => {
         ],
         { seed: `calm-${i}` },
       );
-      expect(plan.some((p) => p.interruptsPrev)).toBe(false);
+      expect(plan[0]!.interruptsPrev).toBeFalsy();
+      expect(plan.some((p) => p.interruptsPrev)).toBe(true);
     }
   });
 

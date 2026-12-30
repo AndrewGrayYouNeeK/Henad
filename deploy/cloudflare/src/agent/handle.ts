@@ -37,12 +37,8 @@ import {
   hostName,
   hostVoice,
   withTalkModel,
-  followRepeats,
   COHOST_TALK_MAX_TOKENS,
   COHOST_TALK_NOTE,
-  FAST_COHOST_MAX_TOKENS,
-  fastCohostBrief,
-  parseFastCohostReply,
   HENAD_TALK_NOTE,
   resolveCohostModels,
   talkModelFor,
@@ -50,6 +46,15 @@ import {
   type HostChoice,
   type HostId,
 } from "./hosts";
+import { routePace, type Pace } from "./paceRouter";
+import {
+  CONVERSATION_MAX_TOKENS,
+  conversationFollowBrief,
+  conversationHosts,
+  conversationOpenerBrief,
+  parseConversationReply,
+} from "./conversationMode";
+import { elapsed, logTiming, mark } from "./timing";
 import {
   MEMORY_OFF_PROMPT,
   autoRemember,
@@ -525,13 +530,16 @@ async function answerAgentChat(
     }
   }
 
+  const pace: Pace = replyMode === "expert" ? "think" : routePace(clean);
+  const turnStarted = mark();
+  const timing = { prep_ms: 0, model_ms: 0, tools_ms: 0 };
   const cohostModels = resolveCohostModels(env);
   const modelsFor = (host: HostId, chat?: { primary: string; fallback: string }): { primary: string; fallback: string } => {
     // Guests stay on the lite lane for every host, whatever the caller picked.
     const base = isGuest && !identity.signedIn ? resolveLiteModelsFor(host, env) : (chat ?? (host === "cohost" ? cohostModels : models));
     // Fast Talk-mode model per host (set in wrangler.jsonc vars). The host's
     // own chat model is the fallback, or its backup when it is the same model.
-    const talkModel = talkTurn ? talkModelFor(host, env) : null;
+    const talkModel = pace === "quick" && replyMode !== "expert" ? talkModelFor(host, env) : null;
     return withTalkModel(base, talkModel);
   };
   // Fast / Expert pace shortens or lengthens the reply. The host picker still
@@ -539,6 +547,7 @@ async function answerAgentChat(
   // Nous reads Henad).
   const fastMode = !dualLab && replyMode === "fast" && !talkTurn;
   const expertMode = !dualLab && replyMode === "expert" && !talkTurn;
+  const conversational = !dualLab && (fastMode || talkTurn);
   const effectiveHostChoice: HostChoice = hostChoice;
   const runFor = (
     host: HostId,
@@ -711,41 +720,68 @@ async function answerAgentChat(
   };
 
   /**
-   * Fast: Henad answers first, short. Nous then reads his answer and either
-   * adds a one-line agreement in her own voice (when she would say the same
-   * thing) or gives her own short answer. No opener, no tools for her, and
-   * Henad's turn is step-capped, so the pair stays quick and cheap.
+   * Default conversational Both: Henad answers short, then the hosts
+   * alternate up to four short turns. Later turns add something new or
+   * react. [SKIP] ends the exchange early. First turn may use tools;
+   * later turns do not. Quick pace uses Talk models; think uses the
+   * stronger host models.
    */
-  const runFastDuo = async (emit: (answer: HostAnswer) => Promise<void>): Promise<HostAnswer[]> => {
+  const runConversational = async (
+    emit: (answer: HostAnswer) => Promise<void>,
+    meta?: (value: Record<string, unknown>) => Promise<void>,
+  ): Promise<HostAnswer[]> => {
     const out: HostAnswer[] = [];
+    const prior: { host: HostId; text: string }[] = [];
     const push = async (answer: HostAnswer) => {
       out.push(answer);
       logAnswer(answer);
       await persist(answer);
       await emit(answer);
     };
-    const henad = await runFor("henad");
-    await push({ host: "henad", result: henad, stage: "main" });
-    if (!henad.text || henad.capped || henad.safety || henad.limited) return out;
-    try {
-      const follow = await runFor("cohost", fastCohostBrief(henad.text), undefined, FAST_COHOST_MAX_TOKENS, true);
-      if (!follow.capped && follow.text) {
-        const parsed = parseFastCohostReply(follow.text);
-        // An agreement line that just restates Henad is no addition at all.
-        if (parsed.text && !(parsed.mode === "add" && followRepeats(parsed.text, henad.text))) {
-          await push({ host: "cohost", result: { ...follow, text: parsed.text }, stage: "follow", cohostMode: parsed.mode });
-        } else {
-          logAnswer({ host: "cohost", result: follow, stage: "follow", cohostMode: parsed.mode });
-        }
-      }
-    } catch {
-      // Henad's fast answer stands on its own.
+    timing.prep_ms = elapsed(turnStarted);
+    if (pace === "think" && meta) {
+      await meta({ stage: "thinking", host_id: "henad", pace, clip: "henad" });
     }
+    const hosts = conversationHosts("henad");
+    for (let i = 0; i < hosts.length; i += 1) {
+      const host = hosts[i]!;
+      const modelAt = mark();
+      try {
+        const result =
+          i === 0
+            ? await runFor(host, conversationOpenerBrief(), undefined, CONVERSATION_MAX_TOKENS, false)
+            : await runFor(host, conversationFollowBrief(host, prior), undefined, CONVERSATION_MAX_TOKENS, true);
+        timing.model_ms += elapsed(modelAt);
+        if (result.toolsUsed && result.toolsUsed.length) timing.tools_ms += elapsed(modelAt);
+        if (!result.text || result.capped || result.safety || result.limited) {
+          if (i === 0) await push({ host, result, stage: "main" });
+          break;
+        }
+        const parsed = i === 0 ? { skip: false, text: result.text } : parseConversationReply(result.text);
+        if (parsed.skip) {
+          logAnswer({ host, result, stage: "follow" });
+          break;
+        }
+        prior.push({ host, text: parsed.text });
+        await push({
+          host,
+          result: { ...result, text: parsed.text },
+          stage: i === 0 ? "main" : "follow",
+          cohostMode: host === "cohost" ? "add" : undefined,
+        });
+      } catch {
+        if (i === 0) throw new Error("first host failed");
+        break;
+      }
+    }
+    logTiming("agent.timing", timing, { pace, turns: out.length, conversational: true });
     return out;
   };
 
-  const runBoth = (emit: (answer: HostAnswer) => Promise<void>) =>
-    fastMode ? runFastDuo(emit) : runIndependent(emit);
+  const runBoth = (
+    emit: (answer: HostAnswer) => Promise<void>,
+    meta?: (value: Record<string, unknown>) => Promise<void>,
+  ) => (conversational ? runConversational(emit, meta) : runIndependent(emit));
 
   const memoryScopeLabel = identity.signedIn ? (identity.owner ? "owner" : "user") : "visitor";
 
@@ -936,13 +972,24 @@ async function answerAgentChat(
     const send = (value: unknown) => writer.write(encoder.encode(`${JSON.stringify(value)}\n`));
     const work = (async () => {
       try {
-        await send({ stage: "start", thread_id: activeThreadId, memory_scope: memoryScopeLabel, ...(dualLab ? { dual_lab: dualLab } : {}) });
+        await send({
+          stage: "start",
+          thread_id: activeThreadId,
+          memory_scope: memoryScopeLabel,
+          pace,
+          ...(dualLab ? { dual_lab: dualLab } : {}),
+        });
         if (dualNoticeText) await send({ stage: "dual_notice", notice: dualNoticeText });
-        const answers = await runBoth((answer) => send(shape(answer)));
+        const answers = await runBoth(
+          (answer) => send(shape(answer)),
+          (value) => send(value),
+        );
         await send({
           stage: "done",
           thread_id: activeThreadId,
           voice_resting: answers.some((answer) => answer.result.voiceResting),
+          timing,
+          pace,
         });
       } catch {
         await send({
@@ -975,8 +1022,11 @@ async function answerAgentChat(
     }
     if (!answers.length) throw new Error("no host answered");
     const lead = answers.find((answer) => answer.stage === "main" || answer.stage === "single") ?? answers[0]!;
+    logTiming("agent.timing", { ...timing, prep_ms: timing.prep_ms || elapsed(turnStarted) }, { pace, turns: answers.length });
     const body: Record<string, unknown> = {
       ...shape(lead),
+      pace,
+      timing,
       memory_scope: memoryScopeLabel,
       thread_id: activeThreadId,
       ...(replyMode ? { reply_mode: replyMode } : {}),
