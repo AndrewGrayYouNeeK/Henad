@@ -14,21 +14,12 @@ import { isSharedStateTool, SHARED_STATE_TOOL_NAMES } from "../src/agent/protoco
 import { SqliteD1 } from "./helpers/sqliteD1";
 
 const HENAD_MODEL = "@cf/qwen/qwen3.8-27b";
-const NOUS_MODEL = "@cf/qwen/qwen3.8-27b";
+const NOUS_MODEL = "@cf/zai-org/glm-4.7-flash";
 const HENAD_CANARY = "CANARY-HENAD-CURRENT-TURN-9f27";
 const NOUS_CANARY = "CANARY-NOUS-CURRENT-TURN-41bd";
 const QUESTION = "Pick a colour for the office wall and explain your pick in a few sentences.";
 
-type AiCall = { model: string; payload: string; host: "henad" | "cohost" | "other" };
-
-/** Both hosts now share Qwen, so the mock tells them apart by persona. */
-function hostFromInputs(inputs: Record<string, unknown>): "henad" | "cohost" | "other" {
-  const msgs = (inputs.messages ?? inputs.input) as Array<{ content?: string }> | undefined;
-  const all = (msgs ?? []).map((message) => String(message.content ?? "")).join("\n");
-  if (all.includes("You are Nous")) return "cohost";
-  if (all.includes("You are Henad")) return "henad";
-  return "other";
-}
+type AiCall = { model: string; payload: string };
 
 function member() {
   vi.mocked(resolveSession).mockResolvedValue({
@@ -71,14 +62,13 @@ async function ask(env: AgentEnv, body: Record<string, unknown> = {}) {
 function canaryAi(calls: AiCall[]) {
   return {
     async run(model: string, inputs: Record<string, unknown>) {
-      const host = hostFromInputs(inputs);
-      calls.push({ model, payload: JSON.stringify(inputs), host });
+      calls.push({ model, payload: JSON.stringify(inputs) });
       if (model.includes("bge")) return { data: [[1, 0], [0.8, 0.6]] };
       if (model.includes("guard")) return { response: "safe" };
-      if (host === "henad") {
+      if (model === HENAD_MODEL) {
         return { response: `${HENAD_CANARY}: warm grey, because it calms the room without making it feel cold or corporate.` };
       }
-      if (host === "cohost") {
+      if (model === NOUS_MODEL) {
         return { response: `${NOUS_CANARY}: deep green, because people actually relax in it and it hides a long day well.` };
       }
       return { response: "A plain answer that is long enough to stand on its own." };
@@ -86,8 +76,8 @@ function canaryAi(calls: AiCall[]) {
   };
 }
 
-function payloadsFor(calls: AiCall[], host: "henad" | "cohost"): string {
-  return calls.filter((call) => call.host === host).map((call) => call.payload).join("\n");
+function payloadsFor(calls: AiCall[], model: string): string {
+  return calls.filter((c) => c.model === model).map((c) => c.payload).join("\n");
 }
 
 describe("Independent mode isolation (mock AI binding)", () => {
@@ -102,8 +92,8 @@ describe("Independent mode isolation (mock AI binding)", () => {
     // No opener relay and no follow-up stage in Independent mode.
     expect(hosts.some((h) => h.stage === "opener")).toBe(false);
 
-    const henadPayloads = payloadsFor(calls, "henad");
-    const nousPayloads = payloadsFor(calls, "cohost");
+    const henadPayloads = payloadsFor(calls, HENAD_MODEL);
+    const nousPayloads = payloadsFor(calls, NOUS_MODEL);
     expect(henadPayloads).toContain(QUESTION);
     expect(nousPayloads).toContain(QUESTION);
     expect(henadPayloads).toContain("You are Henad");
@@ -127,19 +117,18 @@ describe("Independent mode isolation (mock AI binding)", () => {
     // later Nous payload (and vice versa).
     const ai = {
       async run(model: string, inputs: Record<string, unknown>) {
-        const host = hostFromInputs(inputs);
-        calls.push({ model, payload: JSON.stringify(inputs), host });
+        calls.push({ model, payload: JSON.stringify(inputs) });
         if (model.includes("bge")) return { data: [[1, 0], [0.8, 0.6]] };
         if (model.includes("guard")) return { response: "safe" };
-        counts[host] = (counts[host] ?? 0) + 1;
-        if (host === "henad") {
-          if (counts[host] === 1) {
+        counts[model] = (counts[model] ?? 0) + 1;
+        if (model === HENAD_MODEL) {
+          if (counts[model] === 1) {
             return { response: `{"tool":"remember_fact","args":{"key":"wall","value":"${HENAD_CANARY}"}}` };
           }
           return { response: `${HENAD_CANARY}: warm grey, calm and not corporate at all.` };
         }
-        if (host === "cohost") {
-          if (counts[host] === 1) {
+        if (model === NOUS_MODEL) {
+          if (counts[model] === 1) {
             return { response: `{"tool":"recall_memory","args":{"key":"wall"}}` };
           }
           return { response: `${NOUS_CANARY}: deep green, restful and practical for a long day.` };
@@ -153,11 +142,11 @@ describe("Independent mode isolation (mock AI binding)", () => {
     expect(hosts.find((h) => h.host_id === "henad")?.text).toContain(HENAD_CANARY);
     expect(hosts.find((h) => h.host_id === "cohost")?.text).toContain(NOUS_CANARY);
 
-    const henadPayloads = payloadsFor(calls, "henad");
-    const nousPayloads = payloadsFor(calls, "cohost");
+    const henadPayloads = payloadsFor(calls, HENAD_MODEL);
+    const nousPayloads = payloadsFor(calls, NOUS_MODEL);
     // Each host made a second, post-tool model call...
-    expect(calls.filter((call) => call.host === "henad").length).toBeGreaterThanOrEqual(2);
-    expect(calls.filter((call) => call.host === "cohost").length).toBeGreaterThanOrEqual(2);
+    expect(calls.filter((c) => c.model === HENAD_MODEL).length).toBeGreaterThanOrEqual(2);
+    expect(calls.filter((c) => c.model === NOUS_MODEL).length).toBeGreaterThanOrEqual(2);
     // ...and neither second call (nor any call) saw the other's canary.
     expect(henadPayloads).not.toContain(NOUS_CANARY);
     expect(nousPayloads).not.toContain(HENAD_CANARY);
@@ -176,8 +165,8 @@ describe("Independent mode isolation (mock AI binding)", () => {
     const calls: AiCall[] = [];
     const body = await ask(envFor(canaryAi(calls), db), { thread_id: thread.id });
     expect(body.thread_id).toBe(thread.id);
-    const henadPayloads = payloadsFor(calls, "henad");
-    const nousPayloads = payloadsFor(calls, "cohost");
+    const henadPayloads = payloadsFor(calls, HENAD_MODEL);
+    const nousPayloads = payloadsFor(calls, NOUS_MODEL);
     // Documented behaviour: earlier, user-visible answers are history.
     expect(henadPayloads).toContain("PRIOR-HENAD-VISIBLE");
     expect(henadPayloads).toContain("PRIOR-NOUS-VISIBLE");
@@ -195,12 +184,11 @@ describe("Independent mode isolation (mock AI binding)", () => {
       async run(model: string, inputs: Record<string, unknown>) {
         if (model.includes("bge")) return { data: [[1, 0], [0.8, 0.6]] };
         if (model.includes("guard")) return { response: "safe" };
-        const host = hostFromInputs(inputs);
-        if (host === "henad") {
+        if (model === HENAD_MODEL) {
           await new Promise((resolve) => setTimeout(resolve, 40));
           return { response: `${HENAD_CANARY}: warm grey, because it calms the room without making it feel cold or corporate.` };
         }
-        if (host === "cohost") {
+        if (model === NOUS_MODEL) {
           return { response: `${NOUS_CANARY}: deep green, because people actually relax in it and it hides a long day well.` };
         }
         void inputs;

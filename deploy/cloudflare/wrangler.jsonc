@@ -121,7 +121,7 @@
     "NEURAL_FORGE_TALK_MODEL_HENAD": "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
     "NEURAL_FORGE_TALK_MODEL_COHOST": "@cf/google/gemma-4-26b-a4b-it",
     // Nous's main chat model. Opener and backup stay Gemma 4 (defaults in hosts.ts).
-    "NEURAL_FORGE_COHOST_MODEL": "@cf/qwen/qwen3.8-27b",
+    "NEURAL_FORGE_COHOST_MODEL": "@cf/zai-org/glm-4.7-flash",
     "NEURAL_FORGE_AI_FALLBACK_MODEL": "@cf/openai/gpt-oss-120b",
     // Both hosts. Flash v2.5 is the Python fallback if v4 Turbo errors.
     "NEURAL_FORGE_VOICE_MODEL_ID": "eleven_v4_turbo",

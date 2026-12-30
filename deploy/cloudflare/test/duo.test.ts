@@ -46,9 +46,9 @@ describe("two hosts", () => {
     expect(hostChoiceFrom("cohost")).toBe("cohost");
   });
 
-  it("puts the co-host on Qwen 3.8 27B, with her own voice", () => {
+  it("puts the co-host on a different model from Henad, with her own voice", () => {
     expect(HENAD_MODEL).toBe("@cf/qwen/qwen3.8-27b");
-    expect(COHOST_MODEL).toBe("@cf/qwen/qwen3.8-27b");
+    expect(COHOST_MODEL).not.toBe(HENAD_MODEL);
     expect(COHOST_MODEL).not.toBe(PRIMARY_MODEL);
     expect(resolveCohostModels({}).primary).toBe(COHOST_MODEL);
     expect(resolveCohostModels({ NEURAL_FORGE_COHOST_MODEL: "@cf/x/y" }).primary).toBe("@cf/x/y");
@@ -135,9 +135,9 @@ describe("two hosts", () => {
 });
 
 describe("co-host models and today's date", () => {
-  it("uses Qwen 3.8 27B with thinking off and Gemma 4 without thinking", async () => {
+  it("uses GLM-4.7 Flash with thinking off and Gemma 4 without thinking", async () => {
     const { chatModelExtras } = await import("../src/live/ai");
-    expect(COHOST_MODEL).toBe("@cf/qwen/qwen3.8-27b");
+    expect(COHOST_MODEL).toBe("@cf/zai-org/glm-4.7-flash");
     expect(resolveCohostModels({}).fallback).toBe("@cf/google/gemma-4-26b-a4b-it");
     expect(chatModelExtras(COHOST_MODEL)).toEqual({
       reasoning_effort: "low",
@@ -181,11 +181,11 @@ describe("co-host follows Henad", () => {
 });
 
 describe("co-host opener", () => {
-  it("opens fast on Gemma, falls back to Qwen, and briefs Henad with her notes", async () => {
+  it("opens fast on Gemma, falls back to GLM, and briefs Henad with her notes", async () => {
     const { resolveCohostOpenerModels, cohostOpenerBrief, henadOpenerNote, cohostBrief } = await import("../src/agent/hosts");
     expect(resolveCohostOpenerModels({})).toEqual({
       primary: "@cf/google/gemma-4-26b-a4b-it",
-      fallback: "@cf/qwen/qwen3.8-27b",
+      fallback: "@cf/zai-org/glm-4.7-flash",
     });
     expect(cohostOpenerBrief()).toContain("Henad gives the main, full answer");
     expect(henadOpenerNote("They mean Super Bowl LX.")).toContain("They mean Super Bowl LX.");
@@ -238,14 +238,14 @@ describe("fast Talk models", () => {
       primary: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
       fallback: "@cf/qwen/qwen3.8-27b",
     });
-    // Her opener already runs on Gemma: the fallback stays Qwen, not Gemma twice.
+    // Her opener already runs on Gemma: the fallback stays GLM, not Gemma twice.
     expect(withTalkModel(resolveCohostOpenerModels({}), talkModelFor("cohost", env))).toEqual({
       primary: "@cf/google/gemma-4-26b-a4b-it",
-      fallback: "@cf/qwen/qwen3.8-27b",
+      fallback: "@cf/zai-org/glm-4.7-flash",
     });
     expect(withTalkModel(resolveCohostModels({}), talkModelFor("cohost", env))).toEqual({
       primary: "@cf/google/gemma-4-26b-a4b-it",
-      fallback: "@cf/qwen/qwen3.8-27b",
+      fallback: "@cf/zai-org/glm-4.7-flash",
     });
     expect(withTalkModel(henad, null)).toBe(henad);
   });

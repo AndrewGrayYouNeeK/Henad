@@ -173,13 +173,12 @@ describe("/agent/chat dual", () => {
       async run(model: string, inputs: Record<string, unknown>) {
         if (model.includes("bge")) return { data: [[1, 0], [0.8, 0.6]] };
         if (model.includes("guard")) return { response: "safe" };
-        const msgs = (inputs.messages ?? inputs.input) as Array<{ role: string; content: string }>;
-        const all = msgs.map((m) => m.content).join("\n");
-        const nousTurn = all.includes("You are Nous");
-        if (!nousTurn) {
+        if (!model.includes("glm") && !model.includes("gemma")) {
           await new Promise((resolve) => setTimeout(resolve, 40));
         }
-        let text = nousTurn
+        const msgs = (inputs.messages ?? inputs.input) as Array<{ role: string; content: string }>;
+        const all = msgs.map((m) => m.content).join("\n");
+        let text = model.includes("glm") || model.includes("gemma")
           ? "Nous first take: keep a cash cushion, then split the rest."
           : "Henad later take: pay the loan first, it's a guaranteed 6.9%.";
         if (all.includes("final synthesis")) {
