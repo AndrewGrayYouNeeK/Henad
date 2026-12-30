@@ -38,6 +38,12 @@ def test_frontend_plays_sound_and_rasps_only_from_server_state() -> None:
     assert "HenadBong.playHit" in app
     assert "HenadBong.prepareClip" in app
     assert "playbackRateFor" in app
+    talk_stream = app.split("async function consumeTalkStream", 1)[1].split(
+        "async function ", 1
+    )[0]
+    assert "HenadBong.noteState" in talk_stream
+    assert "HenadBong.playHit" in talk_stream
+    assert 'entry.stage === "bong_hit"' in talk_stream
     assert "bong-hit.wav" in bong
     assert "createWaveShaper" in bong
     assert "OfflineAudioContext" in bong

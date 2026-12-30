@@ -2595,7 +2595,12 @@ async function consumeTalkStream(response) {
     }
     if (entry.stage === "done" || entry.stage === "start") {
       rememberVoiceBudget(entry);
+      if (window.HenadBong) window.HenadBong.noteState(entry);
       if (entry.timing) console.log(JSON.stringify({ event: "client.timing", ...entry.timing, pace: entry.pace }));
+      return;
+    }
+    if (entry.stage === "bong_hit") {
+      if (window.HenadBong) window.HenadBong.noteState(entry);
       return;
     }
     if (entry.stage === "sentence" && typeof entry.text === "string" && entry.text.trim()) {
@@ -2607,7 +2612,8 @@ async function consumeTalkStream(response) {
     }
     const reply = normalizeAskResult(entry, "");
     if (!reply || !reply.text) return;
-    text = reply.text;
+    // A bong command streams both hosts even when Talk is on a single picker.
+    text = !spokeSentences && text && text !== reply.text ? `${text} ${reply.text}` : reply.text;
     showText(text);
     if (!spokeSentences) playlist.push(reply.text, hostVoiceKey(entry.host_id === "cohost" ? "cohost" : "henad"));
   };
@@ -2633,6 +2639,8 @@ async function consumeTalkStream(response) {
   } finally {
     playlist.close();
   }
+  await playlist.done;
+  if (window.HenadBong) await window.HenadBong.playHit();
   if (!text) {
     if (removePendingReply) removePendingReply();
     addReply(failed || ASK_UNAVAILABLE);
