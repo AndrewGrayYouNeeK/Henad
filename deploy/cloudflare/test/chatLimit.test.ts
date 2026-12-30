@@ -7,7 +7,6 @@ vi.mock("../src/auth/session", async () => {
 
 import {
   LIMIT_NOTICE,
-  FALLBACK_MODEL,
   LITE_PER_ACCOUNT_DAILY_REQUESTS,
   PER_IP_DAILY_REQUESTS,
   limitResetsAt,
@@ -18,6 +17,7 @@ import {
   type D1Like,
 } from "../src/live/ai";
 import { runAgentTurn } from "../src/agent/loop";
+import { HENAD_MODEL } from "../src/agent/hosts";
 import { resolveMemoryIdentity } from "../src/agent/memory";
 import { resolveSession } from "../src/auth/session";
 import type { ToolContext } from "../src/agent/tools";
@@ -193,7 +193,7 @@ describe("daily chat limit", () => {
     expect(first.limitNotice).toBe(LIMIT_NOTICE);
     expect(first.limitResetsAt).toBe("2026-12-01T00:00:00.000Z");
     expect(first.voiceResting).toBe(true);
-    expect(seen.every((model) => model === FALLBACK_MODEL)).toBe(true);
+    expect(seen.every((model) => model === HENAD_MODEL)).toBe(true);
 
     const second = await runAgentTurn("what about you", "normal", [], deps);
     expect(second.text).toContain("doing fine");

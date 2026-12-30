@@ -125,7 +125,7 @@ def test_talking_shapes_always_visible_on_every_host_reply():
         and "animation: none !important" in reduced
     )
     # Cache-bust bumped for changed assets.
-    assert "app.js?v=hn-logo-1" in html and "styles.css?v=orbs-7" in html
+    assert "app.js?v=hn-logo-2" in html and "styles.css?v=orbs-7" in html
     assert "hn-logo.webp" in orbs and "hn-mask.webp" in orbs
     assert "getByteFrequencyData" in orbs
     assert "uHenadAmp" in orbs and "uNousAmp" in orbs

@@ -364,6 +364,7 @@ export function extractAllModelText(result: unknown): string {
   const record = result as Record<string, unknown>;
   push(record.response);
   push(record.output_text);
+  push(record.reasoning);
   if (Array.isArray(record.output)) {
     for (const item of record.output) {
       if (!item || typeof item !== "object") continue;
@@ -382,8 +383,10 @@ export function extractAllModelText(result: unknown): string {
   }
   const choices = record.choices;
   if (Array.isArray(choices) && choices[0] && typeof choices[0] === "object") {
-    const message = (choices[0] as { message?: { content?: unknown } }).message;
+    const message = (choices[0] as { message?: { content?: unknown; reasoning?: unknown } }).message;
     if (message && typeof message.content === "string") push(message.content);
+    // Tool JSON may land in hidden reasoning; this collector is never spoken.
+    if (message && typeof message.reasoning === "string") push(message.reasoning);
   }
   const primary = extractModelText(result);
   if (primary) push(primary);
