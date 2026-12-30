@@ -223,8 +223,17 @@ describe("fact lookups", () => {
     ]) {
       expect(needsFactLookup(q), q).toBe(true);
     }
-    for (const q of ["Why do we have seasons?", "why?", "go deeper", "Who made you?", "How does a rainbow form?", "What's 2+2?"]) {
+    for (const q of ["Why do we have seasons?", "why?", "go deeper", "Who made you?", "How does a rainbow form?", "What's 2+2?", "What is 2+2?", "How long do I boil an egg?"]) {
       expect(needsFactLookup(q), q).toBe(false);
     }
+    const { isSimpleQuestion, stripSimpleCitations } = await import("../src/agent/knowledge");
+    expect(isSimpleQuestion("What is 2+2?")).toBe(true);
+    expect(isSimpleQuestion("I'm bored")).toBe(true);
+    expect(isSimpleQuestion("What should I do this morning?")).toBe(true);
+    expect(isSimpleQuestion("Give me sources on the death penalty")).toBe(false);
+    expect(isSimpleQuestion("Who discovered Pluto?")).toBe(false);
+    expect(isSimpleQuestion("What's the capital of France?")).toBe(false);
+    expect(needsFactLookup("What's the capital of France?")).toBe(true);
+    expect(stripSimpleCitations("2+2 is 4 ([Wikipedia](https://en.wikipedia.org/wiki/2_%2B_2)).")).toBe("2+2 is 4.");
   });
 });

@@ -32,8 +32,8 @@ export const MODEL_LAB_RESERVE_NEURONS = 700;
 export const MODEL_LAB_MODEL_TIMEOUT_MS = 25_000;
 
 export const LAB_MODELS: Array<{ id: string; label: string }> = [
-  { id: "@cf/qwen/qwen3.8-27b", label: "Qwen 3.8 27B (Henad)" },
-  { id: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", label: "Flash (previous Henad)" },
+  { id: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash (Henad)" },
+  { id: "@cf/qwen/qwen3.8-27b", label: "Qwen 3.8 27B (previous Henad)" },
   { id: "@cf/openai/gpt-oss-120b", label: "GPT-OSS 120B" },
   { id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", label: "Llama 3.3 70B" },
   { id: "@cf/zai-org/glm-4.7-flash", label: "GLM 4.7 Flash (Nous)" },

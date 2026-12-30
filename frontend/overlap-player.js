@@ -168,6 +168,10 @@
       const mine = generation + 1;
       generation = mine;
       const rate = Number(input.playbackRate) > 0 ? Number(input.playbackRate) : 1;
+      const clipRate = (clip) => {
+        const own = clip && Number(clip.playbackRate);
+        return own > 0 ? own : rate;
+      };
       const onEvent = typeof input.onEvent === "function" ? input.onEvent : () => undefined;
 
       let buffers;
@@ -182,7 +186,7 @@
         host: clip.host,
         text: clip.text,
         alignment: clip.alignment || null,
-        duration: buffers[i].duration / rate,
+        duration: buffers[i].duration / clipRate(clip),
       }));
       const schedule = conversation.buildSchedule(entries, input.plans || [], karaokeApi);
 
@@ -211,10 +215,10 @@
         const finishAt = Math.max(...schedule.lines.map((l) => (l.cutEnd != null ? l.cutEnd : l.end)), 0);
 
         const lineGains = [];
-        const startSource = (buffer, atSec, volume, cutAtSec, host) => {
+        const startSource = (buffer, atSec, volume, cutAtSec, host, playRate) => {
           const source = ctx.createBufferSource();
           source.buffer = buffer;
-          source.playbackRate.value = rate;
+          source.playbackRate.value = playRate > 0 ? playRate : rate;
           const gain = ctx.createGain();
           const startAt = base + Math.max(0, atSec);
           gain.gain.setValueAtTime(volume, startAt);
@@ -240,7 +244,7 @@
         schedule.lines.forEach((line, i) => {
           const clip = clips[i];
           const endSec = line.cutEnd != null ? line.cutEnd : line.end;
-          lineGains[i] = startSource(buffers[i], line.start, 1, line.cutEnd, clip.host);
+          lineGains[i] = startSource(buffers[i], line.start, 1, line.cutEnd, clip.host, clipRate(clip));
           if (i > 0 && schedule.lines[i - 1] && schedule.lines[i - 1].cutEnd == null && line.start < schedule.lines[i - 1].end) {
             const prevGain = lineGains[i - 1];
             const duckAt = base + line.start;

@@ -7,7 +7,7 @@ vi.mock("../src/auth/session", async () => {
 });
 
 import { handleAgent, type AgentEnv } from "../src/agent/handle";
-import { FALLBACK_MODEL } from "../src/live/ai";
+import { HENAD_MODEL } from "../src/agent/hosts";
 import {
   GUEST_FREE_MESSAGES,
   guestCookieFrom,
@@ -49,9 +49,11 @@ describe("/agent/chat as a guest", () => {
   it("answers 3 text messages on the lite lane, then 429s; voice spends nothing", async () => {
     const db = new SqliteD1();
     const calls: string[] = [];
+    const payloads: Array<Record<string, unknown>> = [];
     const ai = {
-      async run(model: string) {
+      async run(model: string, inputs: Record<string, unknown>) {
         calls.push(model);
+        if (model === HENAD_MODEL) payloads.push(inputs);
         return { response: "Hey, doing fine. What's on your mind?" };
       },
     };
@@ -87,10 +89,11 @@ describe("/agent/chat as a guest", () => {
       const body = (await response.json()) as { text?: string };
       expect(body.text).toContain("doing fine");
     }
-    // Cheapest existing text path only: no full-size host models for guests.
-    // Default host is Henad, so the guest lite lane uses his cheap Talk model.
+    // Guest text stays on Henad's DeepSeek Flash lane, with Gemma only as backup.
     expect(calls.length).toBeGreaterThan(0);
-    expect(calls.every((model) => model === FALLBACK_MODEL || model.includes("gemma"))).toBe(true);
+    expect(calls.every((model) => model === HENAD_MODEL || model.includes("gemma") || model.includes("guard") || model.includes("bge"))).toBe(true);
+    expect(payloads.length).toBeGreaterThan(0);
+    expect(payloads.every((inputs) => inputs.chat_template_kwargs && (inputs.chat_template_kwargs as { thinking?: boolean }).thinking === false)).toBe(true);
 
     const fourth = await post({ question: "hey how are you" }, cookie);
     expect(fourth.status).toBe(429);
