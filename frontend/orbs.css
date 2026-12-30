@@ -1,4 +1,6 @@
-/* Orb-only main screen: merged black hole at rest, hosts flung apart by speech. */
+/* HN logo main screen: the regular lockup sits on the app background.
+   Idle motion swirls fire and violet into the hole. Speech drives fire
+   and lightning from the live voice, without scaling the whole mark. */
 
 body.orb-stage #chat-log,
 body.orb-stage #empty-greeting,
@@ -23,7 +25,7 @@ body.orb-stage #demo-chips {
   width: 100%;
   height: min(62vh, 560px);
   display: block;
-  background: #000;
+  background: transparent;
 }
 
 .orb-labels {
@@ -122,10 +124,15 @@ body.orb-stage.has-chat .chat-form.composer {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #orb-canvas { opacity: 0.95; }
+  #orb-canvas { opacity: 0.98; }
 }
 
 @media (max-width: 700px) {
   #orb-canvas { height: min(52vh, 420px); }
   .orb-labels { padding: 0 6vw; }
+}
+
+@media (max-width: 390px) {
+  #orb-canvas { height: min(48vh, 360px); }
+  .orb-labels { padding: 0 4vw; font-size: 0.92rem; }
 }

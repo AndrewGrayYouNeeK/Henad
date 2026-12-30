@@ -14,8 +14,20 @@ import {
 const require = createRequire(import.meta.url);
 const { createOrbSim, logEase, rmsFromTimeDomain, sentimentThrow } = require("../../../frontend/orbs.js") as {
   createOrbSim: (options?: { reducedMotion?: boolean }) => {
-    sample: (now: number, amps: { henad: number; nous: number; mic: number }) => void;
-    snapshot: () => { merged: boolean; radius: number; henad: { x: number }; nous: { x: number } };
+    sample: (
+      now: number,
+      amps: { henad: number; nous: number; mic: number },
+    ) => void;
+    snapshot: () => {
+      merged: boolean;
+      radius: number;
+      swirl: number;
+      speaking: boolean;
+      henadAmp: number;
+      nousAmp: number;
+      henad: { x: number };
+      nous: { x: number };
+    };
   };
   logEase: (current: number, target: number, dt: number, pull: number) => number;
   rmsFromTimeDomain: (bytes: Uint8Array) => number;
@@ -81,28 +93,43 @@ describe("conversational turns", () => {
 });
 
 describe("orb speech-energy physics", () => {
-  it("computes RMS and maps silence to a merged rest", () => {
+  it("computes RMS and keeps the logo mark from scaling with speech", () => {
     const quiet = new Uint8Array(32).fill(128);
     expect(rmsFromTimeDomain(quiet)).toBe(0);
     const sim = createOrbSim({ reducedMotion: false });
     sim.sample(0, { henad: 0, nous: 0, mic: 0 });
     expect(sim.snapshot().merged).toBe(true);
+    expect(sim.snapshot().radius).toBe(0);
+    expect(sim.snapshot().speaking).toBe(false);
     expect(sim.snapshot().henad.x).toBeLessThan(0);
     expect(sim.snapshot().nous.x).toBeGreaterThan(0);
+    const idleSwirl = sim.snapshot().swirl;
     sim.sample(40, { henad: 0.8, nous: 0, mic: 0 });
     sim.sample(80, { henad: 0.9, nous: 0, mic: 0 });
-    expect(sim.snapshot().radius).toBeGreaterThan(0.05);
-    expect(sim.snapshot().henad.x).toBeLessThan(0);
-    expect(sim.snapshot().nous.x).toBeGreaterThan(0);
-    const restRadius = sim.snapshot().radius;
+    expect(sim.snapshot().speaking).toBe(true);
+    expect(sim.snapshot().henadAmp).toBeGreaterThan(0.7);
+    expect(sim.snapshot().nousAmp).toBe(0);
+    expect(sim.snapshot().radius).toBe(0);
+    expect(sim.snapshot().swirl).toBeGreaterThan(idleSwirl);
     for (let t = 120; t <= 400; t += 40) sim.sample(t, { henad: 0.95, nous: 0.2, mic: 0 });
-    expect(sim.snapshot().radius).toBeGreaterThan(restRadius);
-    expect(sim.snapshot().radius).toBeGreaterThan(0.2);
-    expect(sim.snapshot().henad.x).toBeLessThan(0);
-    expect(sim.snapshot().nous.x).toBeGreaterThan(0);
+    expect(sim.snapshot().henadAmp).toBeGreaterThan(0.9);
+    expect(sim.snapshot().nousAmp).toBeGreaterThan(0.1);
+    expect(sim.snapshot().radius).toBe(0);
     for (let t = 440; t <= 2000; t += 40) sim.sample(t, { henad: 0.9, nous: 0.9, mic: 0 });
+    expect(sim.snapshot().henadAmp).toBeGreaterThan(0.8);
+    expect(sim.snapshot().nousAmp).toBeGreaterThan(0.8);
+    expect(sim.snapshot().radius).toBe(0);
     expect(sim.snapshot().henad.x).toBeLessThan(0);
     expect(sim.snapshot().nous.x).toBeGreaterThan(0);
+  });
+
+  it("holds the idle swirl still when reduced motion is on", () => {
+    const sim = createOrbSim({ reducedMotion: true });
+    sim.sample(0, { henad: 0, nous: 0, mic: 0 });
+    sim.sample(80, { henad: 0.9, nous: 0.4, mic: 0 });
+    expect(sim.snapshot().swirl).toBe(0);
+    expect(sim.snapshot().radius).toBe(0);
+    expect(sim.snapshot().henadAmp).toBeGreaterThan(0.8);
   });
 
   it("eases logarithmically and weights hype wider than flat delivery", () => {

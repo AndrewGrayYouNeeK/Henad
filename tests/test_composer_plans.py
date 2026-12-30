@@ -125,15 +125,11 @@ def test_talking_shapes_always_visible_on_every_host_reply():
         and "animation: none !important" in reduced
     )
     # Cache-bust bumped for changed assets.
-    assert "app.js?v=debate-8" in html and "styles.css?v=orbs-7" in html
-    assert (
-        "henad-ball.webp" in orbs
-        and "nous-ball.webp" in orbs
-        and "henad-letter.webp" in orbs
-        and "nous-letter.webp" in orbs
-        and "blackhole.webp" in orbs
-        and "stage-arms.webp" in orbs
-    )
+    assert "app.js?v=hn-logo-2" in html and "styles.css?v=orbs-7" in html
+    assert "hn-logo.webp" in orbs and "hn-mask.webp" in orbs
+    assert "getByteFrequencyData" in orbs
+    assert "uHenadAmp" in orbs and "uNousAmp" in orbs
+    assert "uHenadBass" in orbs and "uNousTreble" in orbs
 
 
 def test_train_area_is_calm_and_type_is_smaller():
